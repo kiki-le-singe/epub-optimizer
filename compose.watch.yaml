@@ -1,7 +1,7 @@
 name: epub-optimizer-watch
 services:
   watch:
-    image: ${EPUB_OPTIMIZER_DOCKER_IMAGE:-ghcr.io/kiki-le-singe/epub-optimizer:3.20.2@sha256:f2ff4cd95b7efbce2b89a9440b24ead10c772abfd298d6c0f75ce6dcdffd70d2}
+    image: ${EPUB_OPTIMIZER_DOCKER_IMAGE:-ghcr.io/kiki-le-singe/epub-optimizer:3.20.3@sha256:a4de4149aae7680a59d8fb069cdb7dc84f6b7ed87d113bbec9a3f8e9e54ae2cd}
     user: "${WATCH_UID:-1000}:${WATCH_GID:-1000}"
     init: true
     restart: unless-stopped
