@@ -53,7 +53,9 @@ Trivy writes all vulnerability severities, including unfixed findings, to `trivy
 
 ### Published image watch
 
-A published image keeps the packages it was built with, so fixes released after it are missing until the next release. **Published image security watch** (`image-security-watch.yml`) runs every Monday and on demand. It scans `ghcr.io/kiki-le-singe/epub-optimizer:latest` with the same Trivy version and policy, runs the Java runtime check, and opens an issue named `Docker image X.Y.Z needs a security rebuild` when either finds a fix that a rebuild would bring. It never publishes anything: prepare a patch release, which rebuilds, tests and scans the images before promotion. A Java check that cannot run fails the workflow instead of opening an issue.
+A published image keeps the packages it was built with, so fixes released after it are missing until the next release. **Published image security watch** (`image-security-watch.yml`) runs every Monday and on demand. It scans `ghcr.io/kiki-le-singe/epub-optimizer:latest` with the same Trivy version and policy, runs the Java runtime check and `scripts/check-image-node.ts`, and opens an issue named `Docker image X.Y.Z needs a security rebuild` when one of them finds a fix that an update would bring. It never publishes anything: prepare a patch release, which rebuilds, tests and scans the images before promotion. A runtime check that cannot run fails the workflow instead of opening an issue.
+
+Node.js comes from the digest-pinned `node` base image, so a rebuild keeps the same Node.js and Trivy does not report the runtime itself. The Node.js check compares the image with the release list of nodejs.org and reports security releases of the same major line that the image predates; update the `node` digest in the `Dockerfile` before releasing. Dependabot proposes base image digests weekly; `node` and `debian` are excluded from its default 3-day cooldown because their tags are re-pushed more often than that.
 
 ## Review and publish
 

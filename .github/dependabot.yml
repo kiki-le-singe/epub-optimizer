@@ -43,6 +43,13 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    # Official base image tags are re-pushed every few days, so the default
+    # 3-day cooldown skipped every weekly check from October to December 2026
+    # and Node.js security releases never reached the image. Each digest
+    # change is still built, scanned and tested by CI before it can merge.
+    cooldown:
+      default-days: 3
+      exclude: ["node", "debian"]
     ignore:
       # Stay on the active Node LTS line; majors are bumped deliberately.
       - dependency-name: "node"
