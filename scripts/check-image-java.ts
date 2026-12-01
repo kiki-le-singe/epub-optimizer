@@ -6,18 +6,20 @@ import { pathToFileURL } from "node:url";
 /**
  * The Docker image ships a Java runtime reduced with jlink from Debian's
  * OpenJDK package. Trivy cannot see that runtime as a Debian package, so this
- * check compares the package version recorded in the image with the newest
- * build Debian offers for the same base. A newer build means the image needs
- * a rebuild to receive its security fixes.
+ * check compares the package and version recorded in the image with the
+ * newest build Debian offers for the base pinned in the Dockerfile. A newer
+ * build means the image needs a rebuild to receive its security fixes.
  */
 
-export const JAVA_PACKAGE = "openjdk-17-jdk-headless";
+export const PACKAGE_FILE = "/opt/java/debian-package";
 export const VERSION_FILE = "/opt/java/debian-package-version";
+/** Package used by images that predate PACKAGE_FILE (3.21.x, Debian 12). */
+export const LEGACY_PACKAGE = "openjdk-17-jdk-headless";
 
 export type JavaStatus =
-  | { state: "current"; shipped: string; available: string }
-  | { state: "outdated"; shipped: string; available: string }
-  | { state: "unknown"; shipped?: string; reason: string };
+  | { state: "current"; javaPackage: string; shipped: string; available: string }
+  | { state: "outdated"; javaPackage: string; shipped: string; available: string }
+  | { state: "unknown"; javaPackage?: string; shipped?: string; reason: string };
 
 export type Runner = (args: string[]) => string;
 
@@ -42,7 +44,26 @@ candidate=$(printf '%s\\n' "$policy" | sed -n 's/^ *Candidate: *//p')
 [ -n "$candidate" ] && [ "$candidate" != "(none)" ] || exit 3
 if dpkg --compare-versions "$1" lt "$candidate"; then echo "STATUS outdated"; else echo "STATUS current"; fi`;
 
+/** Docker's exit status, without echoing the comparison script. */
+function exitDescription(error: unknown): string {
+  const status = (error as { status?: unknown }).status;
+  if (typeof status === "number") {
+    return status === 3 ? "the package is not available there" : `docker exited with ${status}`;
+  }
+  return error instanceof Error ? (error.message.split("\n")[0] ?? "unknown error") : String(error);
+}
+
 export function checkImageJava(image: string, javaBase: string, run: Runner): JavaStatus {
+  let javaPackage = LEGACY_PACKAGE;
+  try {
+    javaPackage = run(["run", "--rm", "--entrypoint", "cat", image, PACKAGE_FILE]).trim();
+  } catch {
+    // Images before 3.22.0 do not record the package name.
+  }
+  if (!/^openjdk-\d+-jdk-headless$/.test(javaPackage)) {
+    return { state: "unknown", reason: `Unexpected Java package: ${JSON.stringify(javaPackage)}` };
+  }
+
   let shipped: string;
   try {
     shipped = run(["run", "--rm", "--entrypoint", "cat", image, VERSION_FILE]).trim();
@@ -61,34 +82,31 @@ export function checkImageJava(image: string, javaBase: string, run: Runner): Ja
         "openjdk-17-jre-headless",
       ]).trim();
     } catch {
-      return { state: "unknown", reason: `${image} records no Debian OpenJDK version.` };
+      return {
+        state: "unknown",
+        javaPackage,
+        reason: `${image} records no Debian OpenJDK version.`,
+      };
     }
   }
   if (!/^[0-9][\w.+~:-]*$/.test(shipped)) {
     return {
       state: "unknown",
+      javaPackage,
       reason: `Unexpected Java package version: ${JSON.stringify(shipped)}`,
     };
   }
 
   let output: string;
   try {
-    output = run([
-      "run",
-      "--rm",
-      javaBase,
-      "sh",
-      "-c",
-      COMPARE_SCRIPT,
-      "sh",
-      shipped,
-      JAVA_PACKAGE,
-    ]);
+    output = run(["run", "--rm", javaBase, "sh", "-c", COMPARE_SCRIPT, "sh", shipped, javaPackage]);
   } catch (error) {
+    // An image built on another Debian release than the pinned base lands here too.
     return {
       state: "unknown",
+      javaPackage,
       shipped,
-      reason: `Could not read Debian's ${JAVA_PACKAGE}: ${error instanceof Error ? error.message : String(error)}`,
+      reason: `Could not read ${javaPackage} from ${javaBase} (${exitDescription(error)}).`,
     };
   }
   const available = parseCandidate(output);
@@ -96,19 +114,20 @@ export function checkImageJava(image: string, javaBase: string, run: Runner): Ja
   if (!available || !state) {
     return {
       state: "unknown",
+      javaPackage,
       shipped,
-      reason: `Unexpected apt-cache output for ${JAVA_PACKAGE}.`,
+      reason: `Unexpected apt-cache output for ${javaPackage}.`,
     };
   }
-  return { state: state as "current" | "outdated", shipped, available };
+  return { state: state as "current" | "outdated", javaPackage, shipped, available };
 }
 
 export function describe(status: JavaStatus): string {
   switch (status.state) {
     case "current":
-      return `Java runtime is Debian's latest ${JAVA_PACKAGE} build (${status.shipped}).`;
+      return `Java runtime is Debian's latest ${status.javaPackage} build (${status.shipped}).`;
     case "outdated":
-      return `Java runtime is ${JAVA_PACKAGE} ${status.shipped}; Debian now provides ${status.available}. Rebuild the image to receive its fixes.`;
+      return `Java runtime is ${status.javaPackage} ${status.shipped}; Debian now provides ${status.available}. Rebuild the image to receive its fixes.`;
     default:
       return `Java runtime could not be checked: ${status.reason}`;
   }
