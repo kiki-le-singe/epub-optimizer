@@ -1,0 +1,77 @@
+name: Published image security watch
+
+# A published image keeps the Debian packages it was built with. This weekly
+# scan of `latest` opens an issue when a rebuild would bring security fixes:
+# a fixable critical vulnerability, or a newer Debian OpenJDK build than the
+# jlink runtime in the image. It only notifies; publishing a patch release
+# rebuilds and tests the image.
+on:
+  schedule:
+    - cron: "30 6 * * 1" # Mondays, 06:30 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}:latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.x
+      - name: Pull the published image
+        run: |
+          docker pull "$IMAGE"
+          mkdir -p reports
+      - name: Scan OS, Java and application dependencies
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.74.0
+          image-ref: ${{ env.IMAGE }}
+          scanners: vuln
+          vuln-type: os,library
+          format: json
+          output: reports/trivy.json
+          exit-code: "0"
+          timeout: 10m
+      - name: Open an issue when a rebuild would bring security fixes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION="$(docker run --rm --entrypoint node "$IMAGE" -p 'require("/app/package.json").version')"
+          SCAN_CODE=0
+          SCAN="$(node --experimental-strip-types scripts/check-image-scan.ts reports/trivy.json 2>&1)" || SCAN_CODE=$?
+          JAVA_CODE=0
+          JAVA="$(node --experimental-strip-types scripts/check-image-java.ts "$IMAGE" 2>&1)" || JAVA_CODE=$?
+          printf 'Image %s\n%s\n%s\n' "$VERSION" "$SCAN" "$JAVA" | tee -a "$GITHUB_STEP_SUMMARY"
+
+          if [ "$JAVA_CODE" -eq 2 ]; then
+            echo "The Java runtime check could not run; see the message above." >&2
+            exit 1
+          fi
+          if [ "$SCAN_CODE" -eq 0 ] && [ "$JAVA_CODE" -eq 0 ]; then
+            echo "No rebuild needed."
+            exit 0
+          fi
+
+          TITLE="Docker image $VERSION needs a security rebuild"
+          OPEN="$(gh issue list --state open --limit 100 --json title --jq '.[].title' | { grep -Fxc "$TITLE" || true; })"
+          if [ "${OPEN:-0}" != "0" ]; then
+            echo "An issue for this image is already open."
+            exit 0
+          fi
+          gh issue create --title "$TITLE" --body "$(printf '%s\n' \
+            "The weekly scan of \`$IMAGE\` (version $VERSION) found security fixes that a rebuild would bring." \
+            "" \
+            '```' \
+            "$SCAN" \
+            "$JAVA" \
+            '```' \
+            "" \
+            "Publish a patch release with **Prepare release** (see \`docs/RELEASING.md\`). The release rebuilds the Debian packages and the Java runtime without cache, then tests and scans the exact images before promotion. The full Trivy report is in this run's log: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID")"
