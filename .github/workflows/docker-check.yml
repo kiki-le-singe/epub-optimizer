@@ -52,8 +52,9 @@ jobs:
           tags: ${{ inputs.candidate && format('ghcr.io/{0}:candidate-{1}-{2}-{3}-{4}', github.repository, github.sha, github.run_id, github.run_attempt, matrix.arch) || 'epub-optimizer:ci' }}
           labels: |
             org.opencontainers.image.revision=${{ github.sha }}
-          # Re-run apt updates even when the pinned base and Dockerfile are unchanged.
-          no-cache-filters: runtime
+          # Re-run apt updates, including Debian's OpenJDK for the reduced Java
+          # runtime, even when the pinned bases and Dockerfile are unchanged.
+          no-cache-filters: jre,runtime
           cache-from: type=gha,scope=image-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=image-${{ matrix.arch }}
       - name: Select the exact image to test
@@ -75,6 +76,10 @@ jobs:
         run: |
           docker compose config --quiet
           pnpm test:docker 2>&1 | tee reports/docker-e2e.log
+      - name: Require Debian's latest OpenJDK build in the Java runtime
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        # Trivy cannot see the jlink runtime as a Debian package; compare it directly.
+        run: node --experimental-strip-types scripts/check-image-java.ts "$EPUB_OPTIMIZER_DOCKER_IMAGE"
       - name: Scan OS, Java and application dependencies
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
