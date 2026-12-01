@@ -1,10 +1,11 @@
 name: Published image security watch
 
 # A published image keeps the Debian packages it was built with. This weekly
-# scan of `latest` opens an issue when a rebuild would bring security fixes:
-# a fixable critical vulnerability, or a newer Debian OpenJDK build than the
-# jlink runtime in the image. It only notifies; publishing a patch release
-# rebuilds and tests the image.
+# scan of `latest` opens an issue when an update would bring security fixes:
+# a fixable critical vulnerability, a newer Debian OpenJDK build than the
+# jlink runtime in the image, or a Node.js security release that the base
+# image predates. It only notifies; publishing a patch release rebuilds and
+# tests the image.
 on:
   schedule:
     - cron: "30 6 * * 1" # Mondays, 06:30 UTC
@@ -49,13 +50,15 @@ jobs:
           SCAN="$(node --experimental-strip-types scripts/check-image-scan.ts reports/trivy.json 2>&1)" || SCAN_CODE=$?
           JAVA_CODE=0
           JAVA="$(node --experimental-strip-types scripts/check-image-java.ts "$IMAGE" 2>&1)" || JAVA_CODE=$?
-          printf 'Image %s\n%s\n%s\n' "$VERSION" "$SCAN" "$JAVA" | tee -a "$GITHUB_STEP_SUMMARY"
+          NODE_CODE=0
+          NODE="$(node --experimental-strip-types scripts/check-image-node.ts "$IMAGE" 2>&1)" || NODE_CODE=$?
+          printf 'Image %s\n%s\n%s\n%s\n' "$VERSION" "$SCAN" "$JAVA" "$NODE" | tee -a "$GITHUB_STEP_SUMMARY"
 
-          if [ "$JAVA_CODE" -eq 2 ]; then
-            echo "The Java runtime check could not run; see the message above." >&2
+          if [ "$JAVA_CODE" -eq 2 ] || [ "$NODE_CODE" -eq 2 ]; then
+            echo "A runtime check could not run; see the messages above." >&2
             exit 1
           fi
-          if [ "$SCAN_CODE" -eq 0 ] && [ "$JAVA_CODE" -eq 0 ]; then
+          if [ "$SCAN_CODE" -eq 0 ] && [ "$JAVA_CODE" -eq 0 ] && [ "$NODE_CODE" -eq 0 ]; then
             echo "No rebuild needed."
             exit 0
           fi
@@ -72,6 +75,7 @@ jobs:
             '```' \
             "$SCAN" \
             "$JAVA" \
+            "$NODE" \
             '```' \
             "" \
-            "Publish a patch release with **Prepare release** (see \`docs/RELEASING.md\`). The release rebuilds the Debian packages and the Java runtime without cache, then tests and scans the exact images before promotion. The full Trivy report is in this run's log: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID")"
+            "Publish a patch release with **Prepare release** (see \`docs/RELEASING.md\`). The release rebuilds the Debian packages and the Java runtime without cache, then tests and scans the exact images before promotion. A Node.js finding also needs the digest-pinned \`node\` base image updated in the \`Dockerfile\` first: a rebuild keeps the same Node.js. The full Trivy report is in this run's log: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID")"
