@@ -41,7 +41,8 @@ CI and Release call the same production audit, quality and Docker workflows:
 - The Node 24 job verifies that checkout authentication remains available in a temporary linked worktree, as used by release preparation and branch synchronization. It checks the local Git configuration without printing credentials or making an authenticated network request.
 - Native Linux AMD64 and ARM64 runners: image build, all eight Docker/Compose E2E workflows (including opt-in font subsetting), and a Trivy scan of OS and application packages, including Java dependencies that the scanner detects.
 - Docker layers are cached per architecture with the GitHub Actions cache backend. Cache restoration is an optimization, not a correctness dependency.
-- The runtime stage is rebuilt without its layer cache so Debian security updates are refreshed on every CI and release build. Dependency installation, compilation and the pinned EPUBCheck download still use their own stage caches. For a local security refresh, use `docker build --no-cache-filter runtime --target runtime -t epub-optimizer .`.
+- The runtime and `jre` stages are rebuilt without their layer cache so Debian security updates, including Debian's OpenJDK, are refreshed on every CI and release build. Dependency installation, compilation and the pinned EPUBCheck download still use their own stage caches. For a local security refresh, use `docker build --no-cache-filter jre,runtime --target runtime -t epub-optimizer .`.
+- The image ships a Java runtime reduced with `jlink` to the modules EPUBCheck uses, built from Debian's `openjdk-17-jdk-headless`; it is about 200 MB smaller than Debian's full JRE. Trivy cannot see that runtime as a Debian package, so `scripts/check-image-java.ts` compares the package version recorded in `/opt/java/debian-package-version` with Debian's newest build and fails the image job when it is older. When updating EPUBCheck, recheck the module list in the `Dockerfile` with the `jdeps` command it shows.
 - All jobs have time limits. Commands piped through `tee` use Bash with `pipefail`, so saved logs cannot hide a failing test.
 
 PR/CI images remain local to the runner. Release builds push technical `candidate-*` tags to GHCR to preserve provenance and SBOM attestations, then pull and test the exact digests. **These candidates are available in the registry but are not stable distribution tags.** Only digests whose E2E tests and scan policy pass enter the release record. There is no rebuild during promotion.
@@ -49,6 +50,10 @@ PR/CI images remain local to the runner. Release builds push technical `candidat
 The runtime uses the pinned Node 24 Bookworm image, applies Debian security updates when built, and excludes npm/Corepack, which are only needed during the build.
 
 Trivy writes all vulnerability severities, including unfixed findings, to `trivy.json`. The blocking policy is **CRITICAL with an available fix**. HIGH and unfixed findings remain visible for review. A missing report or scanner error fails the check; do not bypass a failed scan by deleting its report. Scanner database updates can legitimately change results between runs.
+
+### Published image watch
+
+A published image keeps the packages it was built with, so fixes released after it are missing until the next release. **Published image security watch** (`image-security-watch.yml`) runs every Monday and on demand. It scans `ghcr.io/kiki-le-singe/epub-optimizer:latest` with the same Trivy version and policy, runs the Java runtime check, and opens an issue named `Docker image X.Y.Z needs a security rebuild` when either finds a fix that a rebuild would bring. It never publishes anything: prepare a patch release, which rebuilds, tests and scans the images before promotion. A Java check that cannot run fails the workflow instead of opening an issue.
 
 ## Review and publish
 

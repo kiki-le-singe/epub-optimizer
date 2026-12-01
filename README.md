@@ -234,7 +234,7 @@ This depends on whether preserving your book's design and typography is importan
 **Only required for traditional installation** (skip if using Docker):
 
 - Node.js 22.12 or higher (CI validates Node.js 22 and 24; use Node.js 24 for development)
-- Java Runtime Environment (JRE) 17 or higher for EPUBCheck (CI and Docker use OpenJDK 17)
+- Java Runtime Environment (JRE) 17 or higher for EPUBCheck (CI uses OpenJDK 17; the Docker image ships Debian's OpenJDK 17 reduced to the modules EPUBCheck needs)
 - pnpm 10.30.3 for repository development and packing, pinned by `packageManager`; the installed CLI/API runs directly on Node.js
 
 ## Installation
