@@ -1,7 +1,7 @@
 # ============================================================
 # Stage 1: base — pinned Node LTS + pnpm via Corepack
 # ============================================================
-FROM node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS base
+FROM node:24-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS base
 ENV CI=true
 RUN corepack enable
 WORKDIR /app
@@ -32,7 +32,7 @@ RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
 # ============================================================
 # Stage 5: epubcheck — download EPUBCheck (cached separately)
 # ============================================================
-FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS epubcheck
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS epubcheck
 RUN apt-get update \
  && apt-get install -y --no-install-recommends curl unzip ca-certificates \
  && rm -rf /var/lib/apt/lists/*
@@ -47,29 +47,32 @@ RUN bash ./install-epubcheck.sh /opt/epubcheck
 # Built from Debian's OpenJDK so it receives the same security updates as the
 # rest of the image; CI rebuilds this stage without its layer cache.
 # Modules come from:
-#   jdeps --multi-release 17 --ignore-missing-deps --print-module-deps \
+#   jdeps --multi-release 21 --ignore-missing-deps --print-module-deps \
 #     --class-path "epubcheck/lib/*" epubcheck/epubcheck.jar epubcheck/lib/*.jar
 # plus java.logging, java.naming, java.xml, jdk.charsets (non-UTF-8 documents)
 # and jdk.crypto.ec. Recheck them when EPUBCheck is updated.
-FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS jre
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS jre
+# Debian 13 packages OpenJDK 21 (the project requires Java 17 or newer).
+ARG JAVA_PACKAGE=openjdk-21-jdk-headless
 RUN apt-get update \
  && apt-get upgrade -y \
- && apt-get install -y --no-install-recommends openjdk-17-jdk-headless binutils \
+ && apt-get install -y --no-install-recommends "$JAVA_PACKAGE" binutils \
  && rm -rf /var/lib/apt/lists/*
 # jlink --strip-debug runs objcopy from binutils; neither tool reaches the runtime.
 # The class-data archive keeps JVM startup as fast as Debian's full runtime.
-# The package version lets scans compare the runtime with Debian's latest build.
+# The package name and version let scans compare the runtime with Debian's latest build.
 RUN jlink \
       --add-modules java.base,java.compiler,java.desktop,java.logging,java.naming,java.security.jgss,java.sql,java.xml,jdk.charsets,jdk.crypto.ec,jdk.unsupported \
       --strip-debug --no-man-pages --no-header-files --compress=2 \
       --output /opt/java \
  && /opt/java/bin/java -Xshare:dump \
- && dpkg-query -W -f '${Version}\n' openjdk-17-jdk-headless > /opt/java/debian-package-version
+ && printf '%s\n' "$JAVA_PACKAGE" > /opt/java/debian-package \
+ && dpkg-query -W -f '${Version}\n' "$JAVA_PACKAGE" > /opt/java/debian-package-version
 
 # ============================================================
 # Stage 7: runtime — slim final image (no build tooling)
 # ============================================================
-FROM node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS runtime
+FROM node:24-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS runtime
 
 LABEL org.opencontainers.image.title="epub-optimizer" \
       org.opencontainers.image.description="Optimize EPUB files by compressing HTML, CSS, images and recompressing the archive" \
