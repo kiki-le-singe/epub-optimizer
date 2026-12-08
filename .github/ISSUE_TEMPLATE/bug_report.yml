@@ -1,0 +1,82 @@
+name: Bug report
+description: Something went wrong while optimizing or inspecting an EPUB.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a problem. For a security issue, please use the private
+        [vulnerability report](https://github.com/kiki-le-singe/epub-optimizer/security/advisories/new)
+        instead of a public issue.
+
+        **Do not attach a book you do not have the right to share.** If a file is needed,
+        build a small EPUB that contains only what triggers the problem.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `epub-optimizer --version`, or the Docker image tag or digest.
+      placeholder: "3.22.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: installation
+    attributes:
+      label: How do you run epub-optimizer?
+      options:
+        - npm package (command line)
+        - Docker image (command line)
+        - Docker Compose / watched folder
+        - Local web interface (epub-optimizer-ui)
+        - From the repository sources
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Operating system and runtime
+      description: For example macOS 26 on Apple Silicon, Node.js 24.23.0, Java 21. For Docker, the host system is enough.
+    validations:
+      required: false
+  - type: textarea
+    id: command
+    attributes:
+      label: Command and options
+      description: The command you ran, with its preset and options, or the action in the web interface.
+      placeholder: epub-optimizer -i book.epub -o book_opt.epub --preset balanced
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened, and what did you expect?
+      description: For a change in the book's content, say which file or page and what differs.
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Error message or output
+      description: Paste the end of the console output. Remove anything private, such as personal paths or book text.
+      render: text
+    validations:
+      required: false
+  - type: dropdown
+    id: original-valid
+    attributes:
+      label: Does the original book pass EPUBCheck?
+      description: 'Check the original book, before optimization, with EPUBCheck (`java -jar epubcheck.jar book.epub`). Choose "I don''t know" if you cannot run it.'
+      options:
+        - "Yes"
+        - "No"
+        - I don't know
+    validations:
+      required: true
+  - type: checkboxes
+    id: sharing
+    attributes:
+      label: Files
+      options:
+        - label: I have not attached a book I do not have the right to share.
+          required: true
