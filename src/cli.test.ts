@@ -182,3 +182,16 @@ it.each([
   process.argv = ["node", "tool", "--storage", "out", ...flags];
   await expect(parseArguments()).rejects.toThrow("Rejected incompatible flags");
 });
+
+it("accepts --install-epubcheck alone and rejects it with other options", async () => {
+  process.argv = ["node", "tool", "--install-epubcheck"];
+  expect((await parseArguments()).installEpubcheck).toBe(true);
+
+  vi.spyOn(process, "exit").mockImplementation(() => {
+    throw new Error("Rejected incompatible flags");
+  });
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  process.argv = ["node", "tool", "--install-epubcheck", "-i", "book.epub"];
+  await expect(parseArguments()).rejects.toThrow("Rejected incompatible flags");
+  expect(error.mock.calls.flat().join("\n")).toContain("cannot be combined with other options");
+});

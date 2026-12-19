@@ -353,7 +353,9 @@ assert.equal(await fs.readFile(args.output, "utf8"), "previous output");
     assert.equal(await fs.readFile(path.join(cwd, "unconfigured.epub"), "utf8"), "previous output");
     const failed = JSON.parse(await fs.readFile(path.join(cwd, "unconfigured.json"), "utf8"));
     assert.equal(failed.success, false);
-    assert.equal(failed.validation.exitCode, 1);
+    assert.equal(failed.validation.exitCode, null);
+    assert.match(failed.error, /--install-epubcheck/);
+    assert.deepEqual(failed.steps, []);
     assert.equal(
       createHash("sha256")
         .update(await fs.readFile(input))

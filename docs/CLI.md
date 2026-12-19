@@ -90,6 +90,8 @@ Options:
   --report-html     Write a standalone HTML optimization or batch summary report
   --doctor, --inspect
                     Inspect an EPUB without optimizing or writing an output EPUB
+  --install-epubcheck
+                    Download and install the EPUBCheck validator, then exit
   --clean           Clean temporary files after processing  [boolean] [default: false]
   -h, --help        Show help message                       [boolean]
   -v, --version     Show version number                     [boolean]
@@ -115,6 +117,20 @@ Examples:
 > - `pnpm optimize:author` - Complete author workflow: generic optimization, repairs, lazy loading, cover navigation, summary page, and chapter sections
 > - `pnpm optimize:clean` - Same as optimize but removes temporary files afterward
 > - `pnpm cleanup <directory>` - Removes a marked temporary directory from a previous run
+
+### Installing EPUBCheck
+
+Every optimized book must pass EPUBCheck before it is published, so optimization,
+batch and watch runs first check that Java and EPUBCheck are available. When one is
+missing, the run stops before any processing and says how to install it.
+
+`epub-optimizer --install-epubcheck` downloads the pinned EPUBCheck release from
+GitHub, verifies its checksum and installs it in the epub-optimizer package
+directory, where the CLI looks by default. It replaces an earlier EPUBCheck
+installation there only once the new one is complete, and cannot be combined with
+other options. Updating epub-optimizer can remove that directory: run the command
+again when asked. It does not install Java. When `EPUBCHECK_PATH` is set, it stops
+because that setting takes precedence; the Docker image already includes both.
 
 ## JSON configuration
 
@@ -405,12 +421,12 @@ pnpm pack --out /tmp/epub-optimizer.tgz
 
 # From a separate Node.js project:
 pnpm add /tmp/epub-optimizer.tgz
-bash node_modules/epub-optimizer/scripts/install-epubcheck.sh ./epubcheck
-EPUBCHECK_PATH="$PWD/epubcheck/epubcheck.jar" pnpm exec epub-optimizer \
+pnpm exec epub-optimizer --install-epubcheck
+pnpm exec epub-optimizer \
   -i book.epub -o book-optimized.epub --strict
 ```
 
-The tarball contains compiled JavaScript, TypeScript declarations, README, license and the pinned EPUBCheck installer. It excludes TypeScript implementation sources, tests, development tools, local reports and books. Java and the EPUBCheck JAR are not bundled or downloaded during package installation; configure the JAR explicitly with `EPUBCHECK_PATH` as above. Docker remains the distribution that includes Java and EPUBCheck. Creating a tarball does not publish an npm release.
+The tarball contains compiled JavaScript, TypeScript declarations, README, license and the pinned EPUBCheck installer. It excludes TypeScript implementation sources, tests, development tools, local reports and books. Java and the EPUBCheck JAR are not bundled or downloaded during package installation; install the JAR with `--install-epubcheck` as above, or point `EPUBCHECK_PATH` to an existing one. Docker remains the distribution that includes Java and EPUBCheck. Creating a tarball does not publish an npm release.
 
 ESM consumers import the API and its types from the package root:
 
