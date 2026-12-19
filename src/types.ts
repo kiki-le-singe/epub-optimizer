@@ -40,6 +40,9 @@ export interface Args {
   reportJson?: string;
   "report-html"?: string;
   reportHtml?: string;
+  /** CLI action: install the pinned EPUBCheck, then exit. */
+  "install-epubcheck"?: boolean;
+  installEpubcheck?: boolean;
   doctor: boolean;
   inspect: boolean;
   "max-image-dim": number;

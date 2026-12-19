@@ -188,6 +188,10 @@ async function parseArguments(): Promise<Args> {
       type: "boolean",
       default: false,
     })
+    .option("install-epubcheck", {
+      describe: "Download and install the EPUBCheck validator, then exit",
+      type: "boolean",
+    })
     .option("clean", {
       describe: "Clean temporary files after processing",
       type: "boolean",
@@ -213,6 +217,7 @@ async function parseArguments(): Promise<Args> {
       "Custom image settings"
     )
     .example("epub-optimizer --doctor -i input.epub", "Inspect without modifying the EPUB")
+    .example("epub-optimizer --install-epubcheck", "Install the required EPUB validator")
     .help()
     .alias("help", "h")
     .version(packageJson.version)
@@ -232,6 +237,8 @@ async function parseArguments(): Promise<Args> {
           argv["output-dir"]
         );
       const explicit = hideBin(process.argv);
+      if (argv["install-epubcheck"] && explicit.length > 1)
+        throw new Error("--install-epubcheck cannot be combined with other options.");
       const configFile = typeof argv.config === "string" ? readCliConfig(argv.config) : {};
       const hasExplicitPaths =
         explicit.some(

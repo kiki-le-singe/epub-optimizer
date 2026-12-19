@@ -249,14 +249,16 @@ mkdir epub-tools
 cd epub-tools
 npm init -y
 npm install epub-optimizer
-bash node_modules/epub-optimizer/scripts/install-epubcheck.sh ./epubcheck
-EPUBCHECK_PATH="$PWD/epubcheck/epubcheck.jar" npx --no-install epub-optimizer \
+npx --no-install epub-optimizer --install-epubcheck
+npx --no-install epub-optimizer \
   -i /absolute/path/to/book.epub -o book-optimized.epub --strict --clean
 ```
 
 The output is written to `epub-tools/book-optimized.epub`; the source book stays
-unchanged. The installer downloads the pinned, checksum-verified EPUBCheck validator.
-Java must already be installed. npm users do not need pnpm or a repository checkout.
+unchanged. `--install-epubcheck` downloads the pinned, checksum-verified EPUBCheck
+validator into the installed package; run it again after updating epub-optimizer.
+Java must already be installed. If Java or EPUBCheck is missing, an optimization stops
+before it starts and says what to install. npm users do not need pnpm or a repository checkout.
 For Docker with Java and EPUBCheck included, use the Docker instructions above.
 For an always-on drop folder on a NAS or Linux host, see [the NAS guide](docs/NAS.md).
 
@@ -276,14 +278,17 @@ pnpm build
 
 ### EPUBCheck Setup
 
-This tool requires EPUBCheck to validate EPUB files. Follow these steps:
+This tool requires EPUBCheck to validate EPUB files. With an installed or built copy,
+`epub-optimizer --install-epubcheck` (or `pnpm optimize --install-epubcheck` from this
+repository) installs the pinned version where the CLI looks for it. It needs no shell
+script. To install it by hand instead:
 
 1. Download EPUBCheck from the [official website](https://www.w3.org/publishing/epubcheck/)
 2. Extract the downloaded zip file
 3. Copy the extracted `epubcheck-x.x.x` folder (where x.x.x is the version) to the root of this project
 4. Make sure the folder is named `epubcheck` to match the path in `epubcheckPath` in src/utils/config.ts
 
-Or simply run `bash scripts/install-epubcheck.sh` from the project root — it downloads and installs the pinned EPUBCheck version into `epubcheck/` for you.
+Or run `bash scripts/install-epubcheck.sh` from the project root, which needs no build — it downloads and installs the pinned EPUBCheck version into `epubcheck/` for you.
 
 The default JAR is resolved from the installed package's `epubcheck/` directory,
 so the CLI can run from another working directory. Set `EPUBCHECK_PATH` to use a
@@ -411,7 +416,7 @@ Archive extraction rejects unsafe absolute/traversal paths and symbolic links. I
 **"Java not found" or EPUBCheck errors**
 
 - Install Java JRE 17+ (see [Requirements](#requirements))
-- Download EPUBCheck manually (see [EPUBCheck Setup](#epubcheck-setup))
+- Install EPUBCheck with `epub-optimizer --install-epubcheck` (see [EPUBCheck Setup](#epubcheck-setup))
 
 **"pnpm command not found"**
 

@@ -1308,14 +1308,21 @@ async function assertPublicApiValidation(runDir: string, input: string): Promise
       if (
         result.status === 0 ||
         report.success ||
-        validation?.status !== "failed" ||
         (await fs.readFile(output, "utf8")) !== "previous-output" ||
-        !(await fs.pathExists(temp))
+        // A missing validator stops the run before anything is extracted.
+        (mode === "missing-validator"
+          ? report.steps.length !== 0 || (await fs.pathExists(temp))
+          : validation?.status !== "failed" || !(await fs.pathExists(temp)))
       ) {
         throw new Error(
           `Public API validation failure did not preserve existing output and diagnostics: ${mode}.\n${log}`
         );
       }
+      if (
+        mode === "missing-validator" &&
+        !report.validation?.diagnosticsError?.includes("EPUBCheck was not found at")
+      )
+        throw new Error(`Expected an explanation of the missing validator.\n${log}`);
       if (mode === "timeout" && !String(report.error).includes("time limit")) {
         throw new Error(`Expected an API EPUBCheck timeout.\n${log}`);
       }

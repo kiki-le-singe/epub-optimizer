@@ -1,15 +1,21 @@
 #!/usr/bin/env node
-import { reportError } from "./utils/diagnostics.js";
+import { reportError, reportWarning } from "./utils/diagnostics.js";
 import { planStorage, saveStoragePlan, applyStoragePlan } from "./storage.js";
 import { runWatch } from "./watch.js";
 import { runBatch } from "./batch.js";
 import { parseArguments } from "./cli.js";
 import { runOptimization } from "./optimization.js";
 import { isEntryPoint } from "./scripts/utils.js";
+import { installEpubcheck } from "./utils/epubcheck-installer.js";
+import { assertValidatorReady, findJavaProblem } from "./utils/validator-setup.js";
 
 export async function main(): Promise<void> {
   const args = await parseArguments();
-  if (args.applyStoragePlan) {
+  if (args.installEpubcheck) {
+    await installEpubcheck();
+    const javaProblem = await findJavaProblem();
+    if (javaProblem) reportWarning(javaProblem);
+  } else if (args.applyStoragePlan) {
     process.stdout.write(
       JSON.stringify(await applyStoragePlan(args.applyStoragePlan), null, 2) + "\n"
     );
@@ -23,6 +29,7 @@ export async function main(): Promise<void> {
     process.on("SIGINT", stop);
     process.on("SIGTERM", stop);
     try {
+      await assertValidatorReady();
       const report = await runWatch(args, { signal: controller.signal });
       if (report.failed) process.exitCode = 1;
     } finally {
@@ -30,6 +37,7 @@ export async function main(): Promise<void> {
       process.off("SIGTERM", stop);
     }
   } else if (args.batch) {
+    await assertValidatorReady();
     const report = await runBatch(args);
     if (!report.success) process.exitCode = 1;
   } else await runOptimization(args);

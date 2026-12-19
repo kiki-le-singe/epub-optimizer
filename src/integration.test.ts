@@ -10,6 +10,10 @@ import { runAsync as validateEPUB } from "./scripts/validate-epub.js";
 import { getContentPath } from "./utils/epub-utils";
 
 vi.mock("./scripts/validate-epub.js", () => ({ runAsync: vi.fn().mockResolvedValue(undefined) }));
+// Unit tests run without Java or EPUBCheck.
+vi.mock("./utils/validator-setup.js", () => ({
+  assertValidatorReady: vi.fn().mockResolvedValue(undefined),
+}));
 
 // Mock the CLI module to avoid parsing real argv
 vi.mock("./cli", () => ({
