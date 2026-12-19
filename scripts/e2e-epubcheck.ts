@@ -958,6 +958,7 @@ async function assertConcurrentDefaultsAndTimeout(runDir: string, input: string)
         "--strict",
         "--report-json",
         `${name}.json`,
+        ...(name === "warning" ? ["--no-clean"] : []),
       ])
     )
   );
@@ -968,10 +969,10 @@ async function assertConcurrentDefaultsAndTimeout(runDir: string, input: string)
   );
   if (!reports[0].tempDir || reports[0].tempDir === reports[1].tempDir)
     throw new Error("Default temporary paths must be distinct.");
-  for (const report of reports) {
-    if (!(await fs.pathExists(report.tempDir)))
-      throw new Error("Expected retained temporary files.");
-  }
+  if (await fs.pathExists(reports[0].tempDir))
+    throw new Error("Expected a successful run to remove its temporary files by default.");
+  if (!(await fs.pathExists(reports[1].tempDir)))
+    throw new Error("Expected --no-clean to retain temporary files.");
   const output = path.join(runDir, "timeout.epub");
   await fs.writeFile(output, "previous-output");
   const status = await run([
@@ -989,6 +990,8 @@ async function assertConcurrentDefaultsAndTimeout(runDir: string, input: string)
   const report = await fs.readJson(path.join(runDir, "timeout.json"));
   if (status === 0 || !String(report.error).includes("time limit"))
     throw new Error("Expected an EPUBCheck timeout.");
+  if (!(await fs.pathExists(report.tempDir)))
+    throw new Error("Expected a failed run to retain its temporary files.");
   if ((await fs.readFile(output, "utf8")) !== "previous-output")
     throw new Error("Timeout overwrote previous output.");
   if ((await fs.readdir(runDir)).some((name) => name.startsWith(".timeout.candidate-")))

@@ -26,7 +26,7 @@ Books are processed one at a time in filename order, using the same candidate va
 
 Outputs are named `<original-stem>-optimized.epub`. Per-book JSON reports are always written under `<output-dir>/reports`; requesting an HTML summary also creates per-book HTML reports there. Without `--report-json`, the JSON summary defaults to `<output-dir>/batch-report.json`. The summary lists each book's result, whether this invocation published a validated output, and any error. A later cleanup/report failure can mark a run failed even though its validated output was already published.
 
-The entire path plan is checked before processing: input/output/report aliases, hard links, duplicate target names and file/parent collisions are rejected. EPUB input symlinks and symbolic-link directory roots are refused. Use a distinct output directory. Do not combine `--batch` with explicit `--input`, `--output`, `--temp`, or doctor mode. Empty directories fail without creating outputs. Each book receives a unique system temporary directory; `--clean` removes successful extraction directories while failed runs keep their diagnostics.
+The entire path plan is checked before processing: input/output/report aliases, hard links, duplicate target names and file/parent collisions are rejected. EPUB input symlinks and symbolic-link directory roots are refused. Use a distinct output directory. Do not combine `--batch` with explicit `--input`, `--output`, `--temp`, or doctor mode. Empty directories fail without creating outputs. Each book receives a unique system temporary directory; successful extraction directories are removed unless `--no-clean` is given, while failed runs keep their diagnostics.
 
 The exported `runBatch(args)` API returns the structured summary without setting a process exit code. Pass resolved options, including `batch` and `outputDir`; use `optimizeEPUB(args)` for single-book calls.
 
@@ -212,7 +212,7 @@ it manually before any cleanup. A purge is irreversible; keep backups of outputs
 you need. Paths in a container must refer to that container's mounted output directory;
 create and apply a plan in the same path namespace.
 
-Temporary extraction directories are kept separately. Use `--clean` for future
-successful runs; remove an old, inspected, marked extraction directory explicitly
+Temporary extraction directories are separate. They are removed after successful runs
+unless `--no-clean` is given; remove an old, inspected, marked extraction directory explicitly
 with `pnpm cleanup <directory>`. Storage retention does not sweep system temporary
 folders or discard failed-run diagnostics automatically.

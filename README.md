@@ -253,7 +253,7 @@ cd epub-tools
 npm init -y
 npm install epub-optimizer
 npx --no-install epub-optimizer --install-epubcheck
-npx --no-install epub-optimizer /absolute/path/to/book.epub --strict --clean
+npx --no-install epub-optimizer /absolute/path/to/book.epub --strict
 ```
 
 The output is written beside the source book as `book_opt.epub`, or to the file given
@@ -327,12 +327,12 @@ Compose, file permissions and troubleshooting.
 | `build:dev`         | Build TypeScript for development (no minification)                                            |
 | `build:prod`        | Build TypeScript with minification for production                                             |
 | `minify:safe`       | Optional legacy minification of compiled JavaScript; not part of the production/package build |
-| `optimize`          | Run optimizer, keeping temp files                                                             |
+| `optimize`          | Run optimizer                                                                                 |
 | `optimize:author`   | Run the complete project-author workflow, including repairs and structure updates             |
 | `optimize:repair`   | Run generic optimization plus modifying XHTML repair passes                                   |
 | `optimize:lossless` | Avoid lossy image conversion, recompression, and resizing                                     |
-| `optimize:clean`    | Run optimizer, removing temp files afterward                                                  |
-| `cleanup`           | Remove temporary files                                                                        |
+| `optimize:clean`    | Run optimizer with an explicit `--clean`, now the default                                     |
+| `cleanup`           | Remove temporary files kept by an earlier run                                                 |
 | `test`              | Run tests in watch mode                                                                       |
 | `test:run`          | Run tests once and exit                                                                       |
 | `test:coverage`     | Run tests with coverage report                                                                |

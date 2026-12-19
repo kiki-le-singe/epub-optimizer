@@ -89,3 +89,17 @@ it("lets a book given directly replace the configured input but keeps the config
   process.argv = ["node", "tool", "--config", file];
   expect((await parseArguments()).defaultInput).toBe(false);
 });
+
+it("applies configured cleanup and keeps a configured temporary directory", async () => {
+  const file = path.join(root, "options.json");
+  process.argv = ["node", "tool", "book.epub", "--config", file];
+  for (const [settings, clean] of [
+    [{}, true],
+    [{ clean: false }, false],
+    [{ temp: "work" }, false],
+    [{ temp: "work", clean: true }, true],
+  ] as const) {
+    await fs.writeJson(file, settings);
+    expect((await parseArguments()).clean).toBe(clean);
+  }
+});
