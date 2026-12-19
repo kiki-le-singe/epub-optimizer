@@ -10,6 +10,7 @@ import { runFixes } from "./scripts/fix/index.js";
 import { runStructureUpdates } from "./scripts/ops/update-structure.js";
 import { run as createEPUBFile } from "./scripts/create-epub.js";
 import { runAsync as validateEPUB } from "./scripts/validate-epub.js";
+import { assertValidatorReady } from "./utils/validator-setup.js";
 import { removeTempDir } from "./utils/temp-dir.js";
 import {
   assertDistinctInputOutput,
@@ -75,12 +76,25 @@ export async function runOptimization(
   });
   const minImageSsim = resolveMinImageSsim(args.minImageSsim);
   if (minImageSsim > 0) report.imageQuality = { minSsim: minImageSsim, images: [] };
+  let started = false;
   let candidateOutput: string | undefined;
   let reportWriteError: unknown;
   let textBefore: EpubTextSnapshot | undefined;
   let resourcesBefore: Map<string, ResourceSnapshot> | undefined;
 
   try {
+    try {
+      await assertValidatorReady();
+    } catch (error) {
+      report.validation = {
+        source: "unavailable",
+        exitCode: null,
+        messages: [],
+        diagnosticsError: error instanceof Error ? error.message : String(error),
+      };
+      throw error;
+    }
+    started = true;
     candidateOutput = await createCandidateOutputPath(args.output);
 
     // Step 1: Extract + run every content processor. Skip packaging —
@@ -239,8 +253,11 @@ export async function runOptimization(
   } catch (error) {
     await discardCandidateOutput(candidateOutput);
     completePipelineReport(report, error);
-    reportError(error instanceof Error ? error.message : error);
-    reportError(`Temporary files were kept in '${args.temp}' for inspection.`);
+    // Nothing was extracted yet otherwise; the caller reports the thrown error.
+    if (started) {
+      reportError(error instanceof Error ? error.message : error);
+      reportError(`Temporary files were kept in '${args.temp}' for inspection.`);
+    }
     throw error;
   } finally {
     report.tempDir = args.temp;
