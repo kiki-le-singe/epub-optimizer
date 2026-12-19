@@ -2,6 +2,8 @@ export type Preset = "balanced" | "lossless" | "author";
 
 export interface Args {
   input: string;
+  /** Set by the CLI when no input was given and `input` is only the default name. */
+  defaultInput?: boolean;
   batch?: string;
   /** Maximum concurrent books in batch mode; defaults to 1. */
   jobs?: number;

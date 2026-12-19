@@ -285,18 +285,14 @@ describe("index.ts", () => {
 
       const module = await import("./index.js");
 
-      // Create a spy for console.error
       const consoleSpy = vi.spyOn(console, "error");
 
-      // The function should now throw due to our modification
       await expect(module.optimizeEPUB(undefined, { skipPackaging: true })).rejects.toThrow(
         "Input file not found: test.epub"
       );
 
-      // Check that console.error was called with the error message
-      expect(consoleSpy).toHaveBeenCalledWith(
-        expect.stringContaining("Error: Input file not found")
-      );
+      // The caller gets the error and decides how to show it: no duplicate on the console.
+      expect(consoleSpy).not.toHaveBeenCalled();
     });
   });
 

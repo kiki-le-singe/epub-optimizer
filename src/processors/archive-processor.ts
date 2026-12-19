@@ -57,6 +57,18 @@ function validateArchiveMetadata(files: ZipFileEntry[], limits: ArchiveLimits): 
   }
 }
 
+/** Open the archive, naming the problem when the file is no ZIP or was cut short. */
+async function openArchive(epubPath: string) {
+  try {
+    return await unzipper.Open.file(epubPath);
+  } catch (error) {
+    // unzipper reports a missing end-of-archive record as FILE_ENDED.
+    if (error instanceof Error && error.message === "FILE_ENDED")
+      throw new Error("the file is not a valid EPUB, or it is incomplete.", { cause: error });
+    throw error;
+  }
+}
+
 /**
  * Extract EPUB file contents to a temporary directory.
  * Validates each entry against zip-slip: any entry whose resolved target
@@ -70,7 +82,7 @@ async function extractEPUB(
 ): Promise<void> {
   try {
     const absExtract = path.resolve(extractDir);
-    const directory = await unzipper.Open.file(epubPath);
+    const directory = await openArchive(epubPath);
     validateArchiveMetadata(directory.files, limits);
     await createManagedTempDir(extractDir, epubPath);
     let extractedTotal = 0;
