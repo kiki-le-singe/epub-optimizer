@@ -15,21 +15,63 @@ const packageJson = JSON.parse(
   fs.readFileSync(path.join(findPackageRoot(import.meta.url), "package.json"), "utf8")
 );
 
+interface BookPaths {
+  input: string;
+  output: string;
+  /** No file was given: `input` is only the default name. */
+  defaultInput: boolean;
+}
+
+/** Resolve the book from `epub-optimizer book.epub` or --input, and its default output. */
+function resolveBookPaths(
+  books: string[],
+  argv: { input: string; output: string },
+  explicit: string[],
+  configFile: Record<string, unknown>
+): BookPaths {
+  const hasOption = (flag: RegExp) => explicit.some((value) => flag.test(value));
+  const hasInputOption = hasOption(/^(--input(=|$)|-i)/);
+  const hasOutput = hasOption(/^(--output(=|$)|-o)/) || "output" in configFile;
+  if (books.length > 1)
+    throw new Error(
+      "Only one EPUB can be given. Put a file name that contains spaces in quotes, or use --batch and --output-dir to optimize a folder."
+    );
+  const [book] = books;
+  if (book === undefined)
+    return {
+      input: argv.input,
+      output: argv.output,
+      defaultInput: !hasInputOption && !("input" in configFile),
+    };
+  if (hasInputOption)
+    throw new Error(
+      `Give one EPUB, either directly or with --input. Unexpected: ${book}. Put a file name that contains spaces in quotes.`
+    );
+  const { dir, name } = path.parse(book);
+  return {
+    input: book,
+    output: hasOutput ? argv.output : path.join(dir, `${name}_opt.epub`),
+    defaultInput: false,
+  };
+}
+
 /**
  * Parse command line arguments
  * @returns Promise<Args> Parsed CLI options
  */
 async function parseArguments(): Promise<Args> {
+  let bookPaths: BookPaths | undefined;
   const parsed = await yargs(hideBin(process.argv))
+    .parserConfiguration({ "parse-positional-numbers": false })
     .config(
       "config",
       "Load explicit JSON configuration (CLI options take precedence)",
       readCliConfig
     )
-    .usage(`${packageJson.description}\n\nUsage: epub-optimizer [options]`)
+    .usage(`${packageJson.description}\n\nUsage: epub-optimizer <book.epub> [options]`)
     .option("input", {
       alias: "i",
-      describe: "Input EPUB file path",
+      describe: "Input EPUB file path (same as giving the file directly)",
       type: "string",
       default: config.inputEPUB,
     })
@@ -38,6 +80,7 @@ async function parseArguments(): Promise<Args> {
       describe: "Output EPUB file path",
       type: "string",
       default: config.outputEPUB,
+      defaultDescription: `<book>_opt.epub beside a file given directly, otherwise ${config.outputEPUB}`,
     })
     .option("batch", {
       describe: "Optimize regular EPUB files in this directory (non-recursive)",
@@ -197,7 +240,8 @@ async function parseArguments(): Promise<Args> {
       type: "boolean",
       default: false,
     })
-    .example("pnpm optimize -i book.epub -o book-optimized.epub", "Basic optimization")
+    .example("epub-optimizer book.epub", "Optimize into book_opt.epub, beside the original")
+    .example("pnpm optimize -i book.epub -o book-optimized.epub", "Choose the output file")
     .example("pnpm optimize -i book.epub -o book-opt.epub --clean", "Optimize and clean temp files")
     .example("pnpm optimize -i book.epub -o book-opt.epub --jpg-quality 85", "Higher JPEG quality")
     .example("pnpm optimize -i book.epub -o book-opt.epub --png-quality 0.9", "Higher PNG quality")
@@ -216,13 +260,15 @@ async function parseArguments(): Promise<Args> {
       "epub-optimizer -i input.epub -o output.epub --jpg-quality 85 --png-quality 0.8",
       "Custom image settings"
     )
-    .example("epub-optimizer --doctor -i input.epub", "Inspect without modifying the EPUB")
+    .example("epub-optimizer --doctor book.epub", "Inspect without modifying the EPUB")
     .example("epub-optimizer --install-epubcheck", "Install the required EPUB validator")
     .help()
     .alias("help", "h")
     .version(packageJson.version)
     .alias("version", "v")
-    .strict()
+    // Unknown options are refused; the one accepted positional is checked below.
+    .strictOptions()
+    .showHelpOnFail(false, "Run epub-optimizer --help to see all options.")
     .check((argv) => {
       if (argv.config !== undefined && typeof argv.config !== "string")
         throw new Error("Choose a single --config file.");
@@ -230,20 +276,27 @@ async function parseArguments(): Promise<Args> {
         if (argv[key] !== undefined && !argv[key]?.trim())
           throw new Error(`--${key} requires a non-empty path.`);
       }
+      const argvValues = hideBin(process.argv);
+      const separator = argvValues.indexOf("--");
+      // Anything after a bare "--" is a file name, even when it starts with a dash.
+      const explicit = separator < 0 ? argvValues : argvValues.slice(0, separator);
+      const configFile = typeof argv.config === "string" ? readCliConfig(argv.config) : {};
+      const books = argv._.map(String);
+      bookPaths = resolveBookPaths(books, argv, explicit, configFile);
       if (typeof argv.config === "string")
         protectCliConfig(
           argv.config,
-          [argv.output, argv["report-json"], argv["report-html"]],
+          [bookPaths.output, argv["report-json"], argv["report-html"]],
           argv["output-dir"]
         );
-      const explicit = hideBin(process.argv);
-      if (argv["install-epubcheck"] && explicit.length > 1)
+      if (argv["install-epubcheck"] && argvValues.length > 1)
         throw new Error("--install-epubcheck cannot be combined with other options.");
-      const configFile = typeof argv.config === "string" ? readCliConfig(argv.config) : {};
       const hasExplicitPaths =
+        books.length > 0 ||
         explicit.some(
           (value) => /^(--input|--output|--temp)(=|$)/.test(value) || /^-[iot]/.test(value)
-        ) || ["input", "output", "temp"].some((key) => key in configFile);
+        ) ||
+        ["input", "output", "temp"].some((key) => key in configFile);
       if (argv.storage || argv["apply-storage-plan"]) {
         if (
           hasExplicitPaths ||
@@ -279,7 +332,7 @@ async function parseArguments(): Promise<Args> {
           throw new Error("--batch/--watch supports optimization only.");
         if (hasExplicitPaths) {
           throw new Error(
-            "--batch/--watch cannot be combined with explicit --input, --output or --temp."
+            "--batch/--watch cannot be combined with a single EPUB, --input, --output or --temp."
           );
         }
       } else if (argv["output-dir"]) throw new Error("--output-dir requires --batch or --watch.");
@@ -323,7 +376,7 @@ async function parseArguments(): Promise<Args> {
 
   // yargs exposes both kebab-case and camelCase keys at runtime; `Args`
   // reflects that. A single assertion is enough — no `unknown` bridge.
-  return applyPipelineOptions(parsed as unknown as Args);
+  return applyPipelineOptions({ ...(parsed as unknown as Args), ...bookPaths });
 }
 
 export { parseArguments };

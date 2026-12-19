@@ -84,7 +84,7 @@ describe("epub-utils", () => {
     });
 
     it("should throw error when container.xml is missing", async () => {
-      await expect(getOPFPath(epubDir)).rejects.toThrow("Container file not found");
+      await expect(getOPFPath(epubDir)).rejects.toThrow("META-INF/container.xml is missing");
     });
 
     it("should throw error when OPF file is missing", async () => {
@@ -142,7 +142,7 @@ describe("epub-utils", () => {
     });
 
     it("should reject an EPUB with no container.xml", async () => {
-      await expect(getContentDir(epubDir)).rejects.toThrow("Container file not found");
+      await expect(getContentDir(epubDir)).rejects.toThrow("META-INF/container.xml is missing");
     });
   });
 
