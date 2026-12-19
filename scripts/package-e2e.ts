@@ -330,6 +330,11 @@ assert.equal(await fs.readFile(args.output, "utf8"), "previous output");
     await assertReport(path.join(cwd, "api.json"));
     await assertNativeUi(root, input, env, path.join(installed, "dist/src/ui/server.js"));
 
+    // The shortest command: the book alone, with the result written beside it.
+    await fs.copyFile(input, path.join(cwd, "short.epub"));
+    run(process.execPath, [bin, "short.epub", "--preset", "lossless", "--clean"], cwd, env);
+    assert.ok((await fs.stat(path.join(cwd, "short_opt.epub"))).size > 0);
+
     // A package install does not silently download a validator. Missing configuration must fail safely.
     const unconfiguredEnv = { ...process.env };
     delete unconfiguredEnv.EPUBCHECK_PATH;

@@ -77,3 +77,15 @@ it("preserves configuration from output/report aliases and watcher/batch generat
   ).not.toThrow();
   expect(await fs.readJson(file)).toEqual({ strict: true });
 });
+
+it("lets a book given directly replace the configured input but keeps the configured output", async () => {
+  const file = path.join(root, "options.json");
+  await fs.writeJson(file, { input: "configured.epub", output: "configured-out.epub" });
+  process.argv = ["node", "tool", "direct.epub", "--config", file];
+  expect(await parseArguments()).toMatchObject({
+    input: "direct.epub",
+    output: path.join(root, "configured-out.epub"),
+  });
+  process.argv = ["node", "tool", "--config", file];
+  expect((await parseArguments()).defaultInput).toBe(false);
+});
