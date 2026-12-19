@@ -75,14 +75,14 @@ process. Memory depends mainly on image dimensions and
 
 ```bash
 docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD:/epub-files" \
-  boopykiki/epub-optimizer:3.22.2 \
+  boopykiki/epub-optimizer:3.23.0 \
   -i YourBook.epub -o YourBook-optimized.epub --strict --clean
 ```
 
 This command uses a macOS/Linux shell and runs with your host UID/GID so the output folder stays writable.
 The image ships Node.js, Java, and EPUBCheck pre-installed and supports amd64 and arm64 (Apple Silicon).
 It is published on [Docker Hub](https://hub.docker.com/r/boopykiki/epub-optimizer)
-and GHCR (`ghcr.io/kiki-le-singe/epub-optimizer:3.22.2`). Both registries serve the
+and GHCR (`ghcr.io/kiki-le-singe/epub-optimizer:3.23.0`). Both registries serve the
 same tested release digest. No npm, Java or EPUBCheck installation is needed on
 the host when using Docker. For a background drop folder, see [Docker / NAS setup](docs/NAS.md).
 
@@ -91,8 +91,11 @@ the host when using Docker. For a background drop folder, see [Docker / NAS setu
 ```bash
 pnpm install --frozen-lockfile
 pnpm build
-pnpm optimize -i YourBook.epub -o YourBook-optimized.epub
+pnpm optimize YourBook.epub
 ```
+
+The result is written beside the original as `YourBook_opt.epub`. Use
+`-o another-name.epub` to choose the output file.
 
 The default `balanced` preset performs generic optimization without running the modifying XHTML repair or author workflow passes.
 
@@ -250,13 +253,13 @@ cd epub-tools
 npm init -y
 npm install epub-optimizer
 npx --no-install epub-optimizer --install-epubcheck
-npx --no-install epub-optimizer \
-  -i /absolute/path/to/book.epub -o book-optimized.epub --strict --clean
+npx --no-install epub-optimizer /absolute/path/to/book.epub --strict --clean
 ```
 
-The output is written to `epub-tools/book-optimized.epub`; the source book stays
-unchanged. `--install-epubcheck` downloads the pinned, checksum-verified EPUBCheck
-validator into the installed package; run it again after updating epub-optimizer.
+The output is written beside the source book as `book_opt.epub`, or to the file given
+with `-o`; the source book stays unchanged. `--install-epubcheck` downloads the pinned,
+checksum-verified EPUBCheck validator into the installed package; run it again after
+updating epub-optimizer.
 Java must already be installed. If Java or EPUBCheck is missing, an optimization stops
 before it starts and says what to install. npm users do not need pnpm or a repository checkout.
 For Docker with Java and EPUBCheck included, use the Docker instructions above.
@@ -432,6 +435,7 @@ Archive extraction rejects unsafe absolute/traversal paths and symbolic links. I
 **"Input file not found"**
 
 - Check your file path and name (case-sensitive)
+- Put a file name that contains spaces in quotes: `epub-optimizer "My Book.epub"`
 - Make sure the EPUB file is in the correct directory
 - Use relative paths from the project root
 

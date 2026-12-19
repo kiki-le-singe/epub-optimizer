@@ -15,7 +15,7 @@ export async function getOPFPath(epubDir: string): Promise<string> {
   const containerPath = path.join(epubDir, "META-INF", "container.xml");
 
   if (!(await fs.pathExists(containerPath))) {
-    throw new Error(`Container file not found: ${containerPath}`);
+    throw new Error("The file is not a valid EPUB: META-INF/container.xml is missing.");
   }
 
   try {

@@ -156,6 +156,18 @@ describe("Archive Processor", () => {
     expect(mimetypeContent).toBe("application/epub+zip");
   });
 
+  it.each([
+    ["is no archive", Buffer.from("hello")],
+    ["is empty", Buffer.alloc(0)],
+  ])("explains a file that %s", async (_name, content) => {
+    const broken = path.join(tempDir, "broken.epub");
+    await fs.writeFile(broken, content);
+    await expect(extractEPUB(broken, extractDir)).rejects.toThrow(
+      "Failed to extract EPUB: the file is not a valid EPUB, or it is incomplete."
+    );
+    expect(await fs.pathExists(extractDir)).toBe(false);
+  });
+
   it("never deletes an existing directory, even for invalid input", async () => {
     await fs.outputFile(path.join(extractDir, "important.txt"), "keep");
     await fs.writeFile(mockEpubPath, "invalid zip");

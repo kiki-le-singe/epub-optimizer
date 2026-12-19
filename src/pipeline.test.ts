@@ -63,6 +63,7 @@ vi.mock("fs-extra", () => ({
   default: { pathExists: vi.fn().mockResolvedValue(false) },
 }));
 vi.mock("./utils/temp-dir.js", () => ({
+  TEMP_DIR_MARKER: ".marker",
   removeTempDir: vi.fn().mockResolvedValue("/tmp/ep"),
 }));
 vi.mock("./utils/output-transaction.js", () => ({
@@ -350,6 +351,54 @@ describe("pipeline orchestration", () => {
     expect(installEpubcheck).toHaveBeenCalledOnce();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("Java was not found."));
     expect(processEpubContent).not.toHaveBeenCalled();
+  });
+
+  it("shows how to run the command when no file is given and the default is absent", async () => {
+    const { parseArguments } = await import("./cli.js");
+    const { processEpubContent } = await import("./processors/epub-processor.js");
+    vi.mocked(parseArguments).mockResolvedValueOnce({
+      ...(await parseArguments()),
+      defaultInput: true,
+    });
+
+    const { main } = await import("./pipeline.js");
+    await expect(main()).rejects.toThrow(/No EPUB file given[\s\S]*epub-optimizer book\.epub/);
+
+    expect(processEpubContent).not.toHaveBeenCalled();
+  });
+
+  it("still optimizes the default file name when that file exists", async () => {
+    const { default: fs } = await import("fs-extra");
+    const { parseArguments } = await import("./cli.js");
+    const { processEpubContent } = await import("./processors/epub-processor.js");
+    vi.mocked(parseArguments).mockResolvedValueOnce({
+      ...(await parseArguments()),
+      defaultInput: true,
+    });
+    vi.mocked(fs.pathExists).mockResolvedValueOnce(true as unknown as void);
+
+    const { main } = await import("./pipeline.js");
+    await main();
+
+    expect(processEpubContent).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["mentions kept temporary files only when they exist", true],
+    ["claims no kept temporary files when extraction never started", false],
+  ])("%s, and leaves the error itself to the caller", async (_name, extracted) => {
+    const { default: fs } = await import("fs-extra");
+    const { processEpubContent } = await import("./processors/epub-processor.js");
+    vi.mocked(processEpubContent).mockRejectedValueOnce(new Error("Input file not found: x.epub"));
+    vi.mocked(fs.pathExists).mockResolvedValueOnce(extracted as unknown as void);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { main } = await import("./pipeline.js");
+    await expect(main()).rejects.toThrow("Input file not found: x.epub");
+
+    const printed = error.mock.calls.flat().join("\n");
+    expect(printed.includes("Temporary files were kept")).toBe(extracted);
+    expect(printed).not.toContain("Input file not found");
   });
 
   it("does not publish the output when candidate validation fails", async () => {
