@@ -100,6 +100,15 @@ vi.mock("./utils/epub-text.js", () => ({
 vi.mock("./utils/author-workflow-config.js", () => ({
   loadAuthorWorkflowConfig: vi.fn().mockResolvedValue({ summaryHref: "chapter-2.xhtml" }),
 }));
+vi.mock("./utils/validator-setup.js", () => ({
+  assertValidatorReady: vi.fn().mockResolvedValue(undefined),
+  findJavaProblem: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock("./utils/epubcheck-installer.js", () => ({
+  installEpubcheck: vi.fn().mockResolvedValue("/pkg/epubcheck/epubcheck.jar"),
+}));
+vi.mock("./batch.js", () => ({ runBatch: vi.fn().mockResolvedValue({ success: true }) }));
+vi.mock("./watch.js", () => ({ runWatch: vi.fn().mockResolvedValue({ failed: 0 }) }));
 vi.mock("./utils/epub-doctor.js", () => ({
   runDoctor: vi.fn().mockResolvedValue(undefined),
 }));
@@ -273,6 +282,74 @@ describe("pipeline orchestration", () => {
     expect(runDoctor).toHaveBeenCalledWith({ input: "in.epub", reportJson: undefined });
     expect(processEpubContent).not.toHaveBeenCalled();
     expect(createCandidateOutputPath).not.toHaveBeenCalled();
+  });
+
+  it("stops before any processing when the validator cannot run", async () => {
+    const { assertValidatorReady } = await import("./utils/validator-setup.js");
+    const { processEpubContent } = await import("./processors/epub-processor.js");
+    const { createCandidateOutputPath } = await import("./utils/output-transaction.js");
+    vi.mocked(assertValidatorReady).mockRejectedValueOnce(new Error("EPUBCheck is not installed."));
+    const onReport = vi.fn();
+
+    const { parseArguments } = await import("./cli.js");
+    const { runOptimization } = await import("./optimization.js");
+    await expect(runOptimization(await parseArguments(), { onReport })).rejects.toThrow(
+      "EPUBCheck is not installed."
+    );
+
+    expect(processEpubContent).not.toHaveBeenCalled();
+    expect(createCandidateOutputPath).not.toHaveBeenCalled();
+    expect(onReport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        success: false,
+        error: "EPUBCheck is not installed.",
+        validation: {
+          source: "unavailable",
+          exitCode: null,
+          messages: [],
+          diagnosticsError: "EPUBCheck is not installed.",
+        },
+      })
+    );
+  });
+
+  it.each([
+    ["batch", { batch: "books", outputDir: "out" }],
+    ["watch", { watch: "inbox", outputDir: "out" }],
+  ])("checks the validator once before starting %s mode", async (_mode, options) => {
+    const { parseArguments } = await import("./cli.js");
+    const { assertValidatorReady } = await import("./utils/validator-setup.js");
+    const { runBatch } = await import("./batch.js");
+    const { runWatch } = await import("./watch.js");
+    const args = { ...(await parseArguments()), ...options };
+    vi.mocked(parseArguments).mockResolvedValueOnce(args);
+    vi.mocked(assertValidatorReady).mockRejectedValueOnce(new Error("Java was not found."));
+
+    const { main } = await import("./pipeline.js");
+    await expect(main()).rejects.toThrow("Java was not found.");
+
+    expect(runBatch).not.toHaveBeenCalled();
+    expect(runWatch).not.toHaveBeenCalled();
+  });
+
+  it("installs EPUBCheck without optimizing and mentions a missing Java", async () => {
+    const { parseArguments } = await import("./cli.js");
+    const { installEpubcheck } = await import("./utils/epubcheck-installer.js");
+    const { findJavaProblem } = await import("./utils/validator-setup.js");
+    const { processEpubContent } = await import("./processors/epub-processor.js");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.mocked(parseArguments).mockResolvedValueOnce({
+      ...(await parseArguments()),
+      installEpubcheck: true,
+    });
+    vi.mocked(findJavaProblem).mockResolvedValueOnce("Java was not found.");
+
+    const { main } = await import("./pipeline.js");
+    await main();
+
+    expect(installEpubcheck).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("Java was not found."));
+    expect(processEpubContent).not.toHaveBeenCalled();
   });
 
   it("does not publish the output when candidate validation fails", async () => {

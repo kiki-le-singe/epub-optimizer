@@ -79,6 +79,8 @@ epub-optimizer/
     └── utils/              # Utility modules
         ├── config.ts       # Application configuration
         ├── epub-utils.ts   # OPF / TOC file discovery
+        ├── epubcheck-installer.ts # --install-epubcheck: verified download of the pinned release
+        ├── validator-setup.ts # Startup check for Java and EPUBCheck
         ├── output-transaction.ts # Candidate output commit/rollback
         ├── author-workflow-config.ts # Optional validated author workflow mapping
         ├── epub-doctor.ts    # Non-destructive EPUB inspection and optimization-risk summary
