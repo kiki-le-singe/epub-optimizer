@@ -242,13 +242,8 @@ export async function runOptimization(
     }
 
     completePipelineReport(report);
-    if (args.clean) {
-      reportInfo("All done!\n");
-    } else {
-      reportInfo(
-        `\nBuild completed successfully!\nNote: Temporary files have been kept in '${args.temp}'. Use --clean to remove them.\n`
-      );
-    }
+    if (!args.clean) reportInfo(`Temporary files were kept in '${args.temp}'.`);
+    reportInfo(`\n✅ Optimized book: ${args.output}\n`);
   } catch (error) {
     await discardCandidateOutput(candidateOutput);
     completePipelineReport(report, error);

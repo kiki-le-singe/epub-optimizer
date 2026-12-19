@@ -93,14 +93,15 @@ Options:
                     Inspect an EPUB without optimizing or writing an output EPUB
   --install-epubcheck
                     Download and install the EPUBCheck validator, then exit
-  --clean           Clean temporary files after processing  [boolean] [default: false]
+  --clean           Remove temporary files after a successful run; --no-clean keeps them
+                    [boolean] [default: true, or false with --temp]
   -h, --help        Show help message                       [boolean]
   -v, --version     Show version number                     [boolean]
 
 Examples:
   epub-optimizer book.epub                                     Optimize into book_opt.epub, beside the original
   pnpm optimize -i book.epub -o book-optimized.epub            Choose the output file
-  pnpm optimize:clean -i book.epub -o book-opt.epub            Optimize and clean temp files
+  epub-optimizer book.epub --no-clean                          Keep the temporary files for inspection
   pnpm optimize -i book.epub -o book-opt.epub --jpg-quality 85 Higher JPEG quality (less compression)
   pnpm optimize -i book.epub -o book-opt.epub --png-quality 0.9 Higher PNG quality (less compression)
   pnpm optimize -i book.epub -o book-opt.epub --fonts          Enable font subsetting
@@ -113,11 +114,11 @@ Examples:
 
 > **Script Differences:**
 >
-> - `pnpm optimize` - Optimizes the EPUB file and keeps temporary files for inspection
+> - `pnpm optimize` - Optimizes the EPUB file and removes temporary files after success
 > - `pnpm optimize:lossless` - Skips lossy image conversion, recompression, and resizing
 > - `pnpm optimize:repair` - Same as optimize, plus explicit XHTML repair passes
 > - `pnpm optimize:author` - Complete author workflow: generic optimization, repairs, lazy loading, cover navigation, summary page, and chapter sections
-> - `pnpm optimize:clean` - Same as optimize but removes temporary files afterward
+> - `pnpm optimize:clean` - Same as optimize with an explicit `--clean`, which also removes a directory chosen with `--temp`
 > - `pnpm cleanup <directory>` - Removes a marked temporary directory from a previous run
 
 ### Choosing the book
@@ -197,8 +198,9 @@ Each CLI run uses a unique `temp_epub-<id>` directory by default. An explicit
 `--temp <path>` must not already exist: even an empty or previously used directory
 is refused, so concurrent runs cannot overwrite one another. Existing directories
 are never cleared during extraction. The console and JSON report (`tempDir`) show
-the actual extraction path. `--clean` removes only the current run's marked
-directory after successful publication. For a retained run, use
+the actual extraction path. After successful publication, only the current run's marked
+directory is removed. It is kept when the run fails, with `--no-clean`, or when you
+choose it with `--temp` without adding `--clean`. For a retained run, use
 `pnpm cleanup <directory>`; unmarked directories and symbolic links are refused.
 The hidden ownership marker is excluded from the output EPUB.
 
@@ -378,11 +380,11 @@ The configuration is validated before structure updates. Unknown keys, unsafe pa
 **Traditional usage:**
 
 ```bash
-# Keep temp files for inspection (default behavior)
-pnpm optimize -i book.epub -o book-opt.epub
+# Keep temp files for inspection (they are removed after success by default)
+pnpm optimize -i book.epub -o book-opt.epub --no-clean
 # Inspect the temp_epub-<id>/ directory reported by the command
 
-# Custom temp location
+# Custom temp location, also kept
 pnpm optimize -i book.epub -o book-opt.epub -t my-debug-folder
 
 # Clean up when done
@@ -392,20 +394,15 @@ pnpm cleanup my-debug-folder
 **Docker usage:**
 
 ```bash
-# Temp files automatically appear in your current directory
+# Kept temp files appear in your current directory
 docker compose run --rm optimizer \
-  -i book.epub -o book-optimized.epub
+  -i book.epub -o book-optimized.epub --no-clean
 # Inspect the reported temp_epub-<id>/ directory on your host
 
 # Custom temp location (still visible on host)
 docker compose run --rm optimizer \
   -i book.epub -o book-optimized.epub \
   -t my-debug-folder
-
-# Clean temp files after processing
-docker compose run --rm optimizer \
-  -i book.epub -o book-optimized.epub \
-  --clean
 ```
 
 **What's in the temp directory?**
@@ -418,7 +415,7 @@ docker compose run --rm optimizer \
 
 This is invaluable for debugging optimization issues or understanding what the tool does to your EPUB.
 
-Failures before successful cleanup preserve temporary files even when `--clean` was requested. This keeps the failed processing state available for debugging. A later report-writing failure can occur after cleanup and publication have already succeeded.
+Failures before successful cleanup always preserve temporary files. This keeps the failed processing state available for debugging. A later report-writing failure can occur after cleanup and publication have already succeeded.
 
 ## Local package and typed Node API
 

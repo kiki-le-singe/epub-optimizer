@@ -29,6 +29,17 @@ describe("CLI options", () => {
     process.argv = ["node", "epub-optimizer", book, "-o", "chosen.epub"];
     expect((await parseArguments()).output).toBe("chosen.epub");
   });
+  it.each([
+    [["book.epub"], true],
+    [["--batch", "books", "--output-dir", "out"], true],
+    [["book.epub", "--no-clean"], false],
+    [["book.epub", "-t", "work"], false],
+    [["book.epub", "--temp=work"], false],
+    [["book.epub", "--temp", "work", "--clean"], true],
+  ])("resolves temporary file cleanup for %j to %s", async (flags, clean) => {
+    process.argv = ["node", "epub-optimizer", ...flags];
+    expect((await parseArguments()).clean).toBe(clean);
+  });
   it("treats everything after a bare -- as a file name", async () => {
     process.argv = ["node", "epub-optimizer", "--", "-o-odd.epub"];
     expect(await parseArguments()).toMatchObject({

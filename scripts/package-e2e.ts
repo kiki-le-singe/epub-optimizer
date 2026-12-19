@@ -332,8 +332,13 @@ assert.equal(await fs.readFile(args.output, "utf8"), "previous output");
 
     // The shortest command: the book alone, with the result written beside it.
     await fs.copyFile(input, path.join(cwd, "short.epub"));
-    run(process.execPath, [bin, "short.epub", "--preset", "lossless", "--clean"], cwd, env);
+    run(process.execPath, [bin, "short.epub", "--preset", "lossless"], cwd, env);
     assert.ok((await fs.stat(path.join(cwd, "short_opt.epub"))).size > 0);
+    assert.deepEqual(
+      (await fs.readdir(cwd)).filter((name) => name.startsWith("temp_epub-")),
+      [],
+      "A successful run must not leave its temporary directory."
+    );
 
     // A package install does not silently download a validator. Missing configuration must fail safely.
     const unconfiguredEnv = { ...process.env };
