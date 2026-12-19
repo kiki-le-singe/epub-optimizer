@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import fs from "fs-extra";
 import { reportError, reportWarning } from "./utils/diagnostics.js";
 import { planStorage, saveStoragePlan, applyStoragePlan } from "./storage.js";
 import { runWatch } from "./watch.js";
@@ -8,6 +9,13 @@ import { runOptimization } from "./optimization.js";
 import { isEntryPoint } from "./scripts/utils.js";
 import { installEpubcheck } from "./utils/epubcheck-installer.js";
 import { assertValidatorReady, findJavaProblem } from "./utils/validator-setup.js";
+
+const NO_INPUT_MESSAGE = `No EPUB file given.
+
+Usage:   epub-optimizer <book.epub> [options]
+Example: epub-optimizer book.epub -o book-optimized.epub
+
+Run epub-optimizer --help to see all options.`;
 
 export async function main(): Promise<void> {
   const args = await parseArguments();
@@ -40,7 +48,11 @@ export async function main(): Promise<void> {
     await assertValidatorReady();
     const report = await runBatch(args);
     if (!report.success) process.exitCode = 1;
-  } else await runOptimization(args);
+  } else {
+    // The default file name keeps working when that file exists.
+    if (args.defaultInput && !(await fs.pathExists(args.input))) throw new Error(NO_INPUT_MESSAGE);
+    await runOptimization(args);
+  }
 }
 
 if (isEntryPoint(import.meta.url)) {

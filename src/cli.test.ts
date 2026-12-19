@@ -1,3 +1,4 @@
+import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseArguments } from "./cli.js";
 
@@ -15,6 +16,57 @@ describe("CLI options", () => {
     expect(first.temp).toMatch(/^temp_epub-/);
     expect(second.temp).not.toBe(first.temp);
     expect(first.pngBackground).toBeUndefined();
+  });
+  it("accepts the book directly and writes the result beside it by default", async () => {
+    const book = path.join("my books", "1984.epub");
+    process.argv = ["node", "epub-optimizer", "--clean", book];
+    expect(await parseArguments()).toMatchObject({
+      input: book,
+      output: path.join("my books", "1984_opt.epub"),
+      defaultInput: false,
+      clean: true,
+    });
+    process.argv = ["node", "epub-optimizer", book, "-o", "chosen.epub"];
+    expect((await parseArguments()).output).toBe("chosen.epub");
+  });
+  it("treats everything after a bare -- as a file name", async () => {
+    process.argv = ["node", "epub-optimizer", "--", "-o-odd.epub"];
+    expect(await parseArguments()).toMatchObject({
+      input: "-o-odd.epub",
+      output: "-o-odd_opt.epub",
+    });
+  });
+  it("keeps the documented default names for existing commands", async () => {
+    process.argv = ["node", "epub-optimizer"];
+    expect(await parseArguments()).toMatchObject({
+      input: "mybook.epub",
+      output: "mybook_opt.epub",
+      defaultInput: true,
+    });
+    process.argv = ["node", "epub-optimizer", "-i", "book.epub"];
+    expect(await parseArguments()).toMatchObject({
+      input: "book.epub",
+      output: "mybook_opt.epub",
+      defaultInput: false,
+    });
+  });
+  it.each([
+    [["My", "Book.epub"], "Only one EPUB can be given"],
+    [["-i", "My", "Book.epub"], "Unexpected: Book.epub"],
+    [["book.epub", "--batch", "books", "--output-dir", "out"], "cannot be combined"],
+    [["book.epub", "--storage", "out"], "cannot be combined"],
+    [["book.epub", "--presett", "lossless"], "Unknown argument: presett"],
+  ])("explains %j briefly instead of printing the whole help", async (flags, message) => {
+    vi.spyOn(process, "exit").mockImplementation(() => {
+      throw new Error("Rejected arguments");
+    });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    process.argv = ["node", "epub-optimizer", ...flags];
+    await expect(parseArguments()).rejects.toThrow("Rejected arguments");
+    const printed = error.mock.calls.flat().join("\n");
+    expect(printed).toContain(message);
+    expect(printed).toContain("--help");
+    expect(printed).not.toContain("Options:");
   });
   it("normalizes an explicit PNG background and carries it into batch options", async () => {
     process.argv = [

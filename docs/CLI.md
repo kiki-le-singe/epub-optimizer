@@ -48,11 +48,12 @@ pnpm test:docker
 ## Command Line Options
 
 ```
-Usage: epub-optimizer [options]
+Usage: epub-optimizer <book.epub> [options]
 
 Options:
-  -i, --input       Input EPUB file path                    [string] [default: "mybook.epub"]
-  -o, --output      Output EPUB file path                   [string] [default: "mybook_opt.epub"]
+  -i, --input       Input EPUB file path (same as giving the file directly) [default: "mybook.epub"]
+  -o, --output      Output EPUB file path [default: <book>_opt.epub beside a file given directly,
+                    otherwise mybook_opt.epub]
   --config          Explicit JSON settings; CLI flags override file values
   --jobs            Concurrent batch books (1-4; default: 1)
   --storage         Inspect a watcher output directory without deleting anything
@@ -97,7 +98,8 @@ Options:
   -v, --version     Show version number                     [boolean]
 
 Examples:
-  pnpm optimize -i book.epub -o book-optimized.epub            Basic optimization
+  epub-optimizer book.epub                                     Optimize into book_opt.epub, beside the original
+  pnpm optimize -i book.epub -o book-optimized.epub            Choose the output file
   pnpm optimize:clean -i book.epub -o book-opt.epub            Optimize and clean temp files
   pnpm optimize -i book.epub -o book-opt.epub --jpg-quality 85 Higher JPEG quality (less compression)
   pnpm optimize -i book.epub -o book-opt.epub --png-quality 0.9 Higher PNG quality (less compression)
@@ -117,6 +119,17 @@ Examples:
 > - `pnpm optimize:author` - Complete author workflow: generic optimization, repairs, lazy loading, cover navigation, summary page, and chapter sections
 > - `pnpm optimize:clean` - Same as optimize but removes temporary files afterward
 > - `pnpm cleanup <directory>` - Removes a marked temporary directory from a previous run
+
+### Choosing the book
+
+`epub-optimizer book.epub` optimizes one book and writes `book_opt.epub` in the same
+directory, replacing an earlier result with that name. `-o` (or `output` in a JSON
+configuration) chooses another file. Put a file name that contains spaces in quotes.
+
+`-i book.epub` also works; without `-o`, it keeps writing `mybook_opt.epub` in the
+current directory. Give the book only one way, and only one book per run: use
+[`--batch`](WATCH.md#batch-optimization) for a folder. Without any book, the command optimizes
+`mybook.epub` from the current directory when it exists, and otherwise shows how to run it.
 
 ### Installing EPUBCheck
 
