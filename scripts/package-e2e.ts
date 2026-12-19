@@ -22,6 +22,7 @@ const pkg = JSON.parse(await fs.readFile(path.join(repo, "package.json"), "utf8"
   main: string;
   types: string;
   bin: Record<string, string>;
+  pnpm?: { auditConfig?: { ignoreGhsas?: string[] } };
 };
 
 function run(command: string, args: string[], cwd: string, env = process.env): string {
@@ -173,6 +174,8 @@ async function main(): Promise<void> {
         type: "module",
         packageManager: pkg.packageManager,
         dependencies: { [pkg.name]: `file:${archive}` },
+        // Same reviewed audit exceptions as the repository (docs/RELEASING.md); overrides are not inherited.
+        pnpm: { auditConfig: pkg.pnpm?.auditConfig },
       })
     );
     console.log(
