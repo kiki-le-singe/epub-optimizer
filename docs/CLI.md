@@ -233,6 +233,15 @@ EPUBCheck has a 120-second deadline. Use `--validation-timeout 300000` for large
 books that need up to five minutes. A timeout fails the run, discards the candidate,
 and preserves any previous output and the extracted files.
 
+Before publication, the optimizer compares the ordered spine references, their
+manifest destinations and their effective `linear` values. The author workflow
+may mark the configured cover as linear. A second text check after this workflow
+protects chapter text and existing navigation labels and links. It allows removing
+a link to the manual summary itself, adding the localized cover link and inserting
+sections from the summary into EPUB 3 and NCX navigation. A Pages entry
+matching the first heading and linking to that heading counts as a self-link.
+Other fragment links and IDs on removed links are preserved.
+
 HTML/XHTML text whitespace and SVG identifiers are preserved because external
 stylesheets and references can depend on them. Named character references such as
 `&nbsp;` or `&eacute;` (valid in EPUB 2) are rewritten as the equivalent numeric

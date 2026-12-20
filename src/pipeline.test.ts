@@ -93,6 +93,10 @@ vi.mock("./utils/epub-integrity.js", () => ({
     issues: [],
   }),
   assertEpubContentIntegrity: vi.fn(),
+  assertReadingOrder: vi.fn(),
+}));
+vi.mock("./utils/author-text.js", () => ({
+  prepareAuthorTextCheck: vi.fn().mockResolvedValue(vi.fn()),
 }));
 vi.mock("./utils/epub-text.js", () => ({
   collectEpubTextSnapshot: vi.fn().mockResolvedValue(new Map()),

@@ -281,6 +281,44 @@ describe("EPUB Optimization Integration Tests", () => {
     }
   );
 
+  it("rejects text lost during the author workflow and preserves published output", async () => {
+    const ops = await import("./scripts/ops/update-structure.js");
+    const update = vi.spyOn(ops, "runStructureUpdates").mockImplementationOnce(async () => {
+      const file = path.join(extractDir, "content.html");
+      await fs.writeFile(file, (await fs.readFile(file, "utf8")).replace("Hello World", ""));
+    });
+    try {
+      await fs.writeFile(mockOutputEpub, "previous output");
+      await expect(optimizeEPUB({ ...mockArgs, authorWorkflow: true })).rejects.toThrow(/text/i);
+      expect(update).toHaveBeenCalled();
+      expect(await fs.readFile(mockOutputEpub, "utf8")).toBe("previous output");
+      expect(validateEPUB).not.toHaveBeenCalled();
+    } finally {
+      update.mockRestore();
+    }
+  });
+
+  it("rejects reordered chapters before publication", async () => {
+    await fs.writeFile(mockOutputEpub, "previous output");
+    await expect(
+      optimizeEPUB(
+        { ...mockArgs },
+        {
+          afterExtract: async (dir) => {
+            const file = path.join(dir, "content.opf");
+            const opf = await fs.readFile(file, "utf8");
+            await fs.writeFile(
+              file,
+              opf.replace(/(<itemref idref="content"\/>)\s*(<itemref idref="end"\/>)/, "$2$1")
+            );
+          },
+        }
+      )
+    ).rejects.toThrow(/reading order/i);
+    expect(await fs.readFile(mockOutputEpub, "utf8")).toBe("previous output");
+    expect(validateEPUB).not.toHaveBeenCalled();
+  });
+
   it("blocks API content changes before validation or output publication", async () => {
     await fs.writeFile(mockOutputEpub, "previous output");
     await expect(
@@ -519,13 +557,15 @@ async function createMinimalEpub(filePath: string, opts: { withImage?: boolean }
       <manifest>
         <item id="content" href="content.html" media-type="application/xhtml+xml"/>
         ${opts.withImage === false ? "" : '<item id="image" href="image.jpg" media-type="image/jpeg"/>'}
+        <item id="end" href="end.xhtml" media-type="application/xhtml+xml"/>
       </manifest>
       <spine>
-        <itemref idref="content"/>
+        <itemref idref="content"/><itemref idref="end"/>
       </spine>
     </package>`
   );
 
+  await fs.writeFile(path.join(tempStructureDir, "end.xhtml"), "<html><body>End</body></html>");
   // Create a minimal HTML file
   await fs.writeFile(
     path.join(tempStructureDir, "content.html"),

@@ -4,6 +4,7 @@ import {
   reportWarning,
   reportWarningToStdout,
 } from "../../utils/diagnostics.js";
+import { pathToFileURL } from "node:url";
 import fs from "fs-extra";
 import * as cheerio from "cheerio";
 import { getTOCFiles, getContentPath } from "../../utils/epub-utils.js";
@@ -12,6 +13,7 @@ import { normalizeNCXNavigation } from "./ncx.js";
 import {
   DEFAULT_AUTHOR_WORKFLOW_CONFIG,
   hasAnyClass,
+  navigationHref,
   resolveAuthorWorkflowHref,
   type AuthorWorkflowConfig,
 } from "../../utils/author-workflow-config.js";
@@ -102,13 +104,40 @@ async function extractChapterStructure(
   }
 }
 
-/**
- * Finds a chapter's href without fragment
- * @param href Full href with possible fragment
- * @returns Base href without fragment
- */
-function getBaseHref(href: string): string {
-  return href.split("#")[0] ?? "";
+function targetFile(owner: string, href: string | undefined): string | undefined {
+  if (!href) return undefined;
+  try {
+    const url = new URL(href, pathToFileURL(owner));
+    url.hash = "";
+    return url.href;
+  } catch {
+    return undefined;
+  }
+}
+
+function chapterMatcher($: cheerio.CheerioAPI, summary: string, navigation: string, ncx: boolean) {
+  // Snapshot before inserting sections so a newly added link cannot match a chapter.
+  const toc = $('nav[epub\\:type~="toc"], nav[role="doc-toc"]').first();
+  const items = ncx ? $("navMap navPoint") : toc.length ? toc.find("li") : $("li");
+  const entries = items.toArray().map((node) => {
+    const item = $(node);
+    const link = item.children(ncx ? "content" : "a").first();
+    return {
+      item,
+      target: targetFile(navigation, link.attr(ncx ? "src" : "href")),
+      title: (ncx ? item.children("navLabel").find("text") : link).text().trim(),
+    };
+  });
+  return (chapter: Chapter) => {
+    const target = targetFile(summary, chapter.href);
+    const matches = target ? entries.filter((entry) => entry.target === target) : [];
+    if (matches.length === 1) return matches[0]?.item;
+    // Multiple points may share a document. Never guess between ambiguous titles.
+    const byTitle = (matches.length ? matches : entries).filter(
+      (entry) => chapter.text && entry.title === chapter.text
+    );
+    return byTitle.length === 1 ? byTitle[0]?.item : undefined;
+  };
 }
 
 /**
@@ -118,6 +147,7 @@ function getBaseHref(href: string): string {
  */
 async function updateEPUB3NavigationWithSections(
   navFilePath: string,
+  summary: string,
   chapters: Chapter[],
   sectionNavClass: string
 ): Promise<void> {
@@ -127,22 +157,13 @@ async function updateEPUB3NavigationWithSections(
     const content = await fs.readFile(navFilePath, "utf8");
     const $ = cheerio.load(content, { xmlMode: true });
 
+    const findChapter = chapterMatcher($, summary, navFilePath, false);
     // Process each chapter that has subsections
     for (const chapter of chapters) {
       if (chapter.sections.length === 0) continue;
 
-      const baseHref = getBaseHref(chapter.href);
-
-      // Find the existing list item for this chapter
-      // Try to match by href first, then by text content
-      let $chapterLi = $(`a[href="${baseHref}"]`).parent("li");
-
-      if ($chapterLi.length === 0) {
-        // Try to match by text if href match failed
-        $chapterLi = $(`li a:contains("${chapter.text.split(" - ")[0]}")`).parent("li");
-      }
-
-      if ($chapterLi.length > 0) {
+      const $chapterLi = findChapter(chapter);
+      if ($chapterLi) {
         // Check if subsections already exist
         const existingOl = $chapterLi.find("> ol");
 
@@ -152,9 +173,10 @@ async function updateEPUB3NavigationWithSections(
 
           for (const section of chapter.sections) {
             const $sectionLi = $(`<li class="${sectionNavClass}"></li>`);
-            const $sectionLink = $(
-              `<a href="${section.href}" class="${sectionNavClass}">${section.text}</a>`
-            );
+            const $sectionLink = $("<a/>")
+              .attr("href", navigationHref(summary, navFilePath, section.href))
+              .attr("class", sectionNavClass)
+              .text(section.text);
             $sectionLi.append($sectionLink);
             $nestedOl.append($sectionLi);
           }
@@ -183,7 +205,11 @@ async function updateEPUB3NavigationWithSections(
  * @param ncxFilePath Path to the EPUB2 NCX file
  * @param chapters Array of chapters with subsections
  */
-async function updateEPUB2NCXWithSections(ncxFilePath: string, chapters: Chapter[]): Promise<void> {
+async function updateEPUB2NCXWithSections(
+  ncxFilePath: string,
+  summary: string,
+  chapters: Chapter[]
+): Promise<void> {
   try {
     reportInfo(`Adding chapter subsections to EPUB2 NCX file: ${ncxFilePath}`);
 
@@ -200,23 +226,13 @@ async function updateEPUB2NCXWithSections(ncxFilePath: string, chapters: Chapter
       }
     });
 
+    const findChapter = chapterMatcher($, summary, ncxFilePath, true);
     // Process each chapter that has subsections
     for (const chapter of chapters) {
       if (chapter.sections.length === 0) continue;
 
-      const baseHref = getBaseHref(chapter.href);
-
-      // Find the navPoint for this chapter
-      let $chapterNavPoint = $(`navPoint content[src="${baseHref}"]`).parent();
-
-      if ($chapterNavPoint.length === 0) {
-        // Try to match by chapter title in text
-        const chapterTitle = chapter.text.split(" - ")[0]?.trim() ?? "";
-        const matchedText = $(`navPoint navLabel text:contains("${chapterTitle}")`);
-        $chapterNavPoint = matchedText.parent().parent();
-      }
-
-      if ($chapterNavPoint.length > 0) {
+      const $chapterNavPoint = findChapter(chapter);
+      if ($chapterNavPoint) {
         // Check if subsections already exist
         const existingSubNavPoints = $chapterNavPoint.find("> navPoint");
 
@@ -227,14 +243,22 @@ async function updateEPUB2NCXWithSections(ncxFilePath: string, chapters: Chapter
 
             const navPointId = `${$chapterNavPoint.attr("id")}-section-${i + 1}`;
             const sectionNavPoint = $(`
-              <navPoint id="${navPointId}" playOrder="${globalPlayOrder}">
+              <navPoint>
                 <navLabel>
-                  <text>${section.text}</text>
+                  <text/>
                 </navLabel>
-                <content src="${section.href}"/>
+                <content/>
               </navPoint>
             `);
 
+            sectionNavPoint
+              .filter("navPoint")
+              .attr("id", navPointId)
+              .attr("playOrder", String(globalPlayOrder));
+            sectionNavPoint.find("text").text(section.text);
+            sectionNavPoint
+              .find("content")
+              .attr("src", navigationHref(summary, ncxFilePath, section.href));
             $chapterNavPoint.append(sectionNavPoint);
           }
 
@@ -302,6 +326,7 @@ export async function run(opts: RunOpts = {}): Promise<void> {
   if (tocFiles.epub3Nav) {
     await updateEPUB3NavigationWithSections(
       tocFiles.epub3Nav,
+      sommaireFilePath,
       chaptersWithSections,
       authorConfig.sectionNavClass
     );
@@ -310,7 +335,7 @@ export async function run(opts: RunOpts = {}): Promise<void> {
   }
 
   if (tocFiles.epub2Ncx) {
-    await updateEPUB2NCXWithSections(tocFiles.epub2Ncx, chaptersWithSections);
+    await updateEPUB2NCXWithSections(tocFiles.epub2Ncx, sommaireFilePath, chaptersWithSections);
   } else {
     reportInfo("No EPUB2 NCX file found");
   }
