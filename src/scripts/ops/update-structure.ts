@@ -11,8 +11,8 @@ import { run as addChapterSectionsToToc } from "./add-chapter-sections-to-toc.js
 export async function runStructureUpdates(opts: RunOpts = {}): Promise<void> {
   await updateCoverLinear(opts);
   await updateTocWithCover(opts);
-  await updateSummaryPage(opts);
-  await addChapterSectionsToToc(opts);
+  const insertedCoverHref = await updateSummaryPage(opts);
+  await addChapterSectionsToToc(opts, insertedCoverHref);
   reportInfo("All structure updates completed.");
 }
 

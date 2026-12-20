@@ -402,6 +402,50 @@ describe("chapter sections", () => {
     );
   }
 
+  it.each([
+    ["paragraph ID", '<p class="p6" id="q"><a href="chapter-2.xhtml">Sommaire</a></p>', "p#q"],
+    ["link ID", '<p class="p6"><a id="q" href="chapter-2.xhtml">Sommaire</a></p>', "span#q"],
+    [
+      "sibling text",
+      '<p class="p6"><a href="chapter-2.xhtml">Sommaire</a> Texte conservé</p>',
+      null,
+    ],
+  ] as const)(
+    "keeps the introduction out of both TOCs after preserving %s",
+    async (_, row, target) => {
+      const book = await fixture();
+      await fs.writeFile(
+        book.chapter,
+        xhtml('<p id="s2">Avant-propos</p><h1>Chapitre</h1><p id="first">Section</p>')
+      );
+      await fs.writeFile(
+        book.summary,
+        xhtml(
+          row +
+            '<p class="p7"><a href="text/chapter-one.xhtml#s2">Avant-propos</a></p>' +
+            '<p class="p6"><a href="text/chapter-one.xhtml">Chapitre</a></p>' +
+            '<p class="p7"><a href="text/chapter-one.xhtml#first">Section</a></p>'
+        )
+      );
+      const verify = await snapshot(book);
+      await runStructureUpdates(book.opts);
+      const page = await readXml(book.summary);
+      expect(page('a[href="cover.xhtml"]')).toHaveLength(1);
+      expect(page('a[href="text/chapter-one.xhtml#s2"]').text()).toBe("Avant-propos");
+      if (target) expect(page(target)).toHaveLength(1);
+      else expect(page("body").text()).toContain(" Texte conservé");
+      const nav = await readXml(book.nav);
+      const ncx = await readXml(book.ncx);
+      expect.soft(nav('a[href="cover.xhtml"]').siblings("ol")).toHaveLength(0);
+      expect.soft(ncx('content[src="cover.xhtml"]').siblings("navPoint")).toHaveLength(0);
+      expect.soft(nav('a[href$="#s2"]')).toHaveLength(0);
+      expect.soft(ncx('content[src$="#s2"]')).toHaveLength(0);
+      expect(nav("#chapter-one > ol a").text()).toBe("Section");
+      expect(ncx("#one > navPoint text").text()).toBe("Section");
+      await verify();
+    }
+  );
+
   async function coverWithDedication({ ncx = true, existingNav = false } = {}) {
     const book = await fixture({ ncx });
     await fs.writeFile(book.cover, xhtml('<p id="c2">Dédicace</p>'));
