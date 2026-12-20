@@ -122,7 +122,13 @@ export async function commitCandidateOutput(
     try {
       await fs.link(absoluteCandidate, absoluteOutput);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "EEXIST")
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "ENOTSUP" || code === "EOPNOTSUPP")
+        throw new Error(
+          "--no-overwrite requires hard links, which this filesystem does not support (for example, exFAT). Choose a destination on a filesystem that supports hard links. No output was replaced.",
+          { cause: error }
+        );
+      if (code === "EEXIST")
         throw new Error("Output already exists (--no-overwrite): " + absoluteOutput, {
           cause: error,
         });

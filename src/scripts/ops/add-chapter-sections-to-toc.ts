@@ -42,7 +42,8 @@ interface Chapter {
  */
 async function extractChapterStructure(
   sommaireFilePath: string,
-  authorConfig: AuthorWorkflowConfig
+  authorConfig: AuthorWorkflowConfig,
+  insertedCoverHref?: string
 ): Promise<Chapter[]> {
   try {
     reportInfo(`Reading manual sommaire from: ${sommaireFilePath}`);
@@ -62,6 +63,9 @@ async function extractChapterStructure(
       if ($link.length === 0) return;
 
       const href = $link.attr("href") || "";
+      // Only entries from the original summary can own sections. A generated
+      // cover may precede an unassigned introduction after self-link removal.
+      if (href === insertedCoverHref) return;
       const text = $link.text().trim();
 
       // Class mappings come from the optional author workflow configuration.
@@ -285,7 +289,7 @@ async function updateEPUB2NCXWithSections(
 /**
  * Main function to add chapter sections to TOC files
  */
-export async function run(opts: RunOpts = {}): Promise<void> {
+export async function run(opts: RunOpts = {}, insertedCoverHref?: string): Promise<void> {
   const extractedDir = opts.tempDir ?? getTempDir();
   const authorConfig = opts.authorConfig ?? DEFAULT_AUTHOR_WORKFLOW_CONFIG;
 
@@ -311,7 +315,7 @@ export async function run(opts: RunOpts = {}): Promise<void> {
     return;
   }
 
-  const chapters = await extractChapterStructure(sommaireFilePath, authorConfig);
+  const chapters = await extractChapterStructure(sommaireFilePath, authorConfig, insertedCoverHref);
   if (chapters.length === 0) {
     reportInfo("No chapters found in manual sommaire. Skipping updates.");
     return;
