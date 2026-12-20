@@ -393,6 +393,152 @@ describe("chapter sections", () => {
     await verify();
   });
 
+  async function snapshot(book: Awaited<ReturnType<typeof fixture>>) {
+    return prepareAuthorTextCheck(
+      book.root,
+      book.config,
+      "en",
+      await collectEpubTextSnapshot(book.root)
+    );
+  }
+
+  async function coverWithDedication({ ncx = true, existingNav = false } = {}) {
+    const book = await fixture({ ncx });
+    await fs.writeFile(book.cover, xhtml('<p id="c2">Dédicace</p>'));
+    await fs.writeFile(
+      book.summary,
+      xhtml(
+        '<p class="p6"><a href="cover.xhtml">Couverture</a></p>' +
+          '<p class="p7"><a href="cover.xhtml#c2">Dédicace</a></p>' +
+          '<p class="p6"><a href="text/chapter-one.xhtml">Chapter one</a></p>' +
+          '<p class="p7"><a href="text/chapter-one.xhtml#first">Section α</a></p>'
+      )
+    );
+    if (existingNav) {
+      const nav = await readXml(book.nav);
+      nav("nav > ol").prepend('<li><a href="cover.xhtml">Couverture</a></li>');
+      await fs.writeFile(book.nav, nav.xml());
+    }
+    const verify = await prepareAuthorTextCheck(
+      book.root,
+      book.config,
+      "fr",
+      await collectEpubTextSnapshot(book.root)
+    );
+    await runStructureUpdates({ ...book.opts, lang: "fr" });
+    return { book, verify };
+  }
+
+  it.each([
+    { ncx: true, existingNav: false },
+    { ncx: true, existingNav: true },
+    { ncx: false, existingNav: false },
+  ])("accepts the exact sections under a generated cover (%o)", async (options) => {
+    const { book, verify } = await coverWithDedication(options);
+    const nav = await readXml(book.nav);
+    expect(
+      nav('a[href="cover.xhtml"]').siblings("ol").find('a[href="cover.xhtml#c2"]').text()
+    ).toBe("Dédicace");
+    if (options.ncx) {
+      const ncx = await readXml(book.ncx);
+      expect(
+        ncx('content[src="cover.xhtml"]').siblings("navPoint").children("content").attr("src")
+      ).toBe("cover.xhtml#c2");
+    }
+    await verify();
+  });
+
+  describe.each(["nav", "ncx"] as const)("generated cover in %s", (format) => {
+    it.each(["missing", "misplaced", "duplicate"] as const)(
+      "rejects a %s dedication",
+      async (problem) => {
+        const { book, verify } = await coverWithDedication();
+        const file = book[format];
+        const $ = await readXml(file);
+        const dedication =
+          format === "nav"
+            ? $('a[href="cover.xhtml#c2"]').parent("li")
+            : $('content[src="cover.xhtml#c2"]').parent("navPoint");
+        expect(dedication).toHaveLength(1);
+        if (problem === "missing") dedication.remove();
+        else if (problem === "duplicate") dedication.after(dedication.clone());
+        else if (format === "nav") $("#chapter-two").append($("<ol/>").append(dedication));
+        else $("#two").append(dedication);
+        await fs.writeFile(file, $.xml());
+        await expect(verify()).rejects.toThrow(
+          problem === "missing" ? /missing.*section/i : /unexpected.*section/i
+        );
+      }
+    );
+  });
+
+  it.each(["nav", "ncx"] as const)(
+    "rejects a section moved under another chapter in %s",
+    async (format) => {
+      const book = await fixture();
+      const verify = await snapshot(book);
+      await runStructureUpdates(book.opts);
+      const $ = await readXml(book[format]);
+      if (format === "nav") $("#chapter-two").append($("#chapter-one > ol"));
+      else $("#two").append($("#one > navPoint"));
+      await fs.writeFile(book[format], $.xml());
+      await expect(verify()).rejects.toThrow(/section/i);
+    }
+  );
+
+  it.each(["nav", "ncx"] as const)("rejects an omitted section in %s", async (format) => {
+    const book = await fixture();
+    const verify = await snapshot(book);
+    await runStructureUpdates(book.opts);
+    const $ = await readXml(book[format]);
+    $(format === "nav" ? "#chapter-one > ol" : "#one > navPoint").remove();
+    await fs.writeFile(book[format], $.xml());
+    await expect(verify()).rejects.toThrow(/missing.*section/i);
+  });
+
+  it("accepts a missing chapter with the existing non-strict warning", async () => {
+    const book = await fixture();
+    for (const file of [book.nav, book.ncx])
+      await fs.writeFile(
+        file,
+        (await fs.readFile(file, "utf8"))
+          .replace("chapter-one.xhtml", "other.xhtml")
+          .replace("Chapter one", "Different")
+      );
+    const verify = await snapshot(book);
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    await runStructureUpdates(book.opts);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("Could not find chapter"));
+    await verify();
+  });
+
+  it("distinguishes an inserted section from an identical following entry", async () => {
+    const book = await fixture();
+    for (const file of [book.nav, book.ncx])
+      await fs.writeFile(
+        file,
+        (await fs.readFile(file, "utf8"))
+          .replace("chapter-two.xhtml", "chapter-one.xhtml#first")
+          .replace("Chapter two", "Section α")
+      );
+    const verify = await snapshot(book);
+    await runStructureUpdates(book.opts);
+    await verify();
+  });
+
+  it("keeps pre-existing subsections even when they differ from the manual summary", async () => {
+    const book = await fixture();
+    await addSections(book.opts);
+    for (const file of [book.nav, book.ncx])
+      await fs.writeFile(
+        file,
+        (await fs.readFile(file, "utf8")).replace("Section α", "Existing title")
+      );
+    const verify = await snapshot(book);
+    await runStructureUpdates(book.opts);
+    await verify();
+  });
+
   it("does not guess between two identical fallback titles", async () => {
     const book = await fixture();
     for (const file of [book.nav, book.ncx])
@@ -402,7 +548,9 @@ describe("chapter sections", () => {
           .replace("chapter-one.xhtml", "other.xhtml")
           .replace("Chapter two", "Chapter one")
       );
-    await addSections(book.opts);
+    const verify = await snapshot(book);
+    await runStructureUpdates(book.opts);
+    await verify();
     expect((await readXml(book.nav))("li > ol")).toHaveLength(0);
     expect((await readXml(book.ncx))("navPoint > navPoint")).toHaveLength(0);
   });
@@ -417,7 +565,9 @@ describe("chapter sections", () => {
           .replace("Chapter two", "Chapter one")
           .replace('chapter-one.xhtml"', 'chapter-one.xhtml#t"')
       );
-    await addSections(book.opts);
+    const verify = await snapshot(book);
+    await runStructureUpdates(book.opts);
+    await verify();
     expect((await readXml(book.nav))("#chapter-one > ol a").text()).toBe("Section α");
     expect((await readXml(book.ncx))("#one > navPoint text").text()).toBe("Section α");
   });
@@ -431,7 +581,9 @@ describe("chapter sections", () => {
           .replace("chapter-one.xhtml", "other.xhtml")
           .replace("Chapter two", "Chapter one extra")
       );
-    await addSections(book.opts);
+    const verify = await snapshot(book);
+    await runStructureUpdates(book.opts);
+    await verify();
     expect((await readXml(book.nav))("li > ol a").text()).toBe("Section α");
     expect((await readXml(book.ncx))("navPoint > navPoint text").text()).toBe("Section α");
   });
