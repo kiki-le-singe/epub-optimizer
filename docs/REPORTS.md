@@ -50,6 +50,10 @@ accessibility metadata or alternative text.
 
 ## Structured Reports and Profiling
 
+HTML reports describe size changes as an increase, a reduction or unchanged.
+JSON keeps signed `savedBytes` and `reductionPercent` values. Negative values
+mean the optimized book is larger.
+
 - `--strict` also fails the run on processing or EPUBCheck warnings; processing and EPUBCheck errors always fail.
 - `--report-html reports/book.html` writes a standalone, offline HTML report with archive size changes, validation/publication status, step diagnostics and a byte/content comparison of extracted resources. It is available for optimization runs; doctor mode continues to use JSON.
 - `--profile` prints each pipeline step's status and duration.
@@ -58,7 +62,7 @@ accessibility metadata or alternative text.
 
 Processing diagnostics are emitted explicitly and collected within each asynchronous step; the optimizer does not replace global `console` methods or infer severity from message text. Step `messages` and strict warning/error handling retain their existing format. Custom API processing hooks should use the exported `reportWarning(...args)` and `reportError(...args)` helpers to participate in reports and strict checks. Ordinary `console` output remains display-only; thrown exceptions still fail the operation. Nested step diagnostics also reach the enclosing operation, while concurrent operations have separate collectors and completed steps stop collecting late callbacks. Batch concurrency is bounded by `--jobs` (one by default).
 
-Unless `--min-image-ssim 0` is set, optimization reports include `imageQuality`: the configured `minSsim` and, sorted by path, one entry per lossy image encode that was kept or rejected. Each entry has the root-relative `path`, its `operation` (`recompress`, `png-to-jpeg` or `to-webp`), `convertedTo` for a kept conversion, the `ssim` score and the `outcome`: `accepted` (configured settings kept), `fallback` (higher-quality encode kept) or `kept-original`. HTML reports show the same table. Images that were skipped, or not reduced in size, have no entry.
+Unless `--min-image-ssim 0` is set, optimization reports include `imageQuality`: the configured `minSsim` and, sorted by path, one entry per lossy image encode that was kept or rejected. Each entry has the root-relative `path`, its `operation` (`recompress`, `png-to-jpeg` or `to-webp`), `convertedTo` for a kept conversion, the `ssim` score and the `outcome`: `accepted` (configured settings kept), `fallback` (higher-quality encode kept) or `kept-original`. HTML reports show the same table and separate the lowest retained SSIM (`accepted` or `fallback`) from the lowest reported rejected SSIM (`kept-original`). Each rejected score represents the best rejected encode recorded for that image. Empty categories have no minimum. Images that were skipped, or not reduced in size, have no entry.
 
 When Java or EPUBCheck is missing, the run stops before processing: the report has no processing steps, and `validation.diagnosticsError` says what to install.
 

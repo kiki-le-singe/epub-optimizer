@@ -70,6 +70,7 @@ describe("batch optimization", () => {
       const detail = {
         input: book.input,
         output: book.output,
+        sizes: { inputBytes: 100, outputBytes: 112, savedBytes: -12, reductionPercent: -12 },
         startedAt: new Date().toISOString(),
         steps: failed ? [] : [{ name: "Publish validated EPUB", status: "success" }],
       };
@@ -82,6 +83,7 @@ describe("batch optimization", () => {
     expect(new Set(temps).size).toBe(3);
     expect((await fs.readJson(path.join(args.outputDir!, "batch-report.json"))).failed).toBe(1);
     const html = await fs.readFile(args.reportHtml, "utf8");
+    expect(html).toContain("12.0% increase");
     expect(html).toContain("&lt;script&gt;");
     expect(html).not.toContain("<script>");
     expect(renderBatchReport(report)).toContain("Batch optimization report");
