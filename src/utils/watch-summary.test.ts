@@ -21,11 +21,13 @@ it("renders escaped diagnostics and fixed relative links without scripts", () =>
     {
       name: "<script>alert(1)</script>",
       job: name,
+      reductionPercent: -8.5,
       success: false,
       outputPublished: false,
       error: '<img onerror="evil">',
     },
   ]);
+  expect(html).toContain("8.5% increase");
   expect(html).not.toContain("<script>");
   expect(html).not.toContain("<img onerror");
   expect(html).toContain("&lt;script&gt;");

@@ -11,7 +11,7 @@ import {
   assertDistinctPathSet,
   assertSafeOutputTarget,
 } from "./utils/output-transaction.js";
-import { escapeHtml, htmlDocument } from "./utils/html-report.js";
+import { escapeHtml, formatSizeChange, htmlDocument } from "./utils/html-report.js";
 import type { PipelineReport } from "./utils/run-report.js";
 import { resolvePngBackground } from "./utils/pipeline-options.js";
 
@@ -109,7 +109,7 @@ export function renderBatchReport(report: BatchReport): string {
   const e = escapeHtml;
   return htmlDocument(
     "EPUB batch report",
-    `<header><p>EPUB Optimizer · batch</p><h1>Batch optimization report</h1><p>${e(report.inputDirectory)}</p></header><div class="cards"><div class="card">Books<strong>${report.total}</strong></div><div class="card">Completed<strong class="success">${report.succeeded}</strong></div><div class="card">Failed<strong class="failed">${report.failed}</strong></div></div><p>Started: ${e(report.startedAt)} · Completed: ${e(report.completedAt ?? "In progress")}</p><p>Output directory: <code>${e(report.outputDirectory)}</code></p><div class="table"><table><thead><tr><th>Book</th><th>Run result</th><th>Output published</th><th>Reduction</th><th>Diagnostic</th></tr></thead><tbody>${report.books.map((book) => `<tr><td>${e(path.basename(book.input))}</td><td class="${book.success ? "success" : "failed"}">${book.success ? "completed" : "failed"}</td><td>${book.outputPublished ? "yes" : "no"}</td><td>${book.sizes ? `${book.sizes.reductionPercent.toFixed(1)}%` : "—"}</td><td>${e(book.error ?? "—")}<br>JSON: <code>${e(book.reportJson)}</code>${book.reportHtml ? `<br>HTML: <code>${e(book.reportHtml)}</code>` : ""}</td></tr>`).join("")}</tbody></table></div><p>Books use bounded concurrency (one by default); rows retain input order. A failed run can still have published a validated output when a later cleanup or report operation failed; check the per-book report.</p>`
+    `<header><p>EPUB Optimizer · batch</p><h1>Batch optimization report</h1><p>${e(report.inputDirectory)}</p></header><div class="cards"><div class="card">Books<strong>${report.total}</strong></div><div class="card">Completed<strong class="success">${report.succeeded}</strong></div><div class="card">Failed<strong class="failed">${report.failed}</strong></div></div><p>Started: ${e(report.startedAt)} · Completed: ${e(report.completedAt ?? "In progress")}</p><p>Output directory: <code>${e(report.outputDirectory)}</code></p><div class="table"><table><thead><tr><th>Book</th><th>Run result</th><th>Output published</th><th>Size change</th><th>Diagnostic</th></tr></thead><tbody>${report.books.map((book) => `<tr><td>${e(path.basename(book.input))}</td><td class="${book.success ? "success" : "failed"}">${book.success ? "completed" : "failed"}</td><td>${book.outputPublished ? "yes" : "no"}</td><td>${book.sizes ? formatSizeChange(book.sizes.reductionPercent) : "—"}</td><td>${e(book.error ?? "—")}<br>JSON: <code>${e(book.reportJson)}</code>${book.reportHtml ? `<br>HTML: <code>${e(book.reportHtml)}</code>` : ""}</td></tr>`).join("")}</tbody></table></div><p>Books use bounded concurrency (one by default); rows retain input order. A failed run can still have published a validated output when a later cleanup or report operation failed; check the per-book report.</p>`
   );
 }
 

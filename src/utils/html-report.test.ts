@@ -33,6 +33,45 @@ describe("HTML optimization reports", () => {
     expect(html).toContain("not run");
     expect(html).toContain("not completed");
   });
+  it.each([
+    [-12.5, "12.5% increase"],
+    [12.5, "12.5% reduction"],
+    [0, "Unchanged"],
+    [-0.001, "Less than 0.1% increase"],
+  ])("describes size changes for %s without mutating report data", (reductionPercent, label) => {
+    const report = createPipelineReport({
+      input: "book.epub",
+      output: "out.epub",
+      preset: "balanced",
+      strict: false,
+    });
+    const savedBytes = reductionPercent * 1000;
+    report.sizes = {
+      inputBytes: 100000,
+      outputBytes: 100000 - savedBytes,
+      savedBytes,
+      reductionPercent,
+    };
+    const json = JSON.stringify(report);
+    expect(renderHtmlReport(report)).toContain(`Size change<strong>${label}</strong>`);
+    expect(JSON.stringify(report)).toBe(json);
+  });
+  it("omits empty SSIM categories rather than inventing a minimum", () => {
+    const report = createPipelineReport({
+      input: "book.epub",
+      output: "out.epub",
+      preset: "balanced",
+      strict: false,
+    });
+    report.imageQuality = {
+      minSsim: 0.85,
+      images: [{ path: "a.png", operation: "recompress", ssim: 0.72, outcome: "kept-original" }],
+    };
+    expect(renderHtmlReport(report)).not.toContain("Lowest SSIM for retained");
+    expect(renderHtmlReport(report)).toContain("Lowest SSIM for rejected encodes: 0.720");
+    report.imageQuality.images = [];
+    expect(renderHtmlReport(report)).not.toContain("Lowest SSIM");
+  });
   it("lists escaped image quality scores and their outcomes", () => {
     const report = createPipelineReport({
       input: "book.epub",
@@ -56,7 +95,15 @@ describe("HTML optimization reports", () => {
     const html = renderHtmlReport(report);
     expect(html).toContain("<h2>Image quality</h2>");
     expect(html).toContain("SSIM 0.85");
-    expect(html).toContain("Lowest kept or rejected score: 0.800.");
+    expect(html).toContain("Lowest SSIM for retained encodes: 0.912");
+    expect(html).toContain("Lowest SSIM for rejected encodes: 0.800");
+    report.imageQuality.images.push({
+      path: "retry.jpg",
+      operation: "recompress",
+      ssim: 0.87,
+      outcome: "fallback",
+    });
+    expect(renderHtmlReport(report)).toContain("Lowest SSIM for retained encodes: 0.870");
     expect(html).toContain("OPS/&lt;b&gt;.png<br>→ OPS/&lt;b&gt;.jpg");
     expect(html).toContain("<td>0.912</td><td>kept configured encode</td>");
     expect(html).toContain("<td>0.800</td><td>original kept</td>");
