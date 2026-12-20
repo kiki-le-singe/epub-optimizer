@@ -13,7 +13,8 @@ import {
   resolveAuthorWorkflowHref,
 } from "../../utils/author-workflow-config.js";
 
-export async function run(opts: RunOpts = {}): Promise<void> {
+/** Return the owner-relative href only when this run inserted a cover entry. */
+export async function run(opts: RunOpts = {}): Promise<string | undefined> {
   const extractedDir = opts.tempDir ?? getTempDir();
   const coverLabel = getCoverLabel(opts.lang ?? getLang());
   const authorConfig = opts.authorConfig ?? DEFAULT_AUTHOR_WORKFLOW_CONFIG;
@@ -68,6 +69,7 @@ export async function run(opts: RunOpts = {}): Promise<void> {
   const existingCoverLink = $("a[href]").filter((_, element) =>
     referenceTargetsFile(extractedDir, summaryFile, $(element).attr("href"), coverFile)
   );
+  let insertedCoverHref: string | undefined;
   if (existingCoverLink.length === 0) {
     const firstLink = $("p")
       .filter((_, element) =>
@@ -76,9 +78,8 @@ export async function run(opts: RunOpts = {}): Promise<void> {
       .first();
     if (firstLink.length) {
       const coverParagraph = $(`<p class="${authorConfig.summaryEntryClass}" style=""></p>`);
-      coverParagraph.append(
-        $(`<a href="${createOwnerRelativeHref(summaryFile, coverFile)}">${coverLabel}</a>`)
-      );
+      insertedCoverHref = createOwnerRelativeHref(summaryFile, coverFile);
+      coverParagraph.append($("<a/>").attr("href", insertedCoverHref).text(coverLabel));
       firstLink.before(coverParagraph);
       reportInfo("Successfully added cover to summary page");
     } else {
@@ -90,6 +91,7 @@ export async function run(opts: RunOpts = {}): Promise<void> {
 
   fs.writeFileSync(summaryFile, $.xml());
   reportInfo("Summary page updated successfully");
+  return insertedCoverHref;
 }
 
 if (isEntryPoint(import.meta.url)) {
