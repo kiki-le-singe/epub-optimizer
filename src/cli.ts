@@ -61,6 +61,7 @@ function resolveBookPaths(
  */
 async function parseArguments(): Promise<Args> {
   let bookPaths: BookPaths | undefined;
+  let tempChosen = false;
   const parsed = await yargs(hideBin(process.argv))
     .parserConfiguration({ "parse-positional-numbers": false })
     .config(
@@ -81,6 +82,11 @@ async function parseArguments(): Promise<Args> {
       type: "string",
       default: config.outputEPUB,
       defaultDescription: `<book>_opt.epub beside a file given directly, otherwise ${config.outputEPUB}`,
+    })
+    .option("overwrite", {
+      type: "boolean",
+      default: true,
+      describe: "Replace existing outputs and reports; --no-overwrite requires new files",
     })
     .option("batch", {
       describe: "Optimize regular EPUB files in this directory (non-recursive)",
@@ -236,13 +242,13 @@ async function parseArguments(): Promise<Args> {
       type: "boolean",
     })
     .option("clean", {
-      describe: "Clean temporary files after processing",
+      describe: "Remove temporary files after a successful run; --no-clean keeps them",
       type: "boolean",
-      default: false,
+      defaultDescription: "true, or false with --temp",
     })
     .example("epub-optimizer book.epub", "Optimize into book_opt.epub, beside the original")
     .example("pnpm optimize -i book.epub -o book-optimized.epub", "Choose the output file")
-    .example("pnpm optimize -i book.epub -o book-opt.epub --clean", "Optimize and clean temp files")
+    .example("epub-optimizer book.epub --no-clean", "Keep the temporary files for inspection")
     .example("pnpm optimize -i book.epub -o book-opt.epub --jpg-quality 85", "Higher JPEG quality")
     .example("pnpm optimize -i book.epub -o book-opt.epub --png-quality 0.9", "Higher PNG quality")
     .example("pnpm optimize -i book.epub -o book-opt.epub --fonts", "Enable font subsetting")
@@ -283,6 +289,8 @@ async function parseArguments(): Promise<Args> {
       const configFile = typeof argv.config === "string" ? readCliConfig(argv.config) : {};
       const books = argv._.map(String);
       bookPaths = resolveBookPaths(books, argv, explicit, configFile);
+      tempChosen =
+        explicit.some((value) => /^(--temp(=|$)|-t)/.test(value)) || "temp" in configFile;
       if (typeof argv.config === "string")
         protectCliConfig(
           argv.config,
@@ -297,6 +305,8 @@ async function parseArguments(): Promise<Args> {
           (value) => /^(--input|--output|--temp)(=|$)/.test(value) || /^-[iot]/.test(value)
         ) ||
         ["input", "output", "temp"].some((key) => key in configFile);
+      if (!argv.overwrite && (argv.watch || argv.storage || argv["apply-storage-plan"]))
+        throw new Error("--no-overwrite is unavailable for watch and storage maintenance.");
       if (argv.storage || argv["apply-storage-plan"]) {
         if (
           hasExplicitPaths ||
@@ -376,7 +386,12 @@ async function parseArguments(): Promise<Args> {
 
   // yargs exposes both kebab-case and camelCase keys at runtime; `Args`
   // reflects that. A single assertion is enough — no `unknown` bridge.
-  return applyPipelineOptions({ ...(parsed as unknown as Args), ...bookPaths });
+  return applyPipelineOptions({
+    ...(parsed as unknown as Args),
+    ...bookPaths,
+    // A directory chosen with --temp is meant to be inspected, so it is kept by default.
+    clean: parsed.clean ?? !tempChosen,
+  });
 }
 
 export { parseArguments };

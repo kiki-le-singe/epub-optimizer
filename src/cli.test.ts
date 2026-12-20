@@ -9,6 +9,12 @@ afterEach(() => {
 });
 
 describe("CLI options", () => {
+  it("defaults to replacement and accepts --no-overwrite", async () => {
+    process.argv = ["node", "epub-optimizer", "book.epub"];
+    expect((await parseArguments()).overwrite).toBe(true);
+    process.argv.push("--no-overwrite");
+    expect((await parseArguments()).overwrite).toBe(false);
+  });
   it("uses distinct temporary paths for independent default invocations", async () => {
     process.argv = ["node", "epub-optimizer"];
     const first = await parseArguments();
@@ -28,6 +34,17 @@ describe("CLI options", () => {
     });
     process.argv = ["node", "epub-optimizer", book, "-o", "chosen.epub"];
     expect((await parseArguments()).output).toBe("chosen.epub");
+  });
+  it.each([
+    [["book.epub"], true],
+    [["--batch", "books", "--output-dir", "out"], true],
+    [["book.epub", "--no-clean"], false],
+    [["book.epub", "-t", "work"], false],
+    [["book.epub", "--temp=work"], false],
+    [["book.epub", "--temp", "work", "--clean"], true],
+  ])("resolves temporary file cleanup for %j to %s", async (flags, clean) => {
+    process.argv = ["node", "epub-optimizer", ...flags];
+    expect((await parseArguments()).clean).toBe(clean);
   });
   it("treats everything after a bare -- as a file name", async () => {
     process.argv = ["node", "epub-optimizer", "--", "-o-odd.epub"];
@@ -51,6 +68,8 @@ describe("CLI options", () => {
     });
   });
   it.each([
+    [["--watch", "in", "--output-dir", "out", "--no-overwrite"], "unavailable"],
+    [["--storage", "out", "--no-overwrite"], "unavailable"],
     [["My", "Book.epub"], "Only one EPUB can be given"],
     [["-i", "My", "Book.epub"], "Unexpected: Book.epub"],
     [["book.epub", "--batch", "books", "--output-dir", "out"], "cannot be combined"],

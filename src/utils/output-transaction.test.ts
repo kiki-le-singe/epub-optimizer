@@ -97,6 +97,22 @@ describe("output transaction", () => {
     );
   });
 
+  it("publishes exactly one of two concurrent validated candidates without replacing the winner", async () => {
+    const output = path.join(root, "shared.epub");
+    const candidates = await Promise.all([
+      createCandidateOutputPath(output),
+      createCandidateOutputPath(output),
+    ]);
+    await Promise.all(candidates.map((file, i) => fs.writeFile(file, String(i))));
+    const results = await Promise.allSettled(
+      candidates.map((file) => commitCandidateOutput(file, output, false))
+    );
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(await fs.readFile(output, "utf8")).toBe(
+      String(results.findIndex((result) => result.status === "fulfilled"))
+    );
+  });
+
   it("publishes a candidate only when explicitly committed", async () => {
     const output = path.join(root, "output.epub");
     await fs.ensureDir(root);

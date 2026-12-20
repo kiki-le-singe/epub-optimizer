@@ -148,8 +148,15 @@ export function renderHtmlReport(report: PipelineReport): string {
   );
 }
 
-export async function writeHtmlReport(report: PipelineReport, target: string): Promise<void> {
+export async function writeHtmlReport(
+  report: PipelineReport,
+  target: string,
+  overwrite = true
+): Promise<void> {
   await fs.ensureDir(path.dirname(path.resolve(target)));
-  await fs.writeFile(target, renderHtmlReport(report), "utf8");
+  await fs.writeFile(target, renderHtmlReport(report), {
+    encoding: "utf8",
+    flag: overwrite ? "w" : "wx",
+  });
   reportInfo(`Wrote HTML report: ${path.resolve(target)}`);
 }

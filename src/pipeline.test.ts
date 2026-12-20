@@ -93,6 +93,10 @@ vi.mock("./utils/epub-integrity.js", () => ({
     issues: [],
   }),
   assertEpubContentIntegrity: vi.fn(),
+  assertReadingOrder: vi.fn(),
+}));
+vi.mock("./utils/author-text.js", () => ({
+  prepareAuthorTextCheck: vi.fn().mockResolvedValue(vi.fn()),
 }));
 vi.mock("./utils/epub-text.js", () => ({
   collectEpubTextSnapshot: vi.fn().mockResolvedValue(new Map()),
@@ -240,6 +244,22 @@ describe("pipeline orchestration", () => {
       inputPath: "in.epub",
       outputPath: "out.epub",
     });
+  });
+
+  it.each([
+    [true, false],
+    [false, true],
+  ])("ends with the optimized book's path (clean: %s)", async (clean, mentionsTemp) => {
+    const { parseArguments } = await import("./cli.js");
+    vi.mocked(parseArguments).mockResolvedValueOnce({ ...(await parseArguments()), clean });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+
+    const { main } = await import("./pipeline.js");
+    await main();
+
+    const lines = log.mock.calls.flat().join("\n").trim().split("\n");
+    expect(lines.at(-1)).toBe("✅ Optimized book: out.epub");
+    expect(lines.join("\n").includes("Temporary files were kept in '/tmp/ep'")).toBe(mentionsTemp);
   });
 
   it("runs doctor mode without creating a candidate output", async () => {

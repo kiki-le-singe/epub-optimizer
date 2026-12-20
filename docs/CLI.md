@@ -54,6 +54,7 @@ Options:
   -i, --input       Input EPUB file path (same as giving the file directly) [default: "mybook.epub"]
   -o, --output      Output EPUB file path [default: <book>_opt.epub beside a file given directly,
                     otherwise mybook_opt.epub]
+  --no-overwrite    Require new EPUB and report files (replacement enabled by default)
   --config          Explicit JSON settings; CLI flags override file values
   --jobs            Concurrent batch books (1-4; default: 1)
   --storage         Inspect a watcher output directory without deleting anything
@@ -93,14 +94,15 @@ Options:
                     Inspect an EPUB without optimizing or writing an output EPUB
   --install-epubcheck
                     Download and install the EPUBCheck validator, then exit
-  --clean           Clean temporary files after processing  [boolean] [default: false]
+  --clean           Remove temporary files after a successful run; --no-clean keeps them
+                    [boolean] [default: true, or false with --temp]
   -h, --help        Show help message                       [boolean]
   -v, --version     Show version number                     [boolean]
 
 Examples:
   epub-optimizer book.epub                                     Optimize into book_opt.epub, beside the original
   pnpm optimize -i book.epub -o book-optimized.epub            Choose the output file
-  pnpm optimize:clean -i book.epub -o book-opt.epub            Optimize and clean temp files
+  epub-optimizer book.epub --no-clean                          Keep the temporary files for inspection
   pnpm optimize -i book.epub -o book-opt.epub --jpg-quality 85 Higher JPEG quality (less compression)
   pnpm optimize -i book.epub -o book-opt.epub --png-quality 0.9 Higher PNG quality (less compression)
   pnpm optimize -i book.epub -o book-opt.epub --fonts          Enable font subsetting
@@ -113,11 +115,11 @@ Examples:
 
 > **Script Differences:**
 >
-> - `pnpm optimize` - Optimizes the EPUB file and keeps temporary files for inspection
+> - `pnpm optimize` - Optimizes the EPUB file and removes temporary files after success
 > - `pnpm optimize:lossless` - Skips lossy image conversion, recompression, and resizing
 > - `pnpm optimize:repair` - Same as optimize, plus explicit XHTML repair passes
 > - `pnpm optimize:author` - Complete author workflow: generic optimization, repairs, lazy loading, cover navigation, summary page, and chapter sections
-> - `pnpm optimize:clean` - Same as optimize but removes temporary files afterward
+> - `pnpm optimize:clean` - Same as optimize with an explicit `--clean`, which also removes a directory chosen with `--temp`
 > - `pnpm cleanup <directory>` - Removes a marked temporary directory from a previous run
 
 ### Choosing the book
@@ -144,6 +146,30 @@ installation there only once the new one is complete, and cannot be combined wit
 other options. Updating epub-optimizer can remove that directory: run the command
 again when asked. It does not install Java. When `EPUBCHECK_PATH` is set, it stops
 because that setting takes precedence; the Docker image already includes both.
+
+## Protect existing files
+
+```bash
+pnpm optimize book.epub --no-overwrite --report-json reports/book.json
+```
+
+By default, a validated EPUB can replace an existing result. Use `--no-overwrite`
+or set `"overwrite": false` in JSON to require new output and report paths.
+`--overwrite` restores the default. The check runs before processing and again
+when writing each file. EPUB publication uses a hard link to the validated
+candidate in the same directory. If another process creates the destination
+first or the filesystem does not support hard links, publication fails safely.
+Reports use exclusive creation. A late report conflict fails the run but leaves
+an already published EPUB in place.
+
+Batch mode checks all planned files before starting, including per-book and
+summary reports. Doctor mode protects its JSON report. Watch and storage modes
+reject `--no-overwrite` because they manage their own persistent state.
+
+The console shows a reduction, increase or unchanged size and the total time
+per optimized book through publication and optional cleanup. With `--profile`
+the total appears in the timing breakdown. JSON size and timing fields retain
+their existing units and signs.
 
 ## JSON configuration
 
@@ -197,14 +223,24 @@ Each CLI run uses a unique `temp_epub-<id>` directory by default. An explicit
 `--temp <path>` must not already exist: even an empty or previously used directory
 is refused, so concurrent runs cannot overwrite one another. Existing directories
 are never cleared during extraction. The console and JSON report (`tempDir`) show
-the actual extraction path. `--clean` removes only the current run's marked
-directory after successful publication. For a retained run, use
+the actual extraction path. After successful publication, only the current run's marked
+directory is removed. It is kept when the run fails, with `--no-clean`, or when you
+choose it with `--temp` without adding `--clean`. For a retained run, use
 `pnpm cleanup <directory>`; unmarked directories and symbolic links are refused.
 The hidden ownership marker is excluded from the output EPUB.
 
 EPUBCheck has a 120-second deadline. Use `--validation-timeout 300000` for larger
 books that need up to five minutes. A timeout fails the run, discards the candidate,
 and preserves any previous output and the extracted files.
+
+Before publication, the optimizer compares the ordered spine references, their
+manifest destinations and their effective `linear` values. The author workflow
+may mark the configured cover as linear. A second text check after this workflow
+protects chapter text and existing navigation labels and links. It allows removing
+a link to the manual summary itself, adding the localized cover link and inserting
+sections from the summary into EPUB 3 and NCX navigation. A Pages entry
+matching the first heading and linking to that heading counts as a self-link.
+Other fragment links and IDs on removed links are preserved.
 
 HTML/XHTML text whitespace and SVG identifiers are preserved because external
 stylesheets and references can depend on them. Named character references such as
@@ -378,11 +414,11 @@ The configuration is validated before structure updates. Unknown keys, unsafe pa
 **Traditional usage:**
 
 ```bash
-# Keep temp files for inspection (default behavior)
-pnpm optimize -i book.epub -o book-opt.epub
+# Keep temp files for inspection (they are removed after success by default)
+pnpm optimize -i book.epub -o book-opt.epub --no-clean
 # Inspect the temp_epub-<id>/ directory reported by the command
 
-# Custom temp location
+# Custom temp location, also kept
 pnpm optimize -i book.epub -o book-opt.epub -t my-debug-folder
 
 # Clean up when done
@@ -392,20 +428,15 @@ pnpm cleanup my-debug-folder
 **Docker usage:**
 
 ```bash
-# Temp files automatically appear in your current directory
+# Kept temp files appear in your current directory
 docker compose run --rm optimizer \
-  -i book.epub -o book-optimized.epub
+  -i book.epub -o book-optimized.epub --no-clean
 # Inspect the reported temp_epub-<id>/ directory on your host
 
 # Custom temp location (still visible on host)
 docker compose run --rm optimizer \
   -i book.epub -o book-optimized.epub \
   -t my-debug-folder
-
-# Clean temp files after processing
-docker compose run --rm optimizer \
-  -i book.epub -o book-optimized.epub \
-  --clean
 ```
 
 **What's in the temp directory?**
@@ -418,7 +449,7 @@ docker compose run --rm optimizer \
 
 This is invaluable for debugging optimization issues or understanding what the tool does to your EPUB.
 
-Failures before successful cleanup preserve temporary files even when `--clean` was requested. This keeps the failed processing state available for debugging. A later report-writing failure can occur after cleanup and publication have already succeeded.
+Failures before successful cleanup always preserve temporary files. This keeps the failed processing state available for debugging. A later report-writing failure can occur after cleanup and publication have already succeeded.
 
 ## Local package and typed Node API
 

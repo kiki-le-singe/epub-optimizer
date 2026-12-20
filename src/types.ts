@@ -15,6 +15,8 @@ export interface Args {
   watchSettleMs?: number;
   outputDir?: string;
   output: string;
+  /** Set false to create only new output and report files. */
+  overwrite?: boolean;
   temp: string;
   clean: boolean;
   "jpg-quality": number;

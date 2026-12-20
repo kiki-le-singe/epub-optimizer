@@ -315,6 +315,19 @@ describe("index.ts", () => {
   });
 
   describe("reportFileSizeComparison", () => {
+    it.each([
+      [3072, "Increase: 50.00% (1.00 KB larger)"],
+      [2048, "Size unchanged"],
+    ])("reports non-savings for %i bytes", async (size, message) => {
+      vi.mocked(fs.stat)
+        .mockResolvedValueOnce({ size: 2048 } as unknown as void)
+        .mockResolvedValueOnce({ size } as unknown as void);
+      const log = vi.spyOn(console, "log");
+      await (
+        await import("./index.js")
+      ).reportFileSizeComparison("original.epub", "optimized.epub");
+      expect(log).toHaveBeenCalledWith(expect.stringContaining(message));
+    });
     it("calculates size reduction correctly", async () => {
       const module = await import("./index.js");
       const reportFileSizeComparison = module.reportFileSizeComparison;
