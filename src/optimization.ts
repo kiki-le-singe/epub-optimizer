@@ -31,6 +31,8 @@ import {
 } from "./utils/run-report.js";
 import {
   assertEpubContentIntegrity,
+  assertReadingOrder,
+  type ReadingEntry,
   collectEpubContentMetrics,
   compareEpubContentMetrics,
 } from "./utils/epub-integrity.js";
@@ -41,6 +43,7 @@ import {
 } from "./utils/epub-text.js";
 import type { PipelineReport } from "./utils/run-report.js";
 import { loadAuthorWorkflowConfig } from "./utils/author-workflow-config.js";
+import { prepareAuthorTextCheck } from "./utils/author-text.js";
 import { runDoctor } from "./utils/epub-doctor.js";
 import { resolvePngBackground } from "./utils/pipeline-options.js";
 import { resolveMinImageSsim } from "./utils/image-quality.js";
@@ -56,16 +59,20 @@ export async function runOptimization(
     if (args.doctor || args.inspect)
       throw new Error("HTML reports are available for optimization runs only.");
   }
+  if (args.overwrite === false) {
+    for (const target of [args.reportJson, args.reportHtml])
+      if (target) await assertSafeOutputTarget(target, false);
+  }
   if (args.doctor || args.inspect) {
     if (args.reportJson) {
       assertSafeReportPath(args.reportJson, args.input, args.output);
     }
-    await runDoctor({ input: args.input, reportJson: args.reportJson });
+    await runDoctor({ input: args.input, reportJson: args.reportJson, overwrite: args.overwrite });
     return;
   }
 
   assertDistinctInputOutput(args.input, args.output);
-  await assertSafeOutputTarget(args.output);
+  await assertSafeOutputTarget(args.output, args.overwrite);
   if (args.reportJson) {
     assertSafeReportPath(args.reportJson, args.input, args.output);
   }
@@ -79,6 +86,8 @@ export async function runOptimization(
   if (minImageSsim > 0) report.imageQuality = { minSsim: minImageSsim, images: [] };
   let candidateOutput: string | undefined;
   let reportWriteError: unknown;
+  const readingOrder: ReadingEntry[] = [];
+  let coverId: string | undefined;
   let textBefore: EpubTextSnapshot | undefined;
   let resourcesBefore: Map<string, ResourceSnapshot> | undefined;
 
@@ -115,7 +124,7 @@ export async function runOptimization(
       },
       afterExtract: async (tempDir) => {
         report.content = {
-          before: await collectEpubContentMetrics(tempDir),
+          before: await collectEpubContentMetrics(tempDir, readingOrder),
         };
         textBefore = await collectEpubTextSnapshot(tempDir);
         if (args.reportHtml) resourcesBefore = await snapshotResources(tempDir);
@@ -156,12 +165,20 @@ export async function runOptimization(
       reportInfo("\n=== Author Workflow Structure Updates ===");
       await runReportedStep(report, "Author workflow", args.strict, async () => {
         const authorConfig = await loadAuthorWorkflowConfig(args.authorConfig);
+        coverId = authorConfig.coverSpineId;
+        const verifyAuthorText = await prepareAuthorTextCheck(
+          args.temp,
+          authorConfig,
+          args.lang,
+          textBefore!
+        );
         await runStructureUpdates({
           tempDir: args.temp,
           lang: args.lang,
           strict: args.strict,
           authorConfig,
         });
+        await verifyAuthorText();
       });
     } else {
       recordSkippedStep(
@@ -177,7 +194,9 @@ export async function runOptimization(
       if (!before) {
         throw new Error("Input content metrics were not collected after extraction.");
       }
-      const after = await collectEpubContentMetrics(args.temp);
+      const finalOrder: ReadingEntry[] = [];
+      const after = await collectEpubContentMetrics(args.temp, finalOrder);
+      assertReadingOrder(readingOrder, finalOrder, coverId);
       const integrity = compareEpubContentMetrics(before, after);
       report.content = { before, after, integrity };
       assertEpubContentIntegrity(integrity);
@@ -208,7 +227,7 @@ export async function runOptimization(
 
     reportInfo("\n=== Publish Validated EPUB ===");
     await runReportedStep(report, "Publish validated EPUB", args.strict, () =>
-      commitCandidateOutput(candidateOutput as string, args.output)
+      commitCandidateOutput(candidateOutput as string, args.output, args.overwrite)
     );
     candidateOutput = undefined;
 
@@ -242,13 +261,10 @@ export async function runOptimization(
     }
 
     completePipelineReport(report);
-    if (args.clean) {
-      reportInfo("All done!\n");
-    } else {
-      reportInfo(
-        `\nBuild completed successfully!\nNote: Temporary files have been kept in '${args.temp}'. Use --clean to remove them.\n`
-      );
-    }
+    if (!args.profile && report.durationMs !== undefined)
+      reportInfo(`Total time: ${(report.durationMs / 1000).toFixed(2)} s`);
+    if (!args.clean) reportInfo(`Temporary files were kept in '${args.temp}'.`);
+    reportInfo(`\n✅ Optimized book: ${args.output}\n`);
   } catch (error) {
     await discardCandidateOutput(candidateOutput);
     completePipelineReport(report, error);
@@ -261,7 +277,7 @@ export async function runOptimization(
     report.tempDir = args.temp;
     if (args.reportJson) {
       try {
-        await writePipelineReport(report, args.reportJson);
+        await writePipelineReport(report, args.reportJson, args.overwrite);
       } catch (error) {
         reportError(
           `Failed to write JSON report: ${error instanceof Error ? error.message : String(error)}`
@@ -271,7 +287,7 @@ export async function runOptimization(
     }
     if (args.reportHtml) {
       try {
-        await writeHtmlReport(report, args.reportHtml);
+        await writeHtmlReport(report, args.reportHtml, args.overwrite);
       } catch (error) {
         reportError(
           `Failed to write HTML report: ${error instanceof Error ? error.message : String(error)}`

@@ -14,6 +14,14 @@ afterEach(async () => {
   process.argv = argv;
   await fs.remove(root);
 });
+it("honors overwrite false unless the CLI explicitly enables replacement", async () => {
+  const file = path.join(root, "config.json");
+  await fs.writeJson(file, { overwrite: false });
+  process.argv = ["node", "tool", "--config", file, "book.epub"];
+  expect((await parseArguments()).overwrite).toBe(false);
+  process.argv.push("--overwrite");
+  expect((await parseArguments()).overwrite).toBe(true);
+});
 it("applies defaults < config < CLI including negated booleans and anchors config paths", async () => {
   const file = path.join(root, "options.json");
   await fs.writeJson(file, {
@@ -88,4 +96,18 @@ it("lets a book given directly replace the configured input but keeps the config
   });
   process.argv = ["node", "tool", "--config", file];
   expect((await parseArguments()).defaultInput).toBe(false);
+});
+
+it("applies configured cleanup and keeps a configured temporary directory", async () => {
+  const file = path.join(root, "options.json");
+  process.argv = ["node", "tool", "book.epub", "--config", file];
+  for (const [settings, clean] of [
+    [{}, true],
+    [{ clean: false }, false],
+    [{ temp: "work" }, false],
+    [{ temp: "work", clean: true }, true],
+  ] as const) {
+    await fs.writeJson(file, settings);
+    expect((await parseArguments()).clean).toBe(clean);
+  }
 });

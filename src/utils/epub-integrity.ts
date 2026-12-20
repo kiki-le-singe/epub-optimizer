@@ -137,7 +137,37 @@ async function collectNavigationEntries(epubDir: string): Promise<number> {
   return entries;
 }
 
-export async function collectEpubContentMetrics(epubDir: string): Promise<EpubContentMetrics> {
+export interface ReadingEntry {
+  idref: string;
+  document: string | undefined;
+  linear: string;
+}
+
+export function assertReadingOrder(
+  before: ReadingEntry[],
+  after: ReadingEntry[],
+  coverId?: string
+): void {
+  const coverIndex = before.findIndex((entry) => entry.idref === coverId);
+  if (
+    before.length !== after.length ||
+    before.some((entry, index) => {
+      const current = after[index];
+      return (
+        !current ||
+        current.idref !== entry.idref ||
+        current.document !== entry.document ||
+        (current.linear !== entry.linear && !(index === coverIndex && current.linear === "yes"))
+      );
+    })
+  )
+    throw new Error("EPUB reading order changed during optimization.");
+}
+
+export async function collectEpubContentMetrics(
+  epubDir: string,
+  readingOrder?: ReadingEntry[]
+): Promise<EpubContentMetrics> {
   const opfPath = await getOPFPath(epubDir);
   const opfDir = path.dirname(opfPath);
   const $opf = await parseOPF(opfPath);
@@ -171,6 +201,11 @@ export async function collectEpubContentMetrics(epubDir: string): Promise<EpubCo
   for (const element of spineElements) {
     const idref = $opf(element).attr("idref") ?? "";
     const item = manifest.get(idref);
+    readingOrder?.push({
+      idref,
+      document: item?.filePath,
+      linear: $opf(element).attr("linear") ?? "yes",
+    });
     if (!item?.filePath || !(await fs.pathExists(item.filePath))) {
       missingReferences.add(
         `${path.relative(epubDir, opfPath)} spine -> ${idref || "(missing idref)"}`
