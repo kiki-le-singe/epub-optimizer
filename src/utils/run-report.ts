@@ -116,11 +116,12 @@ export function completePipelineReport(report: PipelineReport, error?: unknown):
 
 export async function writePipelineReport(
   report: PipelineReport,
-  reportPath: string
+  reportPath: string,
+  overwrite = true
 ): Promise<void> {
   const absolutePath = path.resolve(reportPath);
   await fs.ensureDir(path.dirname(absolutePath));
-  await fs.writeJson(absolutePath, report, { spaces: 2 });
+  await fs.writeJson(absolutePath, report, { spaces: 2, flag: overwrite ? "w" : "wx" });
   reportInfo(`Wrote JSON report: ${absolutePath}`);
 }
 

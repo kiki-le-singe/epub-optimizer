@@ -95,7 +95,13 @@ pnpm optimize YourBook.epub
 ```
 
 The result is written beside the original as `YourBook_opt.epub`. Use
-`-o another-name.epub` to choose the output file.
+`-o another-name.epub` to choose the output file. The CLI shows the size change
+and total optimization time. To protect a previous result and any requested reports,
+use [`--no-overwrite`](docs/CLI.md#protect-existing-files):
+
+```bash
+pnpm optimize YourBook.epub --no-overwrite
+```
 
 The default `balanced` preset performs generic optimization without running the modifying XHTML repair or author workflow passes.
 

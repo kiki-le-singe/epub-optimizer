@@ -54,6 +54,7 @@ Options:
   -i, --input       Input EPUB file path (same as giving the file directly) [default: "mybook.epub"]
   -o, --output      Output EPUB file path [default: <book>_opt.epub beside a file given directly,
                     otherwise mybook_opt.epub]
+  --no-overwrite    Require new EPUB and report files (replacement enabled by default)
   --config          Explicit JSON settings; CLI flags override file values
   --jobs            Concurrent batch books (1-4; default: 1)
   --storage         Inspect a watcher output directory without deleting anything
@@ -145,6 +146,30 @@ installation there only once the new one is complete, and cannot be combined wit
 other options. Updating epub-optimizer can remove that directory: run the command
 again when asked. It does not install Java. When `EPUBCHECK_PATH` is set, it stops
 because that setting takes precedence; the Docker image already includes both.
+
+## Protect existing files
+
+```bash
+pnpm optimize book.epub --no-overwrite --report-json reports/book.json
+```
+
+By default, a validated EPUB can replace an existing result. Use `--no-overwrite`
+or set `"overwrite": false` in JSON to require new output and report paths.
+`--overwrite` restores the default. The check runs before processing and again
+when writing each file. EPUB publication uses a hard link to the validated
+candidate in the same directory. If another process creates the destination
+first or the filesystem does not support hard links, publication fails safely.
+Reports use exclusive creation. A late report conflict fails the run but leaves
+an already published EPUB in place.
+
+Batch mode checks all planned files before starting, including per-book and
+summary reports. Doctor mode protects its JSON report. Watch and storage modes
+reject `--no-overwrite` because they manage their own persistent state.
+
+The console shows a reduction, increase or unchanged size and the total time
+per optimized book through publication and optional cleanup. With `--profile`
+the total appears in the timing breakdown. JSON size and timing fields retain
+their existing units and signs.
 
 ## JSON configuration
 

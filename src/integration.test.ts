@@ -80,6 +80,38 @@ describe("EPUB Optimization Integration Tests", () => {
     vi.restoreAllMocks();
   });
 
+  it("refuses existing output before extraction with --no-overwrite", async () => {
+    await fs.writeFile(mockOutputEpub, "keep");
+    await expect(optimizeEPUB({ ...mockArgs, overwrite: false })).rejects.toThrow(/already exists/);
+    expect(await fs.readFile(mockOutputEpub, "utf8")).toBe("keep");
+    expect(await fs.pathExists(extractDir)).toBe(false);
+  });
+
+  it("protects a competing output created during validation", async () => {
+    vi.mocked(validateEPUB).mockImplementationOnce(async () => {
+      await fs.writeFile(mockOutputEpub, "winner");
+    });
+    await expect(optimizeEPUB({ ...mockArgs, overwrite: false })).rejects.toThrow(/already exists/);
+    expect(await fs.readFile(mockOutputEpub, "utf8")).toBe("winner");
+    expect((await fs.readdir(tempDir)).filter((f) => f.includes(".candidate-"))).toEqual([]);
+  });
+
+  it("creates a fresh output and never truncates reports that arrive late", async () => {
+    const reportJson = path.join(tempDir, "result.json"),
+      reportHtml = path.join(tempDir, "result.html");
+    vi.mocked(validateEPUB).mockImplementationOnce(async () => {
+      await fs.writeFile(reportJson, "keep json");
+      await fs.writeFile(reportHtml, "keep html");
+    });
+    await expect(
+      optimizeEPUB({ ...mockArgs, overwrite: false, reportJson, reportHtml })
+    ).rejects.toMatchObject({ code: "EEXIST" });
+    expect(await fs.readFile(reportJson, "utf8")).toBe("keep json");
+    expect(await fs.readFile(reportHtml, "utf8")).toBe("keep html");
+    expect(await fs.pathExists(mockOutputEpub)).toBe(true);
+    expect(console.log).toHaveBeenCalledWith(expect.stringMatching(/Total time: .* s/));
+  });
+
   it("optimizes an EPUB file end-to-end", async () => {
     vi.mocked(validateEPUB).mockImplementationOnce(async (options) => {
       expect(options?.output).not.toBe(mockOutputEpub);

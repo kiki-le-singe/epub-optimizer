@@ -13,14 +13,22 @@ async function reportFileSizeComparison(
   try {
     const originalSize = (await fs.stat(originalPath)).size;
     const optimizedSize = (await fs.stat(optimizedPath)).size;
-    const reduction = ((originalSize - optimizedSize) / originalSize) * 100;
+    const percent = originalSize
+      ? `${((Math.abs(originalSize - optimizedSize) / originalSize) * 100).toFixed(2)}% `
+      : "";
     const bytesSaved = originalSize - optimizedSize;
 
+    const change =
+      bytesSaved > 0
+        ? `Reduction: ${percent}(${formatFileSize(bytesSaved)} saved)`
+        : bytesSaved < 0
+          ? `Increase: ${percent}(${formatFileSize(-bytesSaved)} larger)`
+          : "Size unchanged";
     reportInfo(`
 📊 File Size Comparison:
    Original: ${formatFileSize(originalSize)}
    Optimized: ${formatFileSize(optimizedSize)}
-   Reduction: ${reduction.toFixed(2)}% (${formatFileSize(bytesSaved)} saved)
+   ${change}
     `);
   } catch {
     reportError("⚠️ Could not generate file size comparison");

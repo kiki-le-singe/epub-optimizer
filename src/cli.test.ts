@@ -9,6 +9,12 @@ afterEach(() => {
 });
 
 describe("CLI options", () => {
+  it("defaults to replacement and accepts --no-overwrite", async () => {
+    process.argv = ["node", "epub-optimizer", "book.epub"];
+    expect((await parseArguments()).overwrite).toBe(true);
+    process.argv.push("--no-overwrite");
+    expect((await parseArguments()).overwrite).toBe(false);
+  });
   it("uses distinct temporary paths for independent default invocations", async () => {
     process.argv = ["node", "epub-optimizer"];
     const first = await parseArguments();
@@ -62,6 +68,8 @@ describe("CLI options", () => {
     });
   });
   it.each([
+    [["--watch", "in", "--output-dir", "out", "--no-overwrite"], "unavailable"],
+    [["--storage", "out", "--no-overwrite"], "unavailable"],
     [["My", "Book.epub"], "Only one EPUB can be given"],
     [["-i", "My", "Book.epub"], "Unexpected: Book.epub"],
     [["book.epub", "--batch", "books", "--output-dir", "out"], "cannot be combined"],

@@ -100,7 +100,8 @@ export async function planBatch(args: Args): Promise<BatchPlan> {
   ];
   assertDistinctPathSet(paths);
   // Validate the whole plan before creating directories, reports or outputs.
-  for (const target of paths.slice(inputs.length)) await assertSafeOutputTarget(target);
+  for (const target of paths.slice(inputs.length))
+    await assertSafeOutputTarget(target, args.overwrite);
   return { inputDirectory, outputDirectory, reportJson, reportHtml, books };
 }
 
@@ -172,10 +173,11 @@ export async function runBatch(args: Args): Promise<BatchReport> {
   report.completedAt = new Date().toISOString();
   report.success = report.failed === 0;
   await fs.ensureDir(path.dirname(plan.reportJson));
-  await fs.writeJson(plan.reportJson, report, { spaces: 2 });
+  const flag = args.overwrite === false ? "wx" : "w";
+  await fs.writeJson(plan.reportJson, report, { spaces: 2, flag });
   if (plan.reportHtml) {
     await fs.ensureDir(path.dirname(plan.reportHtml));
-    await fs.writeFile(plan.reportHtml, renderBatchReport(report), "utf8");
+    await fs.writeFile(plan.reportHtml, renderBatchReport(report), { encoding: "utf8", flag });
   }
   reportInfo(
     `Batch complete: ${report.succeeded}/${report.total} succeeded, ${report.failed} failed. Report: ${plan.reportJson}`

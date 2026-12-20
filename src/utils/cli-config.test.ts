@@ -14,6 +14,14 @@ afterEach(async () => {
   process.argv = argv;
   await fs.remove(root);
 });
+it("honors overwrite false unless the CLI explicitly enables replacement", async () => {
+  const file = path.join(root, "config.json");
+  await fs.writeJson(file, { overwrite: false });
+  process.argv = ["node", "tool", "--config", file, "book.epub"];
+  expect((await parseArguments()).overwrite).toBe(false);
+  process.argv.push("--overwrite");
+  expect((await parseArguments()).overwrite).toBe(true);
+});
 it("applies defaults < config < CLI including negated booleans and anchors config paths", async () => {
   const file = path.join(root, "options.json");
   await fs.writeJson(file, {
