@@ -83,6 +83,11 @@ async function parseArguments(): Promise<Args> {
       default: config.outputEPUB,
       defaultDescription: `<book>_opt.epub beside a file given directly, otherwise ${config.outputEPUB}`,
     })
+    .option("overwrite", {
+      type: "boolean",
+      default: true,
+      describe: "Replace existing outputs and reports; --no-overwrite requires new files",
+    })
     .option("batch", {
       describe: "Optimize regular EPUB files in this directory (non-recursive)",
       type: "string",
@@ -300,6 +305,8 @@ async function parseArguments(): Promise<Args> {
           (value) => /^(--input|--output|--temp)(=|$)/.test(value) || /^-[iot]/.test(value)
         ) ||
         ["input", "output", "temp"].some((key) => key in configFile);
+      if (!argv.overwrite && (argv.watch || argv.storage || argv["apply-storage-plan"]))
+        throw new Error("--no-overwrite is unavailable for watch and storage maintenance.");
       if (argv.storage || argv["apply-storage-plan"]) {
         if (
           hasExplicitPaths ||

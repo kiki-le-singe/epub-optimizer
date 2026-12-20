@@ -34,6 +34,7 @@ const booleans = new Set([
   "strict",
   "profile",
   "clean",
+  "overwrite",
   "doctor",
 ]);
 
