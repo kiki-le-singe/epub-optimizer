@@ -3,7 +3,7 @@ import path from "node:path";
 import { open } from "node:fs/promises";
 import { constants } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { escapeHtml, htmlDocument } from "./html-report.js";
+import { escapeHtml, formatSizeChange, htmlDocument } from "./html-report.js";
 
 export interface WatchSummaryItem {
   name: string;
@@ -101,12 +101,12 @@ export function renderWatchSummary(items: WatchSummaryItem[]): string {
     .map((item) => {
       const link = (file: string, label: string) =>
         `<a href="${e(encodeURIComponent(item.job) + "/" + file)}">${label}</a>`;
-      return `<tr><td>${e(item.name)}</td><td>${item.success ? "Completed" : "Failed"}</td><td>${item.reductionPercent === undefined ? "—" : `${item.reductionPercent.toFixed(1)}%`}</td><td>${item.outputPublished ? link("optimized.epub", "EPUB") : "—"} · ${link("report.html", "HTML report")} · ${link("report.json", "JSON report")}</td><td>${e(item.error ?? "—")}</td></tr>`;
+      return `<tr><td>${e(item.name)}</td><td>${item.success ? "Completed" : "Failed"}</td><td>${item.reductionPercent === undefined ? "—" : formatSizeChange(item.reductionPercent)}</td><td>${item.outputPublished ? link("optimized.epub", "EPUB") : "—"} · ${link("report.html", "HTML report")} · ${link("report.json", "JSON report")}</td><td>${e(item.error ?? "—")}</td></tr>`;
     })
     .join("");
   return htmlDocument(
     "Watched-folder results",
-    `<header><p>EPUB Optimizer · watched folder</p><h1>Watched-folder results</h1></header><p>${items.filter((i) => i.success).length} completed · ${items.filter((i) => !i.success).length} failed</p><p>Updated ${e(new Date().toISOString())}. Refresh this page after processing. Separate rows can represent different versions or settings of the same book.</p><div class="table"><table><thead><tr><th>Book</th><th>Result</th><th>Reduction</th><th>Files</th><th>Diagnostic</th></tr></thead><tbody>${rows || '<tr><td colspan="5">No recorded results yet.</td></tr>'}</tbody></table></div><p>A failed run may still have published a validated EPUB if a later reporting or cleanup step failed. Inspect the detailed report. An unchanged failure is retried after changing the input or restarting the watcher.</p>`
+    `<header><p>EPUB Optimizer · watched folder</p><h1>Watched-folder results</h1></header><p>${items.filter((i) => i.success).length} completed · ${items.filter((i) => !i.success).length} failed</p><p>Updated ${e(new Date().toISOString())}. Refresh this page after processing. Separate rows can represent different versions or settings of the same book.</p><div class="table"><table><thead><tr><th>Book</th><th>Result</th><th>Size change</th><th>Files</th><th>Diagnostic</th></tr></thead><tbody>${rows || '<tr><td colspan="5">No recorded results yet.</td></tr>'}</tbody></table></div><p>A failed run may still have published a validated EPUB if a later reporting or cleanup step failed. Inspect the detailed report. An unchanged failure is retried after changing the input or restarting the watcher.</p>`
   );
 }
 

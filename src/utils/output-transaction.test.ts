@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import fs from "fs-extra";
 import os from "node:os";
 import path from "node:path";
@@ -17,6 +17,27 @@ afterEach(async () => {
 });
 
 describe("output transaction", () => {
+  it.each(["ENOTSUP", "EOPNOTSUPP"])(
+    "explains unsupported hard links (%s) without replacing a competing file",
+    async (code) => {
+      const output = path.join(root, "existing.epub");
+      const candidate = await createCandidateOutputPath(output);
+      await fs.writeFile(output, "other writer");
+      await fs.writeFile(candidate, "validated");
+      const link = vi
+        .spyOn(fs, "link")
+        .mockRejectedValueOnce(Object.assign(new Error(code), { code }));
+      try {
+        await expect(commitCandidateOutput(candidate, output, false)).rejects.toThrow(
+          /--no-overwrite.*hard links.*exFAT.*destination/i
+        );
+        expect(await fs.readFile(output, "utf8")).toBe("other writer");
+        expect(await fs.readFile(candidate, "utf8")).toBe("validated");
+      } finally {
+        link.mockRestore();
+      }
+    }
+  );
   it("refuses identical input and output paths", () => {
     expect(() => assertDistinctInputOutput("book.epub", "./book.epub")).toThrow(
       "Input and output paths must be different"
