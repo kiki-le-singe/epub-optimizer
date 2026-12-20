@@ -159,6 +159,8 @@ or set `"overwrite": false` in JSON to require new output and report paths.
 when writing each file. EPUB publication uses a hard link to the validated
 candidate in the same directory. If another process creates the destination
 first or the filesystem does not support hard links, publication fails safely.
+For a destination such as an exFAT drive, choose an output path on a filesystem
+that supports hard links to retain this protection.
 Reports use exclusive creation. A late report conflict fails the run but leaves
 an already published EPUB in place.
 
