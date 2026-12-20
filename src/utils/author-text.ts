@@ -31,6 +31,9 @@ interface SummaryChapter extends SummaryEntry {
   sections: SummaryEntry[];
 }
 
+type ParentPosition = number | "cover";
+type SectionPlan = Map<ParentPosition, string[]>;
+
 // Derive obligations from the original documents, without consulting the writer
 // or its match results. Use the original link position to distinguish duplicates.
 function expectedSections(
@@ -38,9 +41,10 @@ function expectedSections(
   file: string,
   ncx: boolean,
   summary: string,
-  chapters: SummaryChapter[]
-) {
-  const expected = new Map<number, string[]>();
+  chapters: SummaryChapter[],
+  addedCover: SummaryEntry | undefined
+): SectionPlan {
+  const expected: SectionPlan = new Map();
   const toc = $('nav[epub\\:type~="toc"], nav[role="doc-toc"]').first();
   const candidates = ncx ? $("navMap navPoint") : toc.length ? toc.find("li") : $("li");
   const positions = new Map(
@@ -56,7 +60,12 @@ function expectedSections(
       return undefined;
     }
   }
-  const parents = candidates.toArray().map((node) => {
+  const parents: Array<{
+    position: ParentPosition | undefined;
+    file: string | undefined;
+    title: string;
+    populated: boolean;
+  }> = candidates.toArray().map((node) => {
     const item = $(node);
     const anchor = item.children("a[href]").first();
     const href = ncx ? item.children("content").attr("src") : anchor.attr("href");
@@ -68,6 +77,16 @@ function expectedSections(
       populated: item.children(ncx ? "navPoint" : "ol").length > 0,
     };
   });
+  // The cover is inserted before section processing, independently in each TOC.
+  // Keep original indexes intact even when the new parent becomes the first entry.
+  if (addedCover && (ncx ? $("navMap").length : $("ol").length)) {
+    parents.push({
+      position: "cover",
+      file: destination(file, addedCover.href),
+      title: addedCover.text,
+      populated: false,
+    });
+  }
   for (const chapter of chapters) {
     if (!chapter.sections.length) continue;
     const target = destination(summary, chapter.href);
@@ -126,43 +145,52 @@ function navigationSnapshot($: CheerioAPI, file: string, ncx: boolean) {
       : extractDocumentText(doc.xml(), file);
   const original = links($).map((link) => link.value);
   const expected = text($);
-  return async (allowed: string[], sections: Map<number, string[]>) => {
+  return async (addedCover: SummaryEntry | undefined, sections: SectionPlan) => {
     const current = load(await fs.readFile(file, "utf8"), { xmlMode: true });
-    const pending = new Map<object, { position: number; values: string[]; seen: number }>();
+    const pending = new Map<object, { label: string; values: string[]; seen: number }>();
+    const coverKey = addedCover && key(addedCover.href, addedCover.text);
+    const entries = links(current);
+    let coverLink: (typeof entries)[number] | undefined;
     let index = 0;
-    for (const { item, value } of links(current)) {
+    for (const entry of entries) {
+      const { item, value } = entry;
       // Inspect the direct parent first. An added section can have exactly the
       // same label and destination as the next original navigation entry.
       const parent = ncx ? item.parent("navPoint") : item.parent("li").parent("ol").parent("li");
       const section = parent[0] && pending.get(parent[0]);
       if (section) {
         if (section.values[section.seen] !== value || (ncx && item.children("navPoint").length))
-          throw new Error(
-            `Unexpected section text or link in ${file} under navigation entry ${section.position + 1}`
-          );
+          throw new Error(`Unexpected section text or link in ${file} under ${section.label}`);
         section.seen++;
         item.remove();
         continue;
       }
+      let position: ParentPosition;
       if (value === original[index]) {
-        const values = sections.get(index);
-        const container = ncx ? item : item.parent("li");
-        if (values) {
-          if (!container[0]) throw new Error("Missing section parent in " + file);
-          pending.set(container[0], { position: index, values, seen: 0 });
-        }
-        index++;
-        continue;
-      }
-      const addition = allowed.indexOf(value);
-      if (addition < 0 || (ncx && item.children("navPoint").length))
+        position = index++;
+      } else if (value === coverKey && !coverLink) {
+        position = "cover";
+        coverLink = entry;
+      } else {
         throw new Error("Unexpected author navigation section, text or link: " + file);
-      allowed.splice(addition, 1);
-      item.remove();
+      }
+      const values = sections.get(position);
+      if (values) {
+        const container = ncx ? item : item.parent("li");
+        if (!container[0]) throw new Error("Missing section parent in " + file);
+        const label = position === "cover" ? "cover" : `navigation entry ${position + 1}`;
+        pending.set(container[0], { label, values, seen: 0 });
+      } else if (position === "cover" && ncx && item.children("navPoint").length) {
+        throw new Error("Unexpected section under cover in " + file);
+      }
     }
-    for (const { position, values, seen } of pending.values())
+    if (sections.has("cover") && !coverLink)
+      throw new Error("Missing cover and its sections in " + file);
+    for (const { label, values, seen } of pending.values())
       if (seen !== values.length)
-        throw new Error(`Missing author section in ${file} under navigation entry ${position + 1}`);
+        throw new Error(`Missing author section in ${file} under ${label}`);
+    // Removing an NCX navPoint also removes its descendants. Check them first.
+    coverLink?.item.remove();
     if (index !== original.length || text(current) !== expected)
       throw new Error("Author text preservation failed: " + file);
   };
@@ -186,11 +214,12 @@ export async function prepareAuthorTextCheck(
     if (!file || !(await fs.pathExists(file))) continue;
     const $ = load(await fs.readFile(file, "utf8"), { xmlMode: true });
     const ncx = file === epub2Ncx;
-    const allowed: string[] = [];
     const hasCover = $(ncx ? "navPoint > content" : "a[href]")
       .toArray()
       .some((node) => referenceTargetsFile(root, file, $(node).attr(ncx ? "src" : "href"), cover));
-    if (!hasCover) allowed.push(key(createOwnerRelativeHref(file, cover), getCoverLabel(lang)));
+    const addedCover = hasCover
+      ? undefined
+      : { href: createOwnerRelativeHref(file, cover), text: getCoverLabel(lang) };
     if (file === summary) {
       // Only discard indentation when the entire unanchored paragraph disappears.
       $("a[href]").each((_, node) => {
@@ -223,10 +252,10 @@ export async function prepareAuthorTextCheck(
     }
     const sections =
       file === epub3Nav || ncx
-        ? expectedSections($, file, ncx, summary, chapters)
-        : new Map<number, string[]>();
+        ? expectedSections($, file, ncx, summary, chapters, addedCover)
+        : new Map<ParentPosition, string[]>();
     const verify = navigationSnapshot($, file, ncx);
-    checks.push(() => verify(allowed, sections));
+    checks.push(() => verify(addedCover, sections));
     unchanged.delete(path.relative(root, file).split(path.sep).join("/"));
   }
   return async () => {
