@@ -31,6 +31,8 @@ import {
 } from "./utils/run-report.js";
 import {
   assertEpubContentIntegrity,
+  assertReadingOrder,
+  type ReadingEntry,
   collectEpubContentMetrics,
   compareEpubContentMetrics,
 } from "./utils/epub-integrity.js";
@@ -41,6 +43,7 @@ import {
 } from "./utils/epub-text.js";
 import type { PipelineReport } from "./utils/run-report.js";
 import { loadAuthorWorkflowConfig } from "./utils/author-workflow-config.js";
+import { prepareAuthorTextCheck } from "./utils/author-text.js";
 import { runDoctor } from "./utils/epub-doctor.js";
 import { resolvePngBackground } from "./utils/pipeline-options.js";
 import { resolveMinImageSsim } from "./utils/image-quality.js";
@@ -79,6 +82,8 @@ export async function runOptimization(
   if (minImageSsim > 0) report.imageQuality = { minSsim: minImageSsim, images: [] };
   let candidateOutput: string | undefined;
   let reportWriteError: unknown;
+  const readingOrder: ReadingEntry[] = [];
+  let coverId: string | undefined;
   let textBefore: EpubTextSnapshot | undefined;
   let resourcesBefore: Map<string, ResourceSnapshot> | undefined;
 
@@ -115,7 +120,7 @@ export async function runOptimization(
       },
       afterExtract: async (tempDir) => {
         report.content = {
-          before: await collectEpubContentMetrics(tempDir),
+          before: await collectEpubContentMetrics(tempDir, readingOrder),
         };
         textBefore = await collectEpubTextSnapshot(tempDir);
         if (args.reportHtml) resourcesBefore = await snapshotResources(tempDir);
@@ -156,12 +161,20 @@ export async function runOptimization(
       reportInfo("\n=== Author Workflow Structure Updates ===");
       await runReportedStep(report, "Author workflow", args.strict, async () => {
         const authorConfig = await loadAuthorWorkflowConfig(args.authorConfig);
+        coverId = authorConfig.coverSpineId;
+        const verifyAuthorText = await prepareAuthorTextCheck(
+          args.temp,
+          authorConfig,
+          args.lang,
+          textBefore!
+        );
         await runStructureUpdates({
           tempDir: args.temp,
           lang: args.lang,
           strict: args.strict,
           authorConfig,
         });
+        await verifyAuthorText();
       });
     } else {
       recordSkippedStep(
@@ -177,7 +190,9 @@ export async function runOptimization(
       if (!before) {
         throw new Error("Input content metrics were not collected after extraction.");
       }
-      const after = await collectEpubContentMetrics(args.temp);
+      const finalOrder: ReadingEntry[] = [];
+      const after = await collectEpubContentMetrics(args.temp, finalOrder);
+      assertReadingOrder(readingOrder, finalOrder, coverId);
       const integrity = compareEpubContentMetrics(before, after);
       report.content = { before, after, integrity };
       assertEpubContentIntegrity(integrity);

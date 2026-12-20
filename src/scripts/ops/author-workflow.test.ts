@@ -11,6 +11,8 @@ import { run as updateSummary } from "./update-summary-page.js";
 import { run as updateToc } from "./update-toc-with-cover.js";
 import { run as addSections } from "./add-chapter-sections-to-toc.js";
 import { run as addCoverProperty } from "./add-cover-image-property.js";
+import { prepareAuthorTextCheck } from "../../utils/author-text.js";
+import { collectEpubTextSnapshot } from "../../utils/epub-text.js";
 import { runStructureUpdates } from "./update-structure.js";
 
 const directories: string[] = [];
@@ -66,7 +68,7 @@ async function fixture(
   await fs.outputFile(
     summary,
     xhtml(`
-    <p class="${config.summaryEntryClass}"><a href="${relative(summary, summary)}#top">Contents</a></p>
+    <p class="${config.summaryEntryClass}"><a href="${relative(summary, summary)}">Contents</a></p>
     <p class="${config.sectionClasses[0]}"><a href="${relative(summary, chapter)}#orphan">Unassigned section</a></p>
     <p class="decoration ${config.chapterClasses[0]}"><a href="${relative(summary, chapter)}#start">Chapter one</a></p>
     <p class="${config.sectionClasses[0]}"><a href="${relative(summary, chapter)}#first">Section α</a></p>
@@ -114,6 +116,45 @@ afterEach(async () => {
 });
 
 describe("manual author summary", () => {
+  const self = '<a href="chapter-2.xhtml">Contents</a>';
+  it.each([
+    ["standalone", `<p>${self}</p>`, ""],
+    [
+      "siblings",
+      `<p>Keep ${self}<a href="other.xhtml">Other</a></p>`,
+      '<p>Keep <a href="other.xhtml">Other</a></p>',
+    ],
+    [
+      "fragment",
+      '<p><a href="chapter-2.xhtml#note">Note</a></p>',
+      '<p><a href="chapter-2.xhtml#note">Note</a></p>',
+    ],
+    ["body", self, ""],
+    [
+      "Pages heading",
+      '<h1><span id="contents"/>Contents</h1><p><a href="chapter-2.xhtml#contents">Contents</a></p>',
+      '<h1><span id="contents"/>Contents</h1>',
+    ],
+    [
+      "different label",
+      '<h1 id="top">Contents</h1><a href="chapter-2.xhtml#top">Back</a>',
+      '<h1 id="top">Contents</h1><a href="chapter-2.xhtml#top">Back</a>',
+    ],
+    ["paragraph target", `<p id="target">${self}</p>`, '<p id="target"/>'],
+    [
+      "link target",
+      '<p>Here<a id="target" href="chapter-2.xhtml">Contents</a>!</p>',
+      '<p>Here<span id="target"/>!</p>',
+    ],
+  ])("preserves summary content and targets: %s", async (_, markup, expected) => {
+    const book = await fixture();
+    const rest = '<p id="note"><a href="cover.xhtml">Cover</a></p>';
+    await fs.writeFile(book.summary, xhtml(markup + rest));
+    await updateSummary(book.opts);
+    const $ = await readXml(book.summary);
+    expect($("body").html()).toBe(expected + rest);
+  });
+
   it("removes its self-reference, inserts the localized cover once and retains reading links and text", async () => {
     const book = await fixture();
     await updateSummary({ ...book.opts, lang: "fr" });
@@ -415,8 +456,36 @@ describe("cover image manifest property", () => {
 });
 
 describe("complete author structure workflow", () => {
+  it.each([
+    ["summary", "Unrelated text"],
+    ["nav", "Chapter one"],
+    ["ncx", "Chapter two"],
+    ["chapter", "Keep"],
+  ] as const)(
+    "rejects unexpected loss in %s even alongside authorized additions",
+    async (document, needle) => {
+      const book = await fixture();
+      const verify = await prepareAuthorTextCheck(
+        book.root,
+        book.config,
+        "en",
+        await collectEpubTextSnapshot(book.root)
+      );
+      await runStructureUpdates(book.opts);
+      const file = book[document];
+      await fs.writeFile(file, (await fs.readFile(file, "utf8")).replace(needle, ""));
+      await expect(verify()).rejects.toThrow(/text/i);
+    }
+  );
+
   it("updates the cover, summary and both TOCs without changing chapter bytes or reading order", async () => {
     const book = await fixture();
+    const verify = await prepareAuthorTextCheck(
+      book.root,
+      book.config,
+      "en",
+      await collectEpubTextSnapshot(book.root)
+    );
     const protectedFiles = [
       book.chapter,
       book.chapterTwo,
@@ -425,6 +494,7 @@ describe("complete author structure workflow", () => {
     ];
     const originals = await Promise.all(protectedFiles.map((file) => fs.readFile(file)));
     await runStructureUpdates(book.opts);
+    await verify();
     const $opf = await readXml(book.opf);
     expect($opf('itemref[idref="cover"]').attr("linear")).toBe("yes");
     expect(

@@ -1,3 +1,4 @@
+import type { CheerioAPI } from "cheerio";
 import fs from "fs-extra";
 import path from "node:path";
 import { resolvePathInside } from "./path-safety.js";
@@ -125,4 +126,29 @@ export function hasAnyClass(classValue: string | undefined, classes: readonly st
   if (!classValue) return false;
   const tokens = new Set(classValue.split(/\s+/).filter(Boolean));
   return classes.some((className) => tokens.has(className));
+}
+
+// Pages exports a self-entry pointing at an anchor inside the summary heading.
+// Other fragments can be real destinations, including notes on the same page.
+export function isSummarySelfLink(
+  root: string,
+  file: string,
+  href: string | undefined,
+  label: string,
+  $: CheerioAPI
+): boolean {
+  if (!href || href.includes("?") || !referenceTargetsFile(root, file, href, file)) return false;
+  const hash = href.indexOf("#");
+  if (hash < 0) return true;
+  const heading = $("body h1").first();
+  if (!label.trim() || label.trim() !== heading.text().trim()) return false;
+  const fragment = href.slice(hash + 1);
+  return (
+    !!fragment &&
+    (heading.attr("id") === fragment ||
+      heading
+        .find("span[id]")
+        .toArray()
+        .some((node) => $(node).attr("id") === fragment && !$(node).text()))
+  );
 }

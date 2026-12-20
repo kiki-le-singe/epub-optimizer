@@ -8,6 +8,7 @@ import {
   createOwnerRelativeHref,
   DEFAULT_AUTHOR_WORKFLOW_CONFIG,
   hasAnyClass,
+  isSummarySelfLink,
   referenceTargetsFile,
   resolveAuthorWorkflowHref,
 } from "../../utils/author-workflow-config.js";
@@ -39,13 +40,23 @@ export async function run(opts: RunOpts = {}): Promise<void> {
   const content = fs.readFileSync(summaryFile, "utf8");
   const $ = cheerio.load(content, { xmlMode: true });
 
-  // Remove the 'Sommaire' self-reference
-  $("a[href]")
-    .filter((_, element) =>
-      referenceTargetsFile(extractedDir, summaryFile, $(element).attr("href"), summaryFile)
-    )
-    .parent()
-    .remove();
+  $("a[href]").each((_, element) => {
+    const link = $(element);
+    if (!isSummarySelfLink(extractedDir, summaryFile, link.attr("href"), link.text(), $)) return;
+    const paragraph = link.parent("p");
+    // Retain targets on the link and in nested formatting, in document order.
+    for (const target of [element, ...link.find("*").toArray()]) {
+      const span = $("<span/>");
+      for (const key of ["id", "xml:id"]) {
+        const value = $(target).attr(key);
+        if (value) span.attr(key, value);
+      }
+      if (span.attr("id") || span.attr("xml:id")) link.before(span);
+    }
+    link.remove();
+    if (!paragraph.contents().length && !paragraph.attr("id") && !paragraph.attr("xml:id"))
+      paragraph.remove();
+  });
 
   const existingCoverLink = $("a[href]").filter((_, element) =>
     referenceTargetsFile(extractedDir, summaryFile, $(element).attr("href"), coverFile)
