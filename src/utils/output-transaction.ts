@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import fs from "fs-extra";
 import path from "node:path";
 
@@ -45,7 +46,7 @@ function uniqueSiblingPath(outputPath: string, kind: "candidate" | "backup"): st
   const outputDir = path.dirname(absoluteOutput);
   const extension = path.extname(absoluteOutput);
   const basename = path.basename(absoluteOutput, extension);
-  return path.join(outputDir, `.${basename}.${kind}-${process.pid}-${Date.now()}${extension}`);
+  return path.join(outputDir, `.${basename}.${kind}-${randomUUID()}${extension}`);
 }
 
 export function assertDistinctInputOutput(inputPath: string, outputPath: string): void {
@@ -79,9 +80,11 @@ export function assertSafeReportPath(
   }
 }
 
-export async function assertSafeOutputTarget(outputPath: string): Promise<void> {
+export async function assertSafeOutputTarget(outputPath: string, overwrite = true): Promise<void> {
   try {
     const stats = await fs.lstat(outputPath);
+    if (!overwrite)
+      throw new Error("Output already exists (--no-overwrite): " + path.resolve(outputPath));
     if (!stats.isFile()) {
       throw new Error(
         `Output path must be a regular file or not exist; refusing unsafe target: ${path.resolve(outputPath)}`
@@ -108,10 +111,26 @@ export async function discardCandidateOutput(candidatePath: string | undefined):
 
 export async function commitCandidateOutput(
   candidatePath: string,
-  outputPath: string
+  outputPath: string,
+  overwrite = true
 ): Promise<void> {
   const absoluteCandidate = path.resolve(candidatePath);
   const absoluteOutput = path.resolve(outputPath);
+  if (!overwrite) {
+    // link creates the destination atomically or fails, even if another writer
+    // wins after validation. Never fall back to a replacing rename.
+    try {
+      await fs.link(absoluteCandidate, absoluteOutput);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST")
+        throw new Error("Output already exists (--no-overwrite): " + absoluteOutput, {
+          cause: error,
+        });
+      throw error;
+    }
+    await fs.unlink(absoluteCandidate);
+    return;
+  }
   const backupPath = uniqueSiblingPath(absoluteOutput, "backup");
   await assertSafeOutputTarget(absoluteOutput);
   const hadPreviousOutput = await fs.pathExists(absoluteOutput);

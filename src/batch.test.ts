@@ -30,6 +30,18 @@ afterEach(async () => {
   await fs.remove(root);
 });
 describe("batch optimization", () => {
+  it.each(["b-optimized.epub", "reports/b.json", "batch-report.json"])(
+    "checks %s before starting a no-overwrite batch",
+    async (name) => {
+      for (const input of ["a.epub", "b.epub"])
+        await fs.writeFile(path.join(args.batch!, input), "book");
+      const target = path.join(args.outputDir!, name);
+      await fs.outputFile(target, "keep");
+      await expect(runBatch({ ...args, overwrite: false })).rejects.toThrow("already exists");
+      expect(runOptimization).not.toHaveBeenCalled();
+      expect(await fs.readFile(target, "utf8")).toBe("keep");
+    }
+  );
   it("rejects a conflicting background before batch output creation", async () => {
     await expect(
       runBatch({ ...args, pngBackground: "#ffffff", preset: "lossless" })

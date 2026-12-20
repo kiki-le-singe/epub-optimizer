@@ -96,7 +96,7 @@ docker compose run --rm optimizer \
 - `--rm` - Remove the stopped one-off container after processing
 - Arguments after `optimizer` are passed directly to the EPUB optimizer
 
-By default, Compose shares the repository directory with the container. Place EPUB files in that directory and use their normal relative names. Temporary files also appear there unless `--clean` is used.
+By default, Compose shares the repository directory with the container. Place EPUB files in that directory and use their normal relative names. Temporary files also appear there during a run; they remain after a failure or with `--no-clean`.
 
 <details>
 <summary>Advanced: raw Docker</summary>

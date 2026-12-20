@@ -75,14 +75,14 @@ process. Memory depends mainly on image dimensions and
 
 ```bash
 docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD:/epub-files" \
-  boopykiki/epub-optimizer:3.23.0 \
+  boopykiki/epub-optimizer:3.24.0 \
   -i YourBook.epub -o YourBook-optimized.epub --strict --clean
 ```
 
 This command uses a macOS/Linux shell and runs with your host UID/GID so the output folder stays writable.
 The image ships Node.js, Java, and EPUBCheck pre-installed and supports amd64 and arm64 (Apple Silicon).
 It is published on [Docker Hub](https://hub.docker.com/r/boopykiki/epub-optimizer)
-and GHCR (`ghcr.io/kiki-le-singe/epub-optimizer:3.23.0`). Both registries serve the
+and GHCR (`ghcr.io/kiki-le-singe/epub-optimizer:3.24.0`). Both registries serve the
 same tested release digest. No npm, Java or EPUBCheck installation is needed on
 the host when using Docker. For a background drop folder, see [Docker / NAS setup](docs/NAS.md).
 
@@ -95,7 +95,13 @@ pnpm optimize YourBook.epub
 ```
 
 The result is written beside the original as `YourBook_opt.epub`. Use
-`-o another-name.epub` to choose the output file.
+`-o another-name.epub` to choose the output file. The CLI shows the size change
+and total optimization time. To protect a previous result and any requested reports,
+use [`--no-overwrite`](docs/CLI.md#protect-existing-files):
+
+```bash
+pnpm optimize YourBook.epub --no-overwrite
+```
 
 The default `balanced` preset performs generic optimization without running the modifying XHTML repair or author workflow passes.
 
@@ -253,7 +259,7 @@ cd epub-tools
 npm init -y
 npm install epub-optimizer
 npx --no-install epub-optimizer --install-epubcheck
-npx --no-install epub-optimizer /absolute/path/to/book.epub --strict --clean
+npx --no-install epub-optimizer /absolute/path/to/book.epub --strict
 ```
 
 The output is written beside the source book as `book_opt.epub`, or to the file given
@@ -327,12 +333,12 @@ Compose, file permissions and troubleshooting.
 | `build:dev`         | Build TypeScript for development (no minification)                                            |
 | `build:prod`        | Build TypeScript with minification for production                                             |
 | `minify:safe`       | Optional legacy minification of compiled JavaScript; not part of the production/package build |
-| `optimize`          | Run optimizer, keeping temp files                                                             |
+| `optimize`          | Run optimizer                                                                                 |
 | `optimize:author`   | Run the complete project-author workflow, including repairs and structure updates             |
 | `optimize:repair`   | Run generic optimization plus modifying XHTML repair passes                                   |
 | `optimize:lossless` | Avoid lossy image conversion, recompression, and resizing                                     |
-| `optimize:clean`    | Run optimizer, removing temp files afterward                                                  |
-| `cleanup`           | Remove temporary files                                                                        |
+| `optimize:clean`    | Run optimizer with an explicit `--clean`, now the default                                     |
+| `cleanup`           | Remove temporary files kept by an earlier run                                                 |
 | `test`              | Run tests in watch mode                                                                       |
 | `test:run`          | Run tests once and exit                                                                       |
 | `test:coverage`     | Run tests with coverage report                                                                |
