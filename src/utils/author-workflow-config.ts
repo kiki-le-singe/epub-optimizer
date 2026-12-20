@@ -152,3 +152,11 @@ export function isSummarySelfLink(
         .some((node) => $(node).attr("id") === fragment && !$(node).text()))
   );
 }
+
+/** Keep section destinations relative to the document that owns each TOC. */
+export function navigationHref(summary: string, navigation: string, href: string): string {
+  const relative = path.relative(path.dirname(navigation), path.dirname(summary));
+  if (!relative || !href || /^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(href)) return href;
+  const prefix = encodeURI(relative.split(path.sep).join("/"));
+  return prefix + "/" + (href.startsWith("#") ? encodeURI(path.basename(summary)) : "") + href;
+}

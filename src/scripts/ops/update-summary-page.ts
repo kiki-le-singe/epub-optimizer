@@ -54,7 +54,14 @@ export async function run(opts: RunOpts = {}): Promise<void> {
       if (span.attr("id") || span.attr("xml:id")) link.before(span);
     }
     link.remove();
-    if (!paragraph.contents().length && !paragraph.attr("id") && !paragraph.attr("xml:id"))
+    if (
+      paragraph
+        .contents()
+        .toArray()
+        .every((child) => child.type === "text" && !/[^ \t\n\r]/.test(child.data)) &&
+      !paragraph.attr("id") &&
+      !paragraph.attr("xml:id")
+    )
       paragraph.remove();
   });
 

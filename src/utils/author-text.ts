@@ -12,6 +12,7 @@ import {
 import {
   createOwnerRelativeHref,
   hasAnyClass,
+  navigationHref,
   isSummarySelfLink,
   referenceTargetsFile,
   resolveAuthorWorkflowHref,
@@ -80,7 +81,7 @@ export async function prepareAuthorTextCheck(
   const { epub3Nav, epub2Ncx } = await getTOCFiles(root);
   const unchanged = new Map(before);
   const checks: Array<() => Promise<void>> = [];
-  const sections: string[] = [];
+  const sections: Array<{ href: string; text: string }> = [];
   const files = new Set([summary, epub3Nav, epub2Ncx]);
   for (const file of files) {
     if (!file || !(await fs.pathExists(file))) continue;
@@ -92,10 +93,21 @@ export async function prepareAuthorTextCheck(
       .some((node) => referenceTargetsFile(root, file, $(node).attr(ncx ? "src" : "href"), cover));
     if (!hasCover) allowed.push(key(createOwnerRelativeHref(file, cover), getCoverLabel(lang)));
     if (file === summary) {
-      // Model removal of the anchor only. Its parent and siblings must survive.
+      // Only discard indentation when the entire unanchored paragraph disappears.
       $("a[href]").each((_, node) => {
         const href = $(node).attr("href");
-        if (isSummarySelfLink(root, file, href, $(node).text(), $)) $(node).remove();
+        if (!isSummarySelfLink(root, file, href, $(node).text(), $)) return;
+        const paragraph = $(node).parent("p");
+        const link = $(node);
+        if (link.is("[id], [xml\\:id]") || link.find("[id], [xml\\:id]").length)
+          link.replaceWith("<span/>");
+        else link.remove();
+        if (
+          paragraph.length &&
+          !paragraph.is("[id], [xml\\:id]") &&
+          /^[ \t\n\r]*$/.test(paragraph.html() ?? "")
+        )
+          paragraph.remove();
       });
       let inChapter = false;
       $("p").each((_, node) => {
@@ -104,10 +116,13 @@ export async function prepareAuthorTextCheck(
         if (!links.length) return;
         if (hasAnyClass(classes, config.chapterClasses)) inChapter = true;
         else if (inChapter && hasAnyClass(classes, config.sectionClasses))
-          sections.push(key(links.attr("href"), links.text().trim()));
+          sections.push({ href: links.attr("href") ?? "", text: links.text().trim() });
       });
     }
-    if (file === epub3Nav || ncx) allowed.push(...sections);
+    if (file === epub3Nav || ncx)
+      allowed.push(
+        ...sections.map((section) => key(navigationHref(summary, file, section.href), section.text))
+      );
     const verify = navigationSnapshot($, file, ncx);
     checks.push(() => verify(allowed));
     unchanged.delete(path.relative(root, file).split(path.sep).join("/"));

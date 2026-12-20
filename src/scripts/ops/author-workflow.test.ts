@@ -375,7 +375,160 @@ describe("chapter sections", () => {
     ).toEqual(snapshots);
   });
 
-  it("can locate existing chapter entries by title when their href includes a fragment", async () => {
+  it("resolves chapter and section targets relative to nested navigation documents", async () => {
+    const book = await fixture({ nestedNavigation: true });
+    const verify = await prepareAuthorTextCheck(
+      book.root,
+      book.config,
+      "en",
+      await collectEpubTextSnapshot(book.root)
+    );
+    await runStructureUpdates(book.opts);
+    expect((await readXml(book.nav))("#chapter-one > ol a").attr("href")).toBe(
+      "../text/chapter-one.xhtml#first"
+    );
+    expect((await readXml(book.ncx))("#one > navPoint > content").attr("src")).toBe(
+      "../text/chapter-one.xhtml#first"
+    );
+    await verify();
+  });
+
+  it("does not guess between two identical fallback titles", async () => {
+    const book = await fixture();
+    for (const file of [book.nav, book.ncx])
+      await fs.writeFile(
+        file,
+        (await fs.readFile(file, "utf8"))
+          .replace("chapter-one.xhtml", "other.xhtml")
+          .replace("Chapter two", "Chapter one")
+      );
+    await addSections(book.opts);
+    expect((await readXml(book.nav))("li > ol")).toHaveLength(0);
+    expect((await readXml(book.ncx))("navPoint > navPoint")).toHaveLength(0);
+  });
+
+  it("uses the chapter file even when a different entry has the exact title", async () => {
+    const book = await fixture();
+    for (const file of [book.nav, book.ncx])
+      await fs.writeFile(
+        file,
+        (await fs.readFile(file, "utf8"))
+          .replace("Chapter one", "Different")
+          .replace("Chapter two", "Chapter one")
+          .replace('chapter-one.xhtml"', 'chapter-one.xhtml#t"')
+      );
+    await addSections(book.opts);
+    expect((await readXml(book.nav))("#chapter-one > ol a").text()).toBe("Section α");
+    expect((await readXml(book.ncx))("#one > navPoint text").text()).toBe("Section α");
+  });
+
+  it("uses an exact title fallback, never a prefix", async () => {
+    const book = await fixture();
+    for (const file of [book.nav, book.ncx])
+      await fs.writeFile(
+        file,
+        (await fs.readFile(file, "utf8"))
+          .replace("chapter-one.xhtml", "other.xhtml")
+          .replace("Chapter two", "Chapter one extra")
+      );
+    await addSections(book.opts);
+    expect((await readXml(book.nav))("li > ol a").text()).toBe("Section α");
+    expect((await readXml(book.ncx))("navPoint > navPoint text").text()).toBe("Section α");
+  });
+
+  it("assigns each section once across 11 fragment-linked chapters in both TOCs", async () => {
+    const book = await fixture();
+    const numbers = Array.from({ length: 11 }, (_, i) => i + 1);
+    const target = (n: number) => `chapter-${n + 2}.xhtml`;
+    await fs.writeFile(
+      book.summary,
+      xhtml(
+        numbers
+          .map(
+            (n) =>
+              `<p class="p6"><a href="${target(n)}#start">Chapitre ${n}</a></p>` +
+              ([1, 10].includes(n)
+                ? `<p class="p7"><a href="${target(n)}#s">Section ${n}</a></p>`
+                : "")
+          )
+          .join("")
+      )
+    );
+    await fs.writeFile(
+      book.nav,
+      xhtml(
+        '<nav epub:type="toc"><ol>' +
+          numbers
+            .map((n) => `<li id="c${n}"><a href="${target(n)}#t">Chapitre ${n}</a></li>`)
+            .join("") +
+          "</ol></nav>"
+      )
+    );
+    await fs.writeFile(
+      book.ncx,
+      "<ncx><head/><navMap>" +
+        numbers
+          .map(
+            (n) =>
+              `<navPoint id="c${n}"><navLabel><text>Chapitre ${n}</text></navLabel><content src="${target(n)}#t"/></navPoint>`
+          )
+          .join("") +
+        "</navMap></ncx>"
+    );
+    const verify = await prepareAuthorTextCheck(
+      book.root,
+      book.config,
+      "en",
+      await collectEpubTextSnapshot(book.root)
+    );
+    await runStructureUpdates(book.opts);
+    const nav = await readXml(book.nav),
+      ncx = await readXml(book.ncx);
+    for (const n of numbers) {
+      const expected = [1, 10].includes(n) ? [`${target(n)}#s`] : [];
+      expect
+        .soft(
+          nav(`#c${n} > ol > li > a`)
+            .map((_, el) => nav(el).attr("href"))
+            .get()
+        )
+        .toEqual(expected);
+      expect
+        .soft(
+          ncx(`#c${n} > navPoint > content`)
+            .map((_, el) => ncx(el).attr("src"))
+            .get()
+        )
+        .toEqual(expected);
+    }
+    await verify();
+  });
+
+  it("keeps literal section markup as text and removes only unanchored empty paragraphs", async () => {
+    const book = await fixture();
+    const summary = (await fs.readFile(book.summary, "utf8"))
+      .replace("Section α", "&lt;b&gt; &amp; text")
+      .replace(
+        '<p class="p6"><a href="chapter-2.xhtml">Contents</a></p>',
+        '<p class="empty">\n <a href="chapter-2.xhtml">Contents</a> \n</p><p id="anchor"> <a href="chapter-2.xhtml">Contents</a> </p>'
+      );
+    await fs.writeFile(book.summary, summary);
+    const verify = await prepareAuthorTextCheck(
+      book.root,
+      book.config,
+      "en",
+      await collectEpubTextSnapshot(book.root)
+    );
+    await runStructureUpdates(book.opts);
+    const page = await readXml(book.summary);
+    expect.soft(page("p.empty")).toHaveLength(0);
+    expect(page("#anchor")).toHaveLength(1);
+    expect.soft((await readXml(book.nav))("#chapter-one > ol a").text()).toBe("<b> & text");
+    expect.soft((await readXml(book.ncx))("#one > navPoint text").text()).toBe("<b> & text");
+    await verify();
+  });
+
+  it("can locate existing chapter entries when their href includes a fragment", async () => {
     const book = await fixture();
     for (const file of [book.nav, book.ncx])
       await fs.writeFile(
