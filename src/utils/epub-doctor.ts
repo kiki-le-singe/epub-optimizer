@@ -471,6 +471,7 @@ export function printDoctorReport(report: DoctorReport): void {
 export async function runDoctor(options: {
   input: string;
   reportJson?: string;
+  overwrite?: boolean;
 }): Promise<DoctorReport> {
   if (!(await fs.pathExists(options.input))) {
     throw new Error(`Input file not found: ${options.input}`);
@@ -504,7 +505,10 @@ export async function runDoctor(options: {
     if (options.reportJson) {
       const absolutePath = path.resolve(options.reportJson);
       await fs.ensureDir(path.dirname(absolutePath));
-      await fs.writeJson(absolutePath, report, { spaces: 2 });
+      await fs.writeJson(absolutePath, report, {
+        spaces: 2,
+        flag: options.overwrite === false ? "wx" : "w",
+      });
       reportInfo(`Wrote JSON report: ${absolutePath}`);
     }
 
