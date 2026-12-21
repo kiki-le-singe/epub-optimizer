@@ -11,6 +11,7 @@ import { extractEPUB } from "../processors/archive-processor.js";
 import { collectEpubContentMetrics, type EpubContentMetrics } from "./epub-integrity.js";
 import { getContentPath, getOPFPath, getTOCFiles, parseOPF } from "./epub-utils.js";
 import { resolvePathInside } from "./path-safety.js";
+import { findDeclaredCovers, type CoverDeclaration } from "./epub-cover.js";
 import { collectEpubAccessibility, type EpubAccessibilityReport } from "./epub-accessibility.js";
 
 export interface DoctorImage {
@@ -70,6 +71,8 @@ export interface EpubDoctorReport extends DoctorReportBase {
     largeRasterImages: DoctorImage[];
     opaquePngCandidates: DoctorImage[];
   };
+  /** Cover images declared by the OPF (EPUB 3 property and/or EPUB 2 meta). */
+  covers: Array<DoctorImage & { declaredBy: CoverDeclaration[] }>;
   content: EpubContentMetrics;
   /** Heuristic accessibility findings; not a conformance audit. */
   accessibility: EpubAccessibilityReport;
@@ -380,6 +383,16 @@ export async function inspectExtractedEpub(
       missingTargets: content.missingReferenceTargets,
     },
     images,
+    covers: await Promise.all(
+      (await findDeclaredCovers(epubDir, opfPath)).map(async (cover) => ({
+        ...(await readImageDetails({
+          href: cover.href,
+          mediaType: cover.mediaType,
+          filePath: cover.file,
+        })),
+        declaredBy: cover.declaredBy,
+      }))
+    ),
     content,
     accessibility: await collectEpubAccessibility(epubDir, opfPath, $opf),
   };
@@ -416,6 +429,18 @@ export function printDoctorReport(report: DoctorReport): void {
   reportInfo(
     `Images: ${report.images.count} manifest item(s), ${formatBytes(report.images.totalBytes)} uncompressed (${compressedShare})`
   );
+
+  const declaration = { "cover-image": "EPUB 3 cover-image", "meta-cover": "EPUB 2 meta cover" };
+  if (report.covers.length === 0) reportInfo("Cover: none declared in the OPF");
+  for (const cover of report.covers) {
+    const dimensions = cover.width && cover.height ? `, ${cover.width}x${cover.height}` : "";
+    const details = cover.exists
+      ? `${cover.mediaType}, ${formatBytes(cover.bytes)}${dimensions}`
+      : "file missing";
+    reportInfo(
+      `Cover: ${cover.href} (${details}; ${cover.declaredBy.map((source) => declaration[source]).join(" + ")})`
+    );
+  }
 
   if (report.images.largest.length > 0) {
     reportInfo("Largest images:");

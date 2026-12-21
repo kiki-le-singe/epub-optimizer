@@ -150,6 +150,12 @@ async function parseArguments(): Promise<Args> {
       type: "number",
       default: DEFAULT_MIN_IMAGE_SSIM,
     })
+    .option("preserve-cover", {
+      describe:
+        "Keep the declared cover image byte for byte (no resizing, re-encoding or conversion)",
+      type: "boolean",
+      default: false,
+    })
     .option("convert-webp", {
       describe:
         "Convert PNG and JPEG images to WebP when smaller (EPUB 3 only; older readers may not display WebP)",

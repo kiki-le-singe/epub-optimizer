@@ -155,6 +155,7 @@ See [the local interface guide](docs/LOCAL-UI.md) for requirements, limits and s
 - **Image quality guard**: every lossy re-encode is compared with its source (SSIM). Encodes below `--min-image-ssim` are redone at higher quality or the original is kept, and scores appear in JSON/HTML reports. See [Image Quality Guard](docs/CLI.md#image-quality-guard).
 - JPEG recompression applies EXIF orientation to the pixels before encoding, preserving the displayed rotation and mirroring.
 - PNG to JPEG conversion for non-transparent images (significantly reduces file size)
+- **Optional cover preservation** via `--preserve-cover`: the declared cover image stays byte for byte identical, checked in the final EPUB. See [Preserve the Cover](docs/CLI.md#preserve-the-cover).
 - **Optional WebP conversion** via `--convert-webp` for EPUB 3 books: much smaller images, transparency preserved, for reading systems that support WebP. See [WebP Conversion](docs/CLI.md#webp-conversion).
 - JavaScript minification (reduces script size; license comments such as `/*! … */` are kept, and a script is left unchanged when minification would not shrink it)
 - **Optional font subsetting** via `--fonts`, using the included HarfBuzz WebAssembly engine with conservative content and font checks
