@@ -3,6 +3,8 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import http from "node:http";
+import { buffer } from "node:stream/consumers";
+import yazl from "yazl";
 import { attachment, startLocalUi } from "./server.js";
 import type { UiResult, runUiWorker } from "./worker.js";
 
@@ -343,4 +345,101 @@ it("names attachments after the book while keeping the header safe for any title
   expect(attachment(`a "quoted"; 100% (draft)'s.epub`)).toBe(
     `attachment; filename="a _quoted__ 100_ (draft)'s.epub"; filename*=UTF-8''a%20%22quoted%22%3B%20100%25%20%28draft%29%27s.epub`
   );
+});
+
+it("accepts the cover option for optimization only and runs EPUBCheck-only jobs without downloads", async () => {
+  const { request, work, worker, finish: finishWork } = await setup();
+  const post = (query: string) =>
+    request("/api/jobs?" + query, {
+      method: "POST",
+      headers: { "Content-Type": "application/epub+zip", "X-Epub-Name": "book.epub" },
+      body: "epub bytes",
+    });
+  for (const query of ["preset=balanced&cover=yes", "preset=balanced&cover=1&cover=1"]) {
+    const refused = await post(query);
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).code).toBe("invalidOption");
+  }
+  expect(worker).not.toHaveBeenCalled();
+
+  const optimized = await (await post("preset=lossless&cover=1")).json();
+  expect(optimized).toMatchObject({ mode: "optimize", cover: true });
+  expect(work().cover).toBe(true);
+  await request(`/api/jobs/${optimized.id}/cancel`, { method: "POST" });
+
+  const job = await (await post("preset=balanced&mode=validate&cover=1&webp=1")).json();
+  expect(job).toMatchObject({ mode: "validate", cover: false, webp: false, state: "running" });
+  expect(work()).toMatchObject({ mode: "validate", cover: false, webp: false });
+  await fs.writeFile(path.join(work().directory, "optimized.epub"), "not validated");
+  await fs.writeFile(path.join(work().directory, "report.json"), '{"mode":"validate-only"}');
+  const validation = { fatals: 0, errors: 0, warnings: 1, bytes: 10 };
+  finishWork({ success: true, validation, reports: { json: true, html: false } });
+  await vi.waitFor(async () =>
+    expect(await (await request("/api/job")).json()).toMatchObject({
+      state: "success",
+      mode: "validate",
+      validation,
+    })
+  );
+  expect((await request(`/api/jobs/${job.id}/download`)).status).toBe(409);
+  const report = await request(`/api/jobs/${job.id}/json`);
+  expect(report.headers.get("content-disposition")).toContain('filename="book-validation.json"');
+});
+
+async function writeZip(file: string, entries: Array<[string, Buffer]>): Promise<void> {
+  const zip = new yazl.ZipFile();
+  for (const [name, content] of entries) zip.addBuffer(content, name);
+  zip.end();
+  await fs.writeFile(file, await buffer(zip.outputStream as NodeJS.ReadableStream));
+}
+it("serves before and after previews of changed images without exposing their names", async () => {
+  const { app, request, upload, work, finish } = await setup();
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]);
+  const webp = Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("WEBPVP8 ")]);
+  const job = await (await upload()).json();
+  expect((await request(`/api/jobs/${job.id}/images/0/before`)).status).toBe(409);
+  await writeZip(path.join(work().directory, "input.epub"), [["OPS/<b>cover</b>.png", png]]);
+  await writeZip(path.join(work().directory, "optimized.epub"), [["OPS/<b>cover</b>.webp", webp]]);
+  const comparison = {
+    ssim: 0.93,
+    operations: ["to-webp" as const],
+    fallback: false,
+    beforeBytes: png.length,
+    afterBytes: webp.length,
+  };
+  finish({
+    success: true,
+    summary: { inputBytes: 20, outputBytes: 14, reductionPercent: 30, errors: 0, warnings: 0 },
+    comparisons: [
+      { ...comparison, before: "OPS/<b>cover</b>.png", after: "OPS/<b>cover</b>.webp" },
+      { ...comparison, before: "OPS/missing.png", after: "OPS/missing.webp" },
+    ],
+    reports: { json: true, html: true },
+  });
+  await vi.waitFor(async () =>
+    expect((await (await request("/api/job")).json()).state).toBe("success")
+  );
+  const view = await (await request("/api/job")).text();
+  expect(JSON.parse(view).comparisons).toEqual([comparison, comparison]);
+  expect(view).not.toContain("OPS/");
+
+  const before = await request(`/api/jobs/${job.id}/images/0/before`);
+  expect(before.headers.get("content-type")).toBe("image/png");
+  expect(before.headers.get("x-content-type-options")).toBe("nosniff");
+  expect(Buffer.from(await before.arrayBuffer())).toEqual(png);
+  const after = await request(`/api/jobs/${job.id}/images/0/after`);
+  expect(after.headers.get("content-type")).toBe("image/webp");
+  expect(Buffer.from(await after.arrayBuffer())).toEqual(webp);
+
+  expect((await request(`/api/jobs/${job.id}/images/1/after`)).status).toBe(409);
+  expect((await request(`/api/jobs/${job.id}/images/2/before`)).status).toBe(409);
+  expect((await request(`/api/jobs/${job.id}/images/0/before`, { method: "POST" })).status).toBe(
+    405
+  );
+  expect(
+    (await request(`/api/jobs/00000000-0000-0000-0000-000000000000/images/0/before`)).status
+  ).toBe(404);
+  // Without the session cookie, previews stay private.
+  expect((await fetch(`${app.url}/api/jobs/${job.id}/images/0/before`)).status).toBe(403);
+  expect((await fetch(app.url)).headers.get("content-security-policy")).toContain("img-src 'self'");
 });
