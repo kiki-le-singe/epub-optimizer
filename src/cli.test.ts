@@ -266,3 +266,60 @@ it("accepts --install-epubcheck alone and rejects it with other options", async 
   await expect(parseArguments()).rejects.toThrow("Rejected incompatible flags");
   expect(error.mock.calls.flat().join("\n")).toContain("cannot be combined with other options");
 });
+
+describe("--validate-only", () => {
+  it.each([
+    [["--validate-only", "book.epub"]],
+    [["--validate-only", "-i", "book.epub", "--strict", "--validation-timeout", "5000"]],
+    [["--validate-only", "book.epub", "--report-json=r.json", "--no-overwrite", "--profile"]],
+  ])("accepts validation options %j", async (flags) => {
+    process.argv = ["node", "tool", ...flags];
+    const args = await parseArguments();
+    expect(args.validateOnly).toBe(true);
+    expect(args.input).toBe("book.epub");
+  });
+
+  it.each([
+    [["-o", "out.epub"], "--output"],
+    [["--preset", "author"], "--preset"],
+    [["--convert-webp"], "--convert-webp"],
+    [["--no-convert-png"], "--convert-png"],
+    [["--temp=work"], "--temp"],
+    [["--doctor"], "--doctor"],
+    [["--report-html", "r.html"], "--report-html"],
+    [["--preserveCover"], "--preserve-cover"],
+  ])("refuses %j, which would be ignored", async (flags, name) => {
+    vi.spyOn(process, "exit").mockImplementation(() => {
+      throw new Error("Rejected incompatible flags");
+    });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    process.argv = ["node", "tool", "--validate-only", "book.epub", ...flags];
+    await expect(parseArguments()).rejects.toThrow("Rejected incompatible flags");
+    expect(error.mock.calls.flat().join("\n")).toContain(`cannot be combined with ${name}`);
+  });
+
+  it("refuses optimization settings from a configuration file and accepts validation ones", async () => {
+    const fs = await import("fs-extra");
+    const os = await import("node:os");
+    const directory = await fs.default.mkdtemp(path.join(os.default.tmpdir(), "validate-only-"));
+    try {
+      const config = path.join(directory, "config.json");
+      await fs.default.writeJson(config, { strict: true, "validate-only": true });
+      process.argv = ["node", "tool", "--config", config, "book.epub"];
+      expect(await parseArguments()).toMatchObject({ validateOnly: true, strict: true });
+
+      await fs.default.writeJson(config, { "max-image-dim": 800 });
+      vi.spyOn(process, "exit").mockImplementation(() => {
+        throw new Error("Rejected incompatible flags");
+      });
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      process.argv = ["node", "tool", "--config", config, "--validate-only", "book.epub"];
+      await expect(parseArguments()).rejects.toThrow("Rejected incompatible flags");
+      expect(error.mock.calls.flat().join("\n")).toContain(
+        "cannot be combined with --max-image-dim"
+      );
+    } finally {
+      await fs.default.remove(directory);
+    }
+  });
+});

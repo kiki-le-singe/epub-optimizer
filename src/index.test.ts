@@ -147,6 +147,10 @@ beforeEach(async () => {
     isSymbolicLink: () => false,
   } as unknown as void);
 
+  // resetAllMocks() drops resolved values; the real converter always returns a Set.
+  const { convertPngToJpeg } = await import("./processors/image-converter.js");
+  vi.mocked(convertPngToJpeg).mockResolvedValue(new Set());
+
   // Import the module dynamically to get the mocked version
   const module = await import("./index.js");
   // Cast to specific type to bypass TypeScript errors during testing

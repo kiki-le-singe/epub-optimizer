@@ -18,6 +18,8 @@ export interface StepReport {
 }
 
 export interface PipelineReport {
+  /** Present for `--validate-only` runs, where `output` is the validated input. */
+  mode?: "validate-only";
   input: string;
   output: string;
   preset: Preset;

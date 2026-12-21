@@ -5,7 +5,7 @@ import path from "node:path";
 import sharp from "sharp";
 import { compressEPUB } from "../processors/archive-processor.js";
 import unzipper from "unzipper";
-import { inspectExtractedEpub, runDoctor } from "./epub-doctor.js";
+import { inspectExtractedEpub, printDoctorReport, runDoctor } from "./epub-doctor.js";
 
 const tempDirs: string[] = [];
 
@@ -109,6 +109,52 @@ describe("EPUB doctor", () => {
       expect.arrayContaining(["large-raster-images", "duplicate-image-basenames"])
     );
   });
+  it("reports the declared cover with its format, size and declaration", async () => {
+    const root = await createExtractedFixture();
+    const opf = path.join(root, "OPS/content.opf");
+    const inspect = async () => {
+      const report = await inspectExtractedEpub(root, {
+        input: "fixture.epub",
+        archiveBytes: 1024 * 1024,
+      });
+      if (!report.analysisComplete) throw new Error("Expected a complete diagnosis");
+      return report;
+    };
+    expect((await inspect()).covers).toEqual([]);
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    printDoctorReport(await inspect());
+    expect(log.mock.calls.flat()).toContain("Cover: none declared in the OPF");
+
+    await fs.writeFile(
+      opf,
+      (await fs.readFile(opf, "utf8"))
+        .replace(
+          "<manifest>",
+          '<metadata><meta name="cover" content="photo-a"/></metadata><manifest>'
+        )
+        .replace(
+          'id="photo-a" href="images/a/photo.png"',
+          'id="photo-a" href="images/a/photo.png" properties="cover-image"'
+        )
+    );
+    const report = await inspect();
+    expect(report.covers).toEqual([
+      expect.objectContaining({
+        href: "images/a/photo.png",
+        mediaType: "image/png",
+        width: 1701,
+        height: 32,
+        exists: true,
+        declaredBy: ["cover-image", "meta-cover"],
+      }),
+    ]);
+    log.mockClear();
+    printDoctorReport(report);
+    expect(log.mock.calls.flat().join("\n")).toMatch(
+      /Cover: images\/a\/photo\.png \(image\/png, .+, 1701x32; EPUB 3 cover-image \+ EPUB 2 meta cover\)/
+    );
+  });
+
   it("warns about WebP images, more strongly outside EPUB 3", async () => {
     const root = await createExtractedFixture();
     const opf = path.join(root, "OPS/content.opf");

@@ -18,6 +18,7 @@ import { resolvePngBackground } from "../utils/pipeline-options.js";
 import { convertToWebp } from "./webp-converter.js";
 import { resolveMinImageSsim } from "../utils/image-quality.js";
 import type { ImageQualityRecord } from "../utils/image-quality-record.js";
+import { findDeclaredCovers } from "../utils/epub-cover.js";
 
 export interface ContentProcessingOptions {
   runStep?: <T>(name: string, operation: () => Promise<T> | T) => Promise<T>;
@@ -100,6 +101,22 @@ export async function processEpubContent(
     await runStep("Analyze input content", () => options.afterExtract?.(resolvedArgs.temp));
   }
 
+  // 1c. --preserve-cover: every image step leaves the declared cover untouched.
+  //     The pipeline also checks its bytes in the candidate archive.
+  let preserved = new Set<string>();
+  if (resolvedArgs.preserveCover) {
+    const covers = await findDeclaredCovers(resolvedArgs.temp);
+    preserved = new Set(covers.map((cover) => cover.file));
+    if (covers.length === 0)
+      reportWarning(
+        "⚠️  --preserve-cover: no cover image is declared in the OPF; nothing to keep."
+      );
+    else
+      reportInfo(
+        `🖼️  Keeping the cover unchanged: ${covers.map((cover) => cover.href).join(", ")}`
+      );
+  }
+
   // 2. Process HTML and CSS files
   await runStep("Optimize HTML/CSS", () => processHTML(resolvedArgs.temp));
   reportInfo("🔄 Optimized HTML/CSS files");
@@ -124,6 +141,7 @@ export async function processEpubContent(
         maxDim: maxImageDim,
         minSsim,
         onQuality: options.onImageQuality,
+        skip: preserved,
       })
     );
     reportInfo("🖼️  Converted images to WebP");
@@ -140,7 +158,7 @@ export async function processEpubContent(
         resolvedArgs.imageConcurrency,
         maxImageDim,
         pngBackground,
-        { minSsim, onQuality: options.onImageQuality }
+        { minSsim, onQuality: options.onImageQuality, skip: preserved }
       )
     );
     reportInfo("🖼️  Converted PNG to JPEG");
@@ -159,10 +177,7 @@ export async function processEpubContent(
         jpegQuality: resolvedArgs.jpgQuality,
         pngQuality: resolvedArgs.pngQuality,
         maxDim: maxImageDim,
-        skip:
-          convertedWebps.size > 0
-            ? new Set([...convertedJpegs, ...convertedWebps])
-            : convertedJpegs,
+        skip: new Set([...convertedJpegs, ...convertedWebps, ...preserved]),
         concurrency: resolvedArgs.imageConcurrency,
         minSsim,
         onQuality: options.onImageQuality,
@@ -174,7 +189,7 @@ export async function processEpubContent(
   }
 
   // 6. Optimize SVGs
-  await runStep("Optimize SVG", () => optimizeSVGs(resolvedArgs.temp));
+  await runStep("Optimize SVG", () => optimizeSVGs(resolvedArgs.temp, { skip: preserved }));
   reportInfo("🖼️  Optimized SVG files");
 
   // 7. Add lazy loading to images

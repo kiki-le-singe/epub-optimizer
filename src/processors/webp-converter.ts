@@ -7,7 +7,7 @@ import { getContentPath, getOPFPath, parseOPF } from "../utils/epub-utils.js";
 import { DEFAULT_FILE_CONCURRENCY } from "../utils/files.js";
 import { DEFAULT_MIN_IMAGE_SSIM, imageSsim } from "../utils/image-quality.js";
 import type { ImageQualityRecord } from "../utils/image-quality-record.js";
-import { resolvePathInside } from "../utils/path-safety.js";
+import { findDeclaredCovers } from "../utils/epub-cover.js";
 import { isAnimatedPng } from "../utils/png-animation.js";
 import {
   collectFiles,
@@ -27,32 +27,12 @@ export interface WebpConversionOptions {
   /** Minimum SSIM for a converted image; 0 disables the guard. Default 0.85. */
   minSsim?: number;
   onQuality?: (record: ImageQualityRecord) => void;
+  /** Absolute paths to leave untouched. */
+  skip?: ReadonlySet<string>;
 }
 
 const SOURCE_RE = /\.(png|jpe?g)$/i;
 const MIN_SOURCE_BYTES = 10 * 1024;
-
-/** Cover images stay in their original format: stores and library views often require it. */
-async function coverImages(epubDir: string, opfPath: string): Promise<Set<string>> {
-  const $opf = await parseOPF(opfPath);
-  const opfDir = path.dirname(opfPath);
-  const coverId = $opf('metadata meta[name="cover"]').attr("content");
-  const covers = new Set<string>();
-  for (const element of $opf("manifest item").toArray()) {
-    const item = $opf(element);
-    const href = item.attr("href");
-    const isCover =
-      (item.attr("properties") ?? "").split(/\s+/).includes("cover-image") ||
-      (coverId !== undefined && item.attr("id") === coverId);
-    if (!href || !isCover) continue;
-    try {
-      covers.add(resolvePathInside(epubDir, opfDir, href, "cover image href"));
-    } catch {
-      // An unsafe href never matches a file collected inside the content directory.
-    }
-  }
-  return covers;
-}
 
 async function convertOne(
   sourceFile: string,
@@ -155,9 +135,10 @@ export async function convertToWebp(
     const contentDir = await getContentPath(epubDir);
     if (!(await fs.pathExists(contentDir))) return new Set();
 
-    const covers = await coverImages(epubDir, opfPath);
+    // Cover images stay in their original format: stores and library views often require it.
+    const covers = new Set((await findDeclaredCovers(epubDir, opfPath)).map((cover) => cover.file));
     const sources = (await collectFiles(contentDir, (file) => SOURCE_RE.test(file)))
-      .filter((file) => !covers.has(file))
+      .filter((file) => !covers.has(file) && !options.skip?.has(file))
       .sort();
     const targetOf = (file: string) => file.replace(SOURCE_RE, ".webp");
     const targetCounts = new Map<string, number>();
