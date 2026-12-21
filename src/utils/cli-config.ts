@@ -37,6 +37,7 @@ const booleans = new Set([
   "clean",
   "overwrite",
   "doctor",
+  "validate-only",
 ]);
 
 /** JSON only: no executable configuration, includes, environment interpolation or purge actions. */

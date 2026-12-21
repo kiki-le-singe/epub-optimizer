@@ -61,12 +61,18 @@ export async function runOptimization(
   if (args.reportHtml) {
     assertSafeReportPath(args.reportHtml, args.input, args.output);
     if (args.reportJson) assertDistinctInputOutput(args.reportJson, args.reportHtml);
-    if (args.doctor || args.inspect)
+    if (args.doctor || args.inspect || args.validateOnly)
       throw new Error("HTML reports are available for optimization runs only.");
   }
+  if (args.validateOnly && (args.doctor || args.inspect))
+    throw new Error("--validate-only cannot be combined with --doctor.");
   if (args.overwrite === false) {
     for (const target of [args.reportJson, args.reportHtml])
       if (target) await assertSafeOutputTarget(target, false);
+  }
+  if (args.validateOnly) {
+    await runValidateOnly(args, processingOptions.onReport);
+    return;
   }
   if (args.doctor || args.inspect) {
     if (args.reportJson) {
@@ -323,4 +329,58 @@ export async function runOptimization(
   if (reportWriteError !== undefined) {
     throw reportWriteError;
   }
+}
+
+/** Check the input EPUB with EPUBCheck; nothing is extracted, optimized or published. */
+async function runValidateOnly(
+  args: Args,
+  onReport?: (report: PipelineReport) => void
+): Promise<void> {
+  if (args.reportJson) assertSafeReportPath(args.reportJson, args.input, args.input);
+  const report: PipelineReport = {
+    mode: "validate-only",
+    ...createPipelineReport({
+      input: args.input,
+      output: args.input,
+      preset: args.preset,
+      strict: args.strict,
+    }),
+  };
+  let reportWriteError: unknown;
+  try {
+    await runReportedStep(report, "Validate EPUB", args.strict, async () => {
+      if (!(await fs.pathExists(args.input)))
+        throw new Error(`Input file not found: ${args.input}`);
+      if (!(await fs.stat(args.input)).isFile())
+        throw new Error(`Input path must point to a regular file: ${args.input}`);
+      await assertValidatorReady();
+      await validateEPUB({
+        output: args.input,
+        strict: args.strict,
+        timeoutMs: args.validationTimeout,
+        onReport: (validation) => {
+          report.validation = validation;
+        },
+      });
+    });
+    completePipelineReport(report);
+    reportInfo(`\n✅ EPUBCheck accepted: ${args.input}\n`);
+  } catch (error) {
+    completePipelineReport(report, error);
+    throw error;
+  } finally {
+    if (args.reportJson) {
+      try {
+        await writePipelineReport(report, args.reportJson, args.overwrite);
+      } catch (error) {
+        reportError(
+          `Failed to write JSON report: ${error instanceof Error ? error.message : String(error)}`
+        );
+        reportWriteError = error;
+      }
+    }
+    onReport?.(report);
+    if (args.profile) printProfile(report);
+  }
+  if (reportWriteError) throw reportWriteError;
 }
