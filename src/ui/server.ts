@@ -10,6 +10,7 @@ import type { Stats } from "node:fs";
 import type { Preset } from "../types.js";
 import { uiHtml } from "./page.js";
 import { uiMessages, type UiKey } from "./translations.js";
+import { readArchiveImage } from "./images.js";
 import { runUiWorker, type UiMode, type UiResult, type UiWorker } from "./worker.js";
 
 const MAX_UPLOAD = 256 * 1024 * 1024;
@@ -28,6 +29,7 @@ interface Job {
   preset: Preset;
   mode: UiMode;
   webp: boolean;
+  cover: boolean;
   directory: string;
   owner: Stats;
   state: "uploading" | "running" | "cancelling" | "cancelled" | "success" | "failed";
@@ -97,10 +99,19 @@ export async function startLocalUi(
           preset: job.preset,
           mode: job.mode,
           webp: job.webp,
+          cover: job.cover,
           state: job.state,
           stage: job.stage,
           summary: job.result?.summary,
           diagnosis: job.result?.diagnosis,
+          validation: job.result?.validation,
+          comparisons: job.result?.comparisons?.map((pair) => ({
+            ssim: pair.ssim,
+            operations: pair.operations,
+            fallback: pair.fallback,
+            beforeBytes: pair.beforeBytes,
+            afterBytes: pair.afterBytes,
+          })),
           error: job.result?.error,
           errorCode: job.result?.errorCode,
           reports: job.result?.reports,
@@ -115,7 +126,8 @@ export async function startLocalUi(
     res: ServerResponse,
     preset: Preset,
     mode: UiMode,
-    webp: boolean
+    webp: boolean,
+    cover: boolean
   ) => {
     if (busy || current?.downloads) throw new HttpError(409, "busy");
     if (req.headers["content-type"] !== "application/epub+zip")
@@ -142,6 +154,7 @@ export async function startLocalUi(
         preset,
         mode,
         webp,
+        cover,
         directory: next,
         owner: await fs.lstat(next),
         state: "uploading",
@@ -175,6 +188,7 @@ export async function startLocalUi(
           preset,
           mode,
           webp,
+          cover,
           onStage: (stage) => {
             if (runningJob.state === "running") runningJob.stage = stage;
           },
@@ -230,7 +244,7 @@ export async function startLocalUi(
     res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
     res.setHeader(
       "Content-Security-Policy",
-      "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+      "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
     );
     const host = req.headers.host ?? "";
     if (!/^(localhost|127\.0\.0\.1)(:\d{1,5})?$/i.test(host)) throw new HttpError(403, "localOnly");
@@ -287,15 +301,49 @@ export async function startLocalUi(
       )
         throw new HttpError(400, "unknownPreset");
       const mode = url.searchParams.get("mode") ?? "optimize";
-      if (!["optimize", "inspect"].includes(mode) || url.searchParams.getAll("mode").length > 1)
+      if (
+        !["optimize", "inspect", "validate"].includes(mode) ||
+        url.searchParams.getAll("mode").length > 1
+      )
         throw new HttpError(400, "unknownMode");
       const webpValues = url.searchParams.getAll("webp");
       if (webpValues.length > 1 || (webpValues.length === 1 && webpValues[0] !== "1"))
         throw new HttpError(400, "invalidOption");
       const webp = webpValues.length === 1 && mode === "optimize";
+      const coverValues = url.searchParams.getAll("cover");
+      if (coverValues.length > 1 || (coverValues.length === 1 && coverValues[0] !== "1"))
+        throw new HttpError(400, "invalidOption");
+      const cover = coverValues.length === 1 && mode === "optimize";
       // The lossless preset preserves image bytes; the CLI refuses this combination too.
       if (webp && preset === "lossless") throw new HttpError(400, "webpLossless");
-      await upload(req, res, preset as Preset, mode as UiMode, webp);
+      await upload(req, res, preset as Preset, mode as UiMode, webp, cover);
+      return;
+    }
+    const image = /^\/api\/jobs\/([a-f0-9-]{36})\/images\/(\d{1,2})\/(before|after)$/.exec(
+      url.pathname
+    );
+    if (image) {
+      if (!current || current.id !== image[1]) throw new HttpError(404, "notFound");
+      if (req.method !== "GET") throw new HttpError(405, "methodNotAllowed");
+      const job = current;
+      const pair = job.result?.comparisons?.[Number(image[2])];
+      if (busy || job.state !== "success" || job.mode !== "optimize" || !pair)
+        throw new HttpError(409, "notAvailable");
+      const before = image[3] === "before";
+      job.downloads++;
+      try {
+        await owned(directory, owner);
+        await owned(job.directory, job.owner);
+        const found = await readArchiveImage(
+          path.join(job.directory, before ? "input.epub" : "optimized.epub"),
+          before ? pair.before : pair.after
+        ).catch(() => undefined);
+        if (!found) throw new HttpError(409, "notAvailable");
+        res.writeHead(200, { "Content-Type": found.type, "Content-Length": found.bytes.length });
+        res.end(found.bytes);
+      } finally {
+        job.downloads--;
+      }
       return;
     }
     const match = /^\/api\/jobs\/([a-f0-9-]{36})\/(download|json|html|cancel)$/.exec(url.pathname);
@@ -347,7 +395,7 @@ export async function startLocalUi(
         "Content-Disposition": attachment(
           action === "download"
             ? `${stem}-optimized.epub`
-            : `${stem}-${job.mode === "inspect" ? "diagnosis" : "report"}.${action}`
+            : `${stem}-${{ inspect: "diagnosis", validate: "validation", optimize: "report" }[job.mode]}.${action}`
         ),
         "Content-Length": stat.size,
       });

@@ -7,6 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { StringDecoder } from "node:string_decoder";
 import type { Preset } from "../types.js";
 import type { UiKey } from "./translations.js";
+import { listImagePairs, type UiImagePair } from "./images.js";
 
 /** What the image quality guard measured, without any book-derived text. */
 export interface UiImageQuality {
@@ -56,7 +57,8 @@ export function summarizeImageQuality(imageQuality: unknown): UiImageQuality | u
   }
   return summary.checked > 0 ? summary : undefined;
 }
-export type UiMode = "optimize" | "inspect";
+/** "inspect" runs the doctor and "validate" runs EPUBCheck only; neither writes an EPUB. */
+export type UiMode = "optimize" | "inspect" | "validate";
 /** Finding codes the interface can explain; other doctor codes stay in the JSON report. */
 export const UI_FINDING_CODES = [
   "internal-dtd",
@@ -99,10 +101,20 @@ export interface UiDiagnosis {
     pageBreaks: number;
   };
 }
+/** EPUBCheck totals of a validation-only run, plus the checked file size. */
+export interface UiValidation {
+  fatals: number;
+  errors: number;
+  warnings: number;
+  bytes: number;
+}
 export interface UiResult {
   success: boolean;
   summary?: UiSummary;
+  validation?: UiValidation;
   diagnosis?: UiDiagnosis;
+  /** Changed images to compare; entry names stay on the server. */
+  comparisons?: UiImagePair[];
   error?: string;
   errorCode?: UiKey;
   reports: { json: boolean; html: boolean };
@@ -198,6 +210,34 @@ export async function readUiDiagnosis(
   }
 }
 
+/** Reduces a validation-only report to EPUBCheck totals; book-derived messages stay in the JSON. */
+export async function readUiValidation(
+  directory: string,
+  exitCode: number | null
+): Promise<UiResult> {
+  const reports = { json: (await availableReports(directory)).json, html: false };
+  try {
+    if (!reports.json) throw new Error("Missing report");
+    const report = await readJsonReport(directory);
+    const totals = report.validation?.totals;
+    const count = (value: unknown): number =>
+      typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : -1;
+    const validation = {
+      fatals: count(totals?.fatals),
+      errors: count(totals?.errors),
+      warnings: count(totals?.warnings),
+      bytes: (await fs.lstat(path.join(directory, "input.epub"))).size,
+    };
+    if (report.mode !== "validate-only" || Object.values(validation).some((value) => value < 0))
+      throw new Error("Invalid validation report");
+    const valid =
+      exitCode === 0 && report.success === true && validation.fatals + validation.errors === 0;
+    return { success: valid, validation, reports };
+  } catch {
+    return { success: false, errorCode: "validationFailed", reports };
+  }
+}
+
 export async function readUiReport(directory: string, exitCode: number | null): Promise<UiResult> {
   const reports = await availableReports(directory);
   try {
@@ -241,6 +281,12 @@ export async function readUiReport(directory: string, exitCode: number | null): 
         warnings: totals.warnings,
         images: summarizeImageQuality(report.imageQuality),
       },
+      // A comparison is a convenience: an unreadable archive must not fail a validated result.
+      comparisons: await listImagePairs(
+        report.imageQuality?.images,
+        path.join(directory, "input.epub"),
+        path.join(directory, "optimized.epub")
+      ).catch(() => []),
     };
   } catch {
     return { success: false, errorCode: "processingFailed", reports };
@@ -253,8 +299,10 @@ export function runUiWorker(options: {
   preset: Preset;
   /** "inspect" runs the read-only doctor instead of optimizing. */
   mode?: UiMode;
-  /** Opt-in WebP conversion; ignored by "inspect". */
+  /** Opt-in WebP conversion; optimize mode only. */
   webp?: boolean;
+  /** Keep the declared cover byte for byte; optimize mode only. */
+  cover?: boolean;
   onStage: (name: string) => void;
   pipelinePath?: string;
   timeoutMs?: number;
@@ -280,28 +328,32 @@ export function runUiWorker(options: {
   const pipeline =
     options.pipelinePath ?? fileURLToPath(new URL("../pipeline.js", import.meta.url));
   const inspect = options.mode === "inspect";
+  const validate = options.mode === "validate";
   const child = spawn(
     process.execPath,
     inspect
       ? [pipeline, "--doctor", "-i", "input.epub", "--report-json", "report.json"]
-      : [
-          pipeline,
-          "-i",
-          "input.epub",
-          "-o",
-          "optimized.epub",
-          "--preset",
-          options.preset,
-          "--strict",
-          "--clean",
-          "--image-concurrency",
-          "1",
-          "--report-json",
-          "report.json",
-          "--report-html",
-          "report.html",
-          ...(options.webp ? ["--convert-webp"] : []),
-        ],
+      : validate
+        ? [pipeline, "--validate-only", "-i", "input.epub", "--report-json", "report.json"]
+        : [
+            pipeline,
+            "-i",
+            "input.epub",
+            "-o",
+            "optimized.epub",
+            "--preset",
+            options.preset,
+            "--strict",
+            "--clean",
+            "--image-concurrency",
+            "1",
+            "--report-json",
+            "report.json",
+            "--report-html",
+            "report.html",
+            ...(options.webp ? ["--convert-webp"] : []),
+            ...(options.cover ? ["--preserve-cover"] : []),
+          ],
     {
       cwd: options.directory,
       env,
@@ -371,7 +423,9 @@ export function runUiWorker(options: {
     if (reason) return { success: false, errorCode: reason, reports: { json: false, html: false } };
     return inspect
       ? readUiDiagnosis(options.directory, code)
-      : readUiReport(options.directory, code);
+      : validate
+        ? readUiValidation(options.directory, code)
+        : readUiReport(options.directory, code);
   });
   return { done, stop: () => stop("cancelled") };
 }
