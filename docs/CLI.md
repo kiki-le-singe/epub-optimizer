@@ -34,6 +34,9 @@ pnpm optimize -i YourBook.epub -o YourBook-optimized.epub \
 pnpm optimize --doctor -i YourBook.epub \
   --report-json reports/doctor-report.json
 
+# Only check an EPUB with EPUBCheck, without optimizing it
+pnpm optimize --validate-only YourBook.epub --strict
+
 # Run tests
 pnpm test
 # or run tests once and exit
@@ -91,6 +94,7 @@ Options:
   --profile         Print execution time for each pipeline step
   --report-json     Write a structured pipeline or batch summary report to JSON
   --report-html     Write a standalone HTML optimization or batch summary report
+  --validate-only   Check the input EPUB with EPUBCheck without optimizing or writing an EPUB [boolean] [default: false]
   --doctor, --inspect
                     Inspect an EPUB without optimizing or writing an output EPUB
   --install-epubcheck
@@ -351,6 +355,25 @@ the cost of larger images.
 SSIM is a structural measure, not a guarantee of how an image looks in every
 reader. Open the optimized book to check important artwork. Guard decisions are
 informational, not warnings, so `--strict` does not fail on them.
+
+## Validate Only
+
+`--validate-only` runs EPUBCheck on the input EPUB as it is: nothing is extracted,
+optimized or written, apart from an optional `--report-json` file. Use it to check
+a book before or after optimizing it, or one produced elsewhere.
+
+```bash
+pnpm optimize --validate-only YourBook.epub --strict --report-json reports/check.json
+```
+
+Only `--input` (or the book given directly), `--strict`, `--validation-timeout`,
+`--report-json`, `--no-overwrite` (for the report), `--profile`, `--lang` and
+`--config` apply. Any other option, from the command line or from a configuration
+file, is refused instead of being silently ignored, and `--report-json` cannot
+point at the input. The exit code is 1 when EPUBCheck rejects the book; with
+`--strict`, warnings also count. The JSON report has `"mode": "validate-only"`,
+a single `Validate EPUB` step and the EPUBCheck diagnostics; its `output` field
+names the validated input.
 
 ## Preserve the Cover
 
