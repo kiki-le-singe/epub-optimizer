@@ -880,6 +880,57 @@ const rows = {
   ],
   errorsCount: ["Erreurs", "Errors", "Errori", "Errores", "Fehler"],
   warningsCount: ["Avertissements", "Warnings", "Avvisi", "Advertencias", "Warnungen"],
+  compareImages: [
+    "Comparer les images modifiées ({count})",
+    "Compare changed images ({count})",
+    "Confronta le immagini modificate ({count})",
+    "Comparar las imágenes modificadas ({count})",
+    "Geänderte Bilder vergleichen ({count})",
+  ],
+  compareDescription: [
+    "Les images les moins fidèles d’abord, 24 au plus. Cliquez sur une image pour l’ouvrir en grand. Regardez surtout le texte, les traits fins et les dégradés.",
+    "Least faithful images first, 24 at most. Click an image to open it full size. Look closely at text, thin lines and gradients.",
+    "Prima le immagini meno fedeli, al massimo 24. Fai clic su un’immagine per aprirla a grandezza intera. Osserva soprattutto testo, linee sottili e sfumature.",
+    "Primero las imágenes menos fieles, 24 como máximo. Haz clic en una imagen para abrirla a tamaño completo. Fíjate sobre todo en el texto, las líneas finas y los degradados.",
+    "Die am wenigsten treuen Bilder zuerst, höchstens 24. Klicke auf ein Bild, um es in voller Größe zu öffnen. Achte besonders auf Text, feine Linien und Verläufe.",
+  ],
+  imageBefore: ["Avant", "Before", "Prima", "Antes", "Vorher"],
+  imageAfter: ["Après", "After", "Dopo", "Después", "Nachher"],
+  imageBeforeAlt: [
+    "Image {number}, avant",
+    "Image {number}, before",
+    "Immagine {number}, prima",
+    "Imagen {number}, antes",
+    "Bild {number}, vorher",
+  ],
+  imageAfterAlt: [
+    "Image {number}, après",
+    "Image {number}, after",
+    "Immagine {number}, dopo",
+    "Imagen {number}, después",
+    "Bild {number}, nachher",
+  ],
+  compareScore: [
+    "Fidélité\u00a0: {score} (1 = identique)",
+    "Fidelity: {score} (1 = identical)",
+    "Fedeltà: {score} (1 = identico)",
+    "Fidelidad: {score} (1 = idéntico)",
+    "Bildtreue: {score} (1 = identisch)",
+  ],
+  compareWebp: [
+    "convertie en WebP",
+    "converted to WebP",
+    "convertita in WebP",
+    "convertida a WebP",
+    "in WebP umgewandelt",
+  ],
+  compareFallback: [
+    "réencodée en meilleure qualité",
+    "re-encoded at higher quality",
+    "ricodificata a qualità superiore",
+    "recodificada con mayor calidad",
+    "in höherer Qualität neu kodiert",
+  ],
 } as const satisfies Record<string, readonly [string, string, string, string, string]>;
 
 export type UiKey = keyof typeof rows;

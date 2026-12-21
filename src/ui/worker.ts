@@ -7,6 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { StringDecoder } from "node:string_decoder";
 import type { Preset } from "../types.js";
 import type { UiKey } from "./translations.js";
+import { listImagePairs, type UiImagePair } from "./images.js";
 
 /** What the image quality guard measured, without any book-derived text. */
 export interface UiImageQuality {
@@ -112,6 +113,8 @@ export interface UiResult {
   summary?: UiSummary;
   validation?: UiValidation;
   diagnosis?: UiDiagnosis;
+  /** Changed images to compare; entry names stay on the server. */
+  comparisons?: UiImagePair[];
   error?: string;
   errorCode?: UiKey;
   reports: { json: boolean; html: boolean };
@@ -278,6 +281,12 @@ export async function readUiReport(directory: string, exitCode: number | null): 
         warnings: totals.warnings,
         images: summarizeImageQuality(report.imageQuality),
       },
+      // A comparison is a convenience: an unreadable archive must not fail a validated result.
+      comparisons: await listImagePairs(
+        report.imageQuality?.images,
+        path.join(directory, "input.epub"),
+        path.join(directory, "optimized.epub")
+      ).catch(() => []),
     };
   } catch {
     return { success: false, errorCode: "processingFailed", reports };
