@@ -14,6 +14,7 @@ import {
   DEFAULT_AUTHOR_WORKFLOW_CONFIG,
   hasAnyClass,
   navigationHref,
+  referenceTargetsFile,
   resolveAuthorWorkflowHref,
   type AuthorWorkflowConfig,
 } from "../../utils/author-workflow-config.js";
@@ -33,6 +34,8 @@ interface Chapter {
   href: string;
   text: string;
   sections: Section[];
+  /** True when the entry links to the configured cover document. */
+  cover?: boolean;
 }
 
 /**
@@ -41,7 +44,9 @@ interface Chapter {
  * @returns Array of chapters with their subsections
  */
 async function extractChapterStructure(
+  epubDir: string,
   sommaireFilePath: string,
+  coverFile: string,
   authorConfig: AuthorWorkflowConfig,
   insertedCoverHref?: string
 ): Promise<Chapter[]> {
@@ -67,6 +72,7 @@ async function extractChapterStructure(
       // cover may precede an unassigned introduction after self-link removal.
       if (href === insertedCoverHref) return;
       const text = $link.text().trim();
+      const targetsCover = referenceTargetsFile(epubDir, sommaireFilePath, href, coverFile);
 
       // Class mappings come from the optional author workflow configuration.
       if (hasAnyClass(classes, authorConfig.chapterClasses)) {
@@ -80,9 +86,12 @@ async function extractChapterStructure(
           href,
           text,
           sections: [],
+          cover: targetsCover,
         };
       } else if (hasAnyClass(classes, authorConfig.sectionClasses) && currentChapter) {
-        // Add subsection to current chapter
+        // A cover entry owns only destinations inside the cover document, such as
+        // a dedication. Others would break reading order when nested under it.
+        if (currentChapter.cover && !targetsCover) return;
         currentChapter.sections.push({ href, text });
       }
     });
@@ -134,7 +143,15 @@ function chapterMatcher($: cheerio.CheerioAPI, summary: string, navigation: stri
   });
   return (chapter: Chapter) => {
     const target = targetFile(summary, chapter.href);
-    const matches = target ? entries.filter((entry) => entry.target === target) : [];
+    const sameFile = target ? entries.filter((entry) => entry.target === target) : [];
+    // Sections added by an earlier author run share the chapter's document.
+    // Keep only the outermost entries so the chapter itself is still found.
+    const matches = sameFile.filter(
+      (entry) =>
+        !sameFile.some(
+          (other) => other !== entry && entry.item.parents().toArray().includes(other.item[0]!)
+        )
+    );
     if (matches.length === 1) return matches[0]?.item;
     // Multiple points may share a document. Never guess between ambiguous titles.
     const byTitle = (matches.length ? matches : entries).filter(
@@ -315,7 +332,18 @@ export async function run(opts: RunOpts = {}, insertedCoverHref?: string): Promi
     return;
   }
 
-  const chapters = await extractChapterStructure(sommaireFilePath, authorConfig, insertedCoverHref);
+  const coverFile = resolveAuthorWorkflowHref(
+    contentPath,
+    authorConfig.coverHref,
+    "author cover href"
+  );
+  const chapters = await extractChapterStructure(
+    extractedDir,
+    sommaireFilePath,
+    coverFile,
+    authorConfig,
+    insertedCoverHref
+  );
   if (chapters.length === 0) {
     reportInfo("No chapters found in manual sommaire. Skipping updates.");
     return;

@@ -244,6 +244,11 @@ sections from the summary into EPUB 3 and NCX navigation. A Pages entry
 matching the first heading and linking to that heading counts as a self-link.
 Other fragment links and IDs on removed links are preserved.
 
+Sections follow the preceding chapter entry of the manual summary. Under a cover
+entry, only sections that link into the cover document, such as a dedication, are
+nested. Other sections there are left out of the navigation, so running the author
+workflow again on its own result gives the same navigation.
+
 HTML/XHTML text whitespace and SVG identifiers are preserved because external
 stylesheets and references can depend on them. Named character references such as
 `&nbsp;` or `&eacute;` (valid in EPUB 2) are rewritten as the equivalent numeric

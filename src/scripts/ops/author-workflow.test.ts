@@ -446,6 +446,136 @@ describe("chapter sections", () => {
     }
   );
 
+  // Parent chain, destination and label of every TOC entry, in document order.
+  async function tocStructure(book: Awaited<ReturnType<typeof fixture>>, ncx: boolean) {
+    const $ = await readXml(ncx ? book.ncx : book.nav);
+    return $(ncx ? "navPoint" : "nav a[href]")
+      .toArray()
+      .map((node) => {
+        const entry = $(node);
+        return ncx
+          ? [
+              entry.parents("navPoint").length,
+              entry.children("content").attr("src"),
+              entry.children("navLabel").text().trim(),
+            ]
+          : [entry.parents("li").length, entry.attr("href"), entry.text().trim()];
+      });
+  }
+
+  it.each(
+    [
+      ["paragraph ID", '<p class="p6" id="q"><a href="chapter-2.xhtml">Sommaire</a></p>'],
+      ["link ID", '<p class="p6"><a id="q" href="chapter-2.xhtml">Sommaire</a></p>'],
+      ["sibling text", '<p class="p6"><a href="chapter-2.xhtml">Sommaire</a> Texte</p>'],
+    ].flatMap(([name, row]) => [
+      [name, "with", row, true],
+      [name, "without", row, false],
+    ]) as [string, string, string, boolean][]
+  )(
+    "gives the same TOC when the author workflow runs again after preserving %s, %s NCX",
+    async (_, __, row, withNcx) => {
+      const book = await fixture({ ncx: withNcx });
+      await fs.writeFile(
+        book.chapter,
+        xhtml('<p id="s2">Avant-propos</p><h1>Chapitre</h1><p id="first">Section</p>')
+      );
+      await fs.writeFile(
+        book.summary,
+        xhtml(
+          row +
+            '<p class="p7"><a href="text/chapter-one.xhtml#s2">Avant-propos</a></p>' +
+            '<p class="p6"><a href="text/chapter-one.xhtml">Chapitre</a></p>' +
+            '<p class="p7"><a href="text/chapter-one.xhtml#first">Section</a></p>'
+        )
+      );
+      const structures = async () =>
+        Promise.all([tocStructure(book, false), ...(withNcx ? [tocStructure(book, true)] : [])]);
+      const firstCheck = await snapshot(book);
+      await runStructureUpdates(book.opts);
+      await firstCheck();
+      const first = await structures();
+      const secondCheck = await snapshot(book);
+      await runStructureUpdates(book.opts);
+      await secondCheck();
+      expect(await structures()).toEqual(first);
+      expect((await readXml(book.nav))('a[href="cover.xhtml"]')).toHaveLength(1);
+      expect((await readXml(book.nav))('a[href$="#s2"]')).toHaveLength(0);
+    }
+  );
+
+  it.each([true, false])(
+    "finds chapters that already have sections in their document on a second run (NCX: %s)",
+    async (withNcx) => {
+      const book = await fixture({ ncx: withNcx });
+      // Navigation titles differ from the summary, so only the document can match.
+      for (const file of withNcx ? [book.nav, book.ncx] : [book.nav])
+        await fs.writeFile(
+          file,
+          (await fs.readFile(file, "utf8")).replaceAll("Chapter one", "1. Chapter one")
+        );
+      const first = await snapshot(book);
+      await runStructureUpdates(book.opts);
+      await first();
+      const structures = async () =>
+        Promise.all([tocStructure(book, false), ...(withNcx ? [tocStructure(book, true)] : [])]);
+      const before = await structures();
+      const second = await snapshot(book);
+      const log = vi.spyOn(console, "log");
+      await runStructureUpdates(book.opts);
+      await second();
+      expect(log).not.toHaveBeenCalledWith(expect.stringContaining("Could not find chapter"));
+      expect(await structures()).toEqual(before);
+    }
+  );
+
+  it("nests only destinations inside the cover document under an original cover entry", async () => {
+    const book = await fixture();
+    await fs.writeFile(book.cover, xhtml('<p id="c2">Dédicace</p>'));
+    await fs.writeFile(
+      book.chapter,
+      xhtml('<p id="s2">Avant-propos</p><h1>Chapitre</h1><p id="first">Section</p>')
+    );
+    // A different relative spelling of the cover document must still match.
+    await fs.writeFile(
+      book.summary,
+      xhtml(
+        '<p class="p6"><a href="cover.xhtml">Couverture</a></p>' +
+          '<p class="p7"><a href="text/chapter-one.xhtml#s2">Avant-propos</a></p>' +
+          '<p class="p7"><a href="../OPS/cover.xhtml#c2">Dédicace</a></p>' +
+          '<p class="p6"><a href="text/chapter-one.xhtml">Chapitre</a></p>' +
+          '<p class="p7"><a href="text/chapter-one.xhtml#first">Section</a></p>'
+      )
+    );
+    const verify = await snapshot(book);
+    await runStructureUpdates(book.opts);
+    await verify();
+    const nav = await readXml(book.nav);
+    const ncx = await readXml(book.ncx);
+    const coverItem = nav('a[href="cover.xhtml"]').parent("li");
+    expect(
+      coverItem
+        .find("ol a")
+        .map((_, link) => nav(link).text())
+        .get()
+    ).toEqual(["Dédicace"]);
+    expect(
+      ncx('content[src="cover.xhtml"]')
+        .siblings("navPoint")
+        .map((_, point) => ncx(point).find("text").text())
+        .get()
+    ).toEqual(["Dédicace"]);
+    expect(nav('a[href$="#s2"]')).toHaveLength(0);
+    expect(ncx('content[src$="#s2"]')).toHaveLength(0);
+
+    // The independent check applies the same rule.
+    coverItem
+      .children("ol")
+      .append('<li><a href="text/chapter-one.xhtml#s2">Avant-propos</a></li>');
+    await fs.writeFile(book.nav, nav.xml());
+    await expect(verify()).rejects.toThrow(/unexpected.*section/i);
+  });
+
   async function coverWithDedication({ ncx = true, existingNav = false } = {}) {
     const book = await fixture({ ncx });
     await fs.writeFile(book.cover, xhtml('<p id="c2">Dédicace</p>'));
