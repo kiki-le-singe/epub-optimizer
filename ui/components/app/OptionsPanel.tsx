@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ArrowRight, ScanSearch } from "lucide-react";
+import { ArrowRight, BadgeCheck, ScanSearch } from "lucide-react";
 import { Alert, AlertDescription } from "../ui/alert.js";
 import { Badge } from "../ui/badge.js";
 import { Button } from "../ui/button.js";
@@ -21,6 +21,8 @@ export function OptionsPanel({
   setPreset,
   webp,
   setWebp,
+  cover,
+  setCover,
   busy,
   hasFile,
   start,
@@ -30,6 +32,8 @@ export function OptionsPanel({
   setPreset: (preset: Preset) => void;
   webp: boolean;
   setWebp: (webp: boolean) => void;
+  cover: boolean;
+  setCover: (cover: boolean) => void;
   busy: boolean;
   hasFile: boolean;
   start: (mode: Mode) => void;
@@ -102,6 +106,36 @@ export function OptionsPanel({
           </span>
         </span>
       </label>
+      <label
+        htmlFor="cover"
+        className={cn(
+          "mt-2.5 flex cursor-pointer items-start gap-3 rounded-lg border p-3.5 transition-colors",
+          cover && "border-primary bg-accent",
+          busy && "cursor-not-allowed opacity-60"
+        )}
+      >
+        <input
+          id="cover"
+          type="checkbox"
+          className="mt-0.5 size-4 shrink-0 accent-[var(--primary-text)]"
+          checked={cover}
+          disabled={busy}
+          aria-labelledby="cover-label"
+          aria-describedby="cover-description"
+          onChange={(event) => setCover(event.target.checked)}
+        />
+        <span>
+          <span id="cover-label" className="block text-xs font-semibold">
+            {t("coverOption")}
+          </span>
+          <span
+            id="cover-description"
+            className="mt-1 block text-[11px] leading-relaxed font-normal text-muted-foreground"
+          >
+            {t("coverDescription")}
+          </span>
+        </span>
+      </label>
       {preset === "author" && (
         <Alert className="mt-3 border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200">
           <AlertDescription className="text-xs">{t("authorNote")}</AlertDescription>
@@ -129,6 +163,19 @@ export function OptionsPanel({
       >
         {t("inspect")}
         <ScanSearch aria-hidden="true" />
+      </Button>
+      <Button
+        id="validate"
+        type="button"
+        variant="outline"
+        className="mt-2 h-10 w-full justify-between"
+        disabled={busy || !hasFile}
+        onClick={() => {
+          start("validate");
+        }}
+      >
+        {t("validate")}
+        <BadgeCheck aria-hidden="true" />
       </Button>
     </section>
   );

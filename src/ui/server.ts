@@ -28,6 +28,7 @@ interface Job {
   preset: Preset;
   mode: UiMode;
   webp: boolean;
+  cover: boolean;
   directory: string;
   owner: Stats;
   state: "uploading" | "running" | "cancelling" | "cancelled" | "success" | "failed";
@@ -97,10 +98,12 @@ export async function startLocalUi(
           preset: job.preset,
           mode: job.mode,
           webp: job.webp,
+          cover: job.cover,
           state: job.state,
           stage: job.stage,
           summary: job.result?.summary,
           diagnosis: job.result?.diagnosis,
+          validation: job.result?.validation,
           error: job.result?.error,
           errorCode: job.result?.errorCode,
           reports: job.result?.reports,
@@ -115,7 +118,8 @@ export async function startLocalUi(
     res: ServerResponse,
     preset: Preset,
     mode: UiMode,
-    webp: boolean
+    webp: boolean,
+    cover: boolean
   ) => {
     if (busy || current?.downloads) throw new HttpError(409, "busy");
     if (req.headers["content-type"] !== "application/epub+zip")
@@ -142,6 +146,7 @@ export async function startLocalUi(
         preset,
         mode,
         webp,
+        cover,
         directory: next,
         owner: await fs.lstat(next),
         state: "uploading",
@@ -175,6 +180,7 @@ export async function startLocalUi(
           preset,
           mode,
           webp,
+          cover,
           onStage: (stage) => {
             if (runningJob.state === "running") runningJob.stage = stage;
           },
@@ -287,15 +293,22 @@ export async function startLocalUi(
       )
         throw new HttpError(400, "unknownPreset");
       const mode = url.searchParams.get("mode") ?? "optimize";
-      if (!["optimize", "inspect"].includes(mode) || url.searchParams.getAll("mode").length > 1)
+      if (
+        !["optimize", "inspect", "validate"].includes(mode) ||
+        url.searchParams.getAll("mode").length > 1
+      )
         throw new HttpError(400, "unknownMode");
       const webpValues = url.searchParams.getAll("webp");
       if (webpValues.length > 1 || (webpValues.length === 1 && webpValues[0] !== "1"))
         throw new HttpError(400, "invalidOption");
       const webp = webpValues.length === 1 && mode === "optimize";
+      const coverValues = url.searchParams.getAll("cover");
+      if (coverValues.length > 1 || (coverValues.length === 1 && coverValues[0] !== "1"))
+        throw new HttpError(400, "invalidOption");
+      const cover = coverValues.length === 1 && mode === "optimize";
       // The lossless preset preserves image bytes; the CLI refuses this combination too.
       if (webp && preset === "lossless") throw new HttpError(400, "webpLossless");
-      await upload(req, res, preset as Preset, mode as UiMode, webp);
+      await upload(req, res, preset as Preset, mode as UiMode, webp, cover);
       return;
     }
     const match = /^\/api\/jobs\/([a-f0-9-]{36})\/(download|json|html|cancel)$/.exec(url.pathname);
@@ -347,7 +360,7 @@ export async function startLocalUi(
         "Content-Disposition": attachment(
           action === "download"
             ? `${stem}-optimized.epub`
-            : `${stem}-${job.mode === "inspect" ? "diagnosis" : "report"}.${action}`
+            : `${stem}-${{ inspect: "diagnosis", validate: "validation", optimize: "report" }[job.mode]}.${action}`
         ),
         "Content-Length": stat.size,
       });

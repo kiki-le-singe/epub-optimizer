@@ -99,6 +99,7 @@ it("uploads the selected preset once, shows real progress, then exposes validate
     "lossless",
     expect.any(Function),
     "optimize",
+    false,
     false
   );
   expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("42");
@@ -159,6 +160,7 @@ it("analyzes without optimizing and explains the diagnosis in the selected langu
     "balanced",
     expect.any(Function),
     "inspect",
+    false,
     false
   );
   expect(await screen.findByRole("heading", { name: "Analysis complete" })).toBeTruthy();
@@ -253,7 +255,8 @@ it("offers WebP conversion except with lossless images, and reports image fideli
     "balanced",
     expect.any(Function),
     "optimize",
-    true
+    true,
+    false
   );
   expect(
     await screen.findByText("Image fidelity checked: 13. Lowest score: 0.91 (1 = identical).")
@@ -331,4 +334,72 @@ it("rejects multiple dropped files and recovers from an upload error", async () 
   expect(
     (screen.getByRole("button", { name: "Optimize my EPUB" }) as HTMLButtonElement).disabled
   ).toBe(false);
+});
+
+it("keeps the cover unchanged on request and checks a book with EPUBCheck only", async () => {
+  const user = userEvent.setup();
+  show();
+  const file = await choose(user);
+  const cover = screen.getByRole("checkbox", { name: "Keep the cover unchanged" });
+  await user.click(screen.getByRole("radio", { name: /Lossless/ }));
+  await user.click(cover);
+  expect((cover as HTMLInputElement).checked).toBe(true);
+  uploadMock.mockResolvedValue({ ...success, preset: "lossless", cover: true });
+  requestMock.mockResolvedValue({ ...success, preset: "lossless", cover: true });
+  await user.click(screen.getByRole("button", { name: "Optimize my EPUB" }));
+  expect(uploadMock).toHaveBeenLastCalledWith(
+    "private-session",
+    file,
+    "lossless",
+    expect.any(Function),
+    "optimize",
+    false,
+    true
+  );
+  await screen.findByRole("link", { name: /Download/ });
+
+  const valid: Job = {
+    ...success,
+    mode: "validate",
+    summary: undefined,
+    validation: { fatals: 0, errors: 0, warnings: 2, bytes: 2 * 1048576 },
+    reports: { json: true, html: false },
+  };
+  // While the check runs, the server reports no image options for it.
+  const checking: Job = { ...valid, state: "running", stage: "Validate EPUB", cover: false };
+  uploadMock.mockResolvedValue(checking);
+  requestMock.mockResolvedValueOnce(checking).mockResolvedValue(valid);
+  await user.click(screen.getByRole("button", { name: "Check with EPUBCheck" }));
+  expect(uploadMock).toHaveBeenLastCalledWith(
+    "private-session",
+    file,
+    "lossless",
+    expect.any(Function),
+    "validate",
+    false,
+    true
+  );
+  expect(await screen.findByRole("heading", { name: "Valid book" })).toBeTruthy();
+  // A check carries no image options and must not clear the user's choices.
+  expect((cover as HTMLInputElement).checked).toBe(true);
+  expect(screen.getByText("CHECK · book.epub")).toBeTruthy();
+  expect(screen.getByText("EPUBCheck found no errors. Your book was not modified.")).toBeTruthy();
+  const metrics = document.getElementById("validation")!;
+  expect(metrics.textContent).toBe("Errors0Warnings2File size2 MiB");
+  expect(screen.queryByRole("link", { name: /Download/ })).toBeNull();
+  expect(screen.getByRole("link", { name: /JSON/ }).getAttribute("href")).toBe(
+    "/api/jobs/fixture-job/json"
+  );
+
+  const invalid: Job = {
+    ...valid,
+    state: "failed",
+    validation: { fatals: 1, errors: 2, warnings: 0, bytes: 1024 },
+  };
+  requestMock.mockResolvedValue(invalid);
+  uploadMock.mockResolvedValue(invalid);
+  await user.click(screen.getByRole("button", { name: "Check with EPUBCheck" }));
+  expect(await screen.findByRole("heading", { name: "Invalid book" })).toBeTruthy();
+  expect(screen.getByText("EPUBCheck found errors. The JSON report lists them.")).toBeTruthy();
+  expect(document.getElementById("validation")!.textContent).toContain("Errors3");
 });

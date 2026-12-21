@@ -25,6 +25,7 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
   const [file, setFile] = useState<File | null>(null);
   const [preset, setPreset] = useState<Preset>("balanced");
   const [webp, setWebp] = useState(false);
+  const [cover, setCover] = useState(false);
   const [job, setJob] = useState<Job | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadPercent, setUploadPercent] = useState(0);
@@ -81,7 +82,11 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
         setJob(value);
         if (isActive(value)) {
           setPreset(value!.preset);
-          setWebp(value!.webp === true);
+          // Analyses and EPUBCheck checks carry no image options: keep the user's choices.
+          if ((value!.mode ?? "optimize") === "optimize") {
+            setWebp(value!.webp === true);
+            setCover(value!.cover === true);
+          }
           timer = setTimeout(() => {
             void refresh();
           }, 700);
@@ -122,7 +127,15 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
     setUploadPercent(0);
     try {
       setJob(
-        await upload(token, file, preset, setUploadPercent, mode, webp && preset !== "lossless")
+        await upload(
+          token,
+          file,
+          preset,
+          setUploadPercent,
+          mode,
+          webp && preset !== "lossless",
+          cover
+        )
       );
     } catch (value) {
       showError(value);
@@ -182,6 +195,8 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
                 setPreset={setPreset}
                 webp={webp}
                 setWebp={setWebp}
+                cover={cover}
+                setCover={setCover}
                 busy={busy}
                 hasFile={!!file}
                 start={(mode) => {

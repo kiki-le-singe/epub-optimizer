@@ -17,6 +17,14 @@ export const isActive = (job: Job | null): boolean =>
 /** Title of the result card for the current upload or job. */
 export function resultTitleKey(job: Job | null, uploading: boolean): UiKey {
   const inspecting = job?.mode === "inspect";
+  if (!uploading && job?.mode === "validate")
+    return job.state === "success"
+      ? "validTitle"
+      : job.state === "failed"
+        ? "invalidTitle"
+        : job.state === "cancelled"
+          ? "cancelledTitle"
+          : "validating";
   return uploading
     ? "uploading"
     : job?.state === "success"
@@ -37,6 +45,18 @@ export function resultTitleKey(job: Job | null, uploading: boolean): UiKey {
 /** Description line of the result card: the pipeline stage or the final outcome. */
 export function stageKey(job: Job | null, uploading: boolean): UiKey {
   const inspecting = job?.mode === "inspect";
+  if (!uploading && job?.mode === "validate")
+    return job.state === "running"
+      ? "validatingDescription"
+      : job.state === "success"
+        ? "validDescription"
+        : job.state === "failed"
+          ? job.validation
+            ? "invalidDescription"
+            : "failedDescription"
+          : job.state === "cancelling"
+            ? "cancelling"
+            : "anotherBook";
   return uploading
     ? "uploadDescription"
     : job?.state === "running"
