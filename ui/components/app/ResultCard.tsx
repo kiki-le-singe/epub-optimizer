@@ -37,6 +37,7 @@ export function ResultCard({
   t: Translate;
 }): ReactNode {
   const inspecting = job?.mode === "inspect";
+  const validating = job?.mode === "validate";
   const resultTitle = resultTitleKey(job, uploading);
   const stage = stageKey(job, uploading);
   return (
@@ -45,8 +46,16 @@ export function ResultCard({
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <p className="mb-1 text-[9px] tracking-widest break-all text-primary-text">
-              {t(busy ? "processingKicker" : inspecting ? "diagnosisKicker" : "resultKicker")} ·{" "}
-              {uploading ? file?.name : job?.name}
+              {t(
+                busy
+                  ? "processingKicker"
+                  : inspecting
+                    ? "diagnosisKicker"
+                    : validating
+                      ? "validationKicker"
+                      : "resultKicker"
+              )}{" "}
+              · {uploading ? file?.name : job?.name}
             </p>
             <h2 className="text-xl font-semibold tracking-tight">{t(resultTitle)}</h2>
             <p className="mt-1 text-xs text-muted-foreground">{t(stage)}</p>
@@ -100,6 +109,20 @@ export function ResultCard({
             )}
           </>
         )}
+        {validating && job?.validation && (
+          <Metrics
+            id="validation"
+            t={t}
+            values={[
+              [
+                "errorsCount",
+                (job.validation.fatals + job.validation.errors).toLocaleString(language),
+              ],
+              ["warningsCount", job.validation.warnings.toLocaleString(language)],
+              ["archiveSize", size(job.validation.bytes)],
+            ]}
+          />
+        )}
         {inspecting && job?.state === "success" && job.diagnosis && (
           <DiagnosisPanel diagnosis={job.diagnosis} t={t} size={size} language={language} />
         )}
@@ -112,7 +135,7 @@ export function ResultCard({
         )}
         {job && (
           <div className="mt-5 flex flex-wrap items-center gap-5">
-            {job.state === "success" && !inspecting && (
+            {job.state === "success" && job.mode !== "inspect" && job.mode !== "validate" && (
               <Button asChild>
                 <a id="download" href={"/api/jobs/" + job.id + "/download"}>
                   {t("download")}

@@ -344,3 +344,42 @@ it("names attachments after the book while keeping the header safe for any title
     `attachment; filename="a _quoted__ 100_ (draft)'s.epub"; filename*=UTF-8''a%20%22quoted%22%3B%20100%25%20%28draft%29%27s.epub`
   );
 });
+
+it("accepts the cover option for optimization only and runs EPUBCheck-only jobs without downloads", async () => {
+  const { request, work, worker, finish: finishWork } = await setup();
+  const post = (query: string) =>
+    request("/api/jobs?" + query, {
+      method: "POST",
+      headers: { "Content-Type": "application/epub+zip", "X-Epub-Name": "book.epub" },
+      body: "epub bytes",
+    });
+  for (const query of ["preset=balanced&cover=yes", "preset=balanced&cover=1&cover=1"]) {
+    const refused = await post(query);
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).code).toBe("invalidOption");
+  }
+  expect(worker).not.toHaveBeenCalled();
+
+  const optimized = await (await post("preset=lossless&cover=1")).json();
+  expect(optimized).toMatchObject({ mode: "optimize", cover: true });
+  expect(work().cover).toBe(true);
+  await request(`/api/jobs/${optimized.id}/cancel`, { method: "POST" });
+
+  const job = await (await post("preset=balanced&mode=validate&cover=1&webp=1")).json();
+  expect(job).toMatchObject({ mode: "validate", cover: false, webp: false, state: "running" });
+  expect(work()).toMatchObject({ mode: "validate", cover: false, webp: false });
+  await fs.writeFile(path.join(work().directory, "optimized.epub"), "not validated");
+  await fs.writeFile(path.join(work().directory, "report.json"), '{"mode":"validate-only"}');
+  const validation = { fatals: 0, errors: 0, warnings: 1, bytes: 10 };
+  finishWork({ success: true, validation, reports: { json: true, html: false } });
+  await vi.waitFor(async () =>
+    expect(await (await request("/api/job")).json()).toMatchObject({
+      state: "success",
+      mode: "validate",
+      validation,
+    })
+  );
+  expect((await request(`/api/jobs/${job.id}/download`)).status).toBe(409);
+  const report = await request(`/api/jobs/${job.id}/json`);
+  expect(report.headers.get("content-disposition")).toContain('filename="book-validation.json"');
+});

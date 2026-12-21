@@ -23,6 +23,12 @@ smaller files for EPUB 3 books, but older e-readers may not display WebP images:
 test the result on the readers you target. It is not available with the Lossless
 images preset. See [WebP Conversion](CLI.md#webp-conversion).
 
+**Keep the cover unchanged** is another optional checkbox, off by default. The
+cover declared by the book is neither resized nor converted, and the optimizer
+checks that its bytes are identical before validation. It works with every preset
+and with WebP conversion. See [Preserve the Cover](CLI.md#preserve-the-cover).
+The cover option is available from version 3.27.0.
+
 After an optimization, the result shows how many images the
 [image quality guard](CLI.md#image-quality-guard) checked, the lowest
 fidelity score among the images it changed (rounded down; 1 means identical), and
@@ -38,6 +44,13 @@ and translated messages for known findings: text taken from the book stays in th
 JSON report. These checks are partial and do not replace an accessibility audit;
 see [Accessibility Checks](REPORTS.md#accessibility-checks). Analysis is included
 from version 3.18.0.
+
+**Check with EPUBCheck** only validates the book, like
+[`--validate-only`](CLI.md#validate-only): nothing is optimized or written next to
+it. The result shows the number of errors and warnings, and the JSON report lists
+the EPUBCheck messages. A book with warnings but no errors is shown as valid; the
+optimizer itself remains stricter. The image options do not apply to this check.
+The check is available from version 3.27.0.
 
 Stop with:
 

@@ -1,5 +1,5 @@
 import type { UiKey } from "../../src/ui/translations.js";
-import type { UiDiagnosis, UiMode, UiSummary } from "../../src/ui/worker.js";
+import type { UiDiagnosis, UiMode, UiSummary, UiValidation } from "../../src/ui/worker.js";
 
 export type { UiDiagnosis as Diagnosis, UiMode as Mode };
 
@@ -10,10 +10,12 @@ export interface Job {
   preset: Preset;
   mode?: UiMode;
   webp?: boolean;
+  cover?: boolean;
   state: "uploading" | "running" | "cancelling" | "success" | "failed" | "cancelled";
   stage: string;
   summary?: UiSummary;
   diagnosis?: UiDiagnosis;
+  validation?: UiValidation;
   error?: string;
   errorCode?: UiKey;
   reports?: { json: boolean; html: boolean };
@@ -41,14 +43,16 @@ export function upload(
   preset: Preset,
   progress: (value: number) => void,
   mode: UiMode = "optimize",
-  webp = false
+  webp = false,
+  cover = false
 ): Promise<Job> {
+  const query =
+    "preset=" +
+    preset +
+    (mode === "optimize" ? (webp ? "&webp=1" : "") + (cover ? "&cover=1" : "") : "&mode=" + mode);
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open(
-      "POST",
-      "/api/jobs?preset=" + preset + (mode === "inspect" ? "&mode=inspect" : webp ? "&webp=1" : "")
-    );
+    xhr.open("POST", "/api/jobs?" + query);
     xhr.setRequestHeader("Content-Type", "application/epub+zip");
     xhr.setRequestHeader("X-Epub-Name", encodeURIComponent(file.name));
     xhr.setRequestHeader("X-Epub-Token", token);

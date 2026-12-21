@@ -2,7 +2,13 @@ import { afterEach, expect, it, vi } from "vitest";
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { readUiDiagnosis, readUiReport, runUiWorker, summarizeImageQuality } from "./worker.js";
+import {
+  readUiDiagnosis,
+  readUiReport,
+  readUiValidation,
+  runUiWorker,
+  summarizeImageQuality,
+} from "./worker.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -278,4 +284,78 @@ it("passes WebP conversion to the optimizer only when asked, never to the doctor
   expect(await args({ webp: true })).toContain("--convert-webp");
   expect(await args({})).not.toContain("--convert-webp");
   expect(await args({ webp: true, mode: "inspect" })).not.toContain("--convert-webp");
+});
+
+it("passes --preserve-cover to the optimizer only when asked", async () => {
+  const args = async (options: { cover?: boolean; mode?: "inspect" | "validate" }) => {
+    const { dir } = await fixture();
+    const script = path.join(dir, "fixture.cjs");
+    await fs.writeFile(
+      script,
+      "require('node:fs').writeFileSync('args.json',JSON.stringify(process.argv.slice(2)));"
+    );
+    await runUiWorker({
+      directory: dir,
+      preset: "balanced",
+      onStage: () => {},
+      pipelinePath: script,
+      ...options,
+    }).done;
+    return JSON.parse(await fs.readFile(path.join(dir, "args.json"), "utf8")) as string[];
+  };
+  expect(await args({ cover: true })).toContain("--preserve-cover");
+  expect(await args({})).not.toContain("--preserve-cover");
+  expect(await args({ cover: true, mode: "inspect" })).not.toContain("--preserve-cover");
+  expect(await args({ cover: true, mode: "validate" })).toEqual([
+    "--validate-only",
+    "-i",
+    "input.epub",
+    "--report-json",
+    "report.json",
+  ]);
+});
+
+it("reduces a validation-only report to EPUBCheck totals and the checked size", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "epub-ui-worker-test-"));
+  roots.push(dir);
+  await fs.writeFile(path.join(dir, "input.epub"), "1234567890");
+  const write = (report: unknown) =>
+    fs.writeFile(path.join(dir, "report.json"), JSON.stringify(report));
+  const report = (totals: object, success: boolean) => ({
+    mode: "validate-only",
+    success,
+    validation: { totals, messages: [{ message: "<p>book text</p>" }] },
+  });
+
+  await write(report({ fatals: 0, errors: 0, warnings: 2, infos: 0 }, true));
+  expect(await readUiValidation(dir, 0)).toEqual({
+    success: true,
+    validation: { fatals: 0, errors: 0, warnings: 2, bytes: 10 },
+    reports: { json: true, html: false },
+  });
+
+  await write(report({ fatals: 0, errors: 3, warnings: 0, infos: 0 }, false));
+  expect(await readUiValidation(dir, 1)).toEqual({
+    success: false,
+    validation: { fatals: 0, errors: 3, warnings: 0, bytes: 10 },
+    reports: { json: true, html: false },
+  });
+
+  // An optimization report, missing totals or a missing report are not a validation result.
+  for (const value of [
+    { ...report({ fatals: 0, errors: 0, warnings: 0 }, true), mode: undefined },
+    report({ fatals: 0, errors: "x", warnings: 0 }, true),
+  ]) {
+    await write(value);
+    expect(await readUiValidation(dir, 0)).toMatchObject({
+      success: false,
+      errorCode: "validationFailed",
+    });
+  }
+  await fs.unlink(path.join(dir, "report.json"));
+  expect(await readUiValidation(dir, 0)).toEqual({
+    success: false,
+    errorCode: "validationFailed",
+    reports: { json: false, html: false },
+  });
 });
