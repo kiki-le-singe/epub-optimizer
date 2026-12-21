@@ -77,6 +77,7 @@ Options:
   --author-config   JSON overrides for the author workflow's summary, cover, and CSS class mapping
   --convert-png     Convert large opaque PNG files to JPEG when safe
   --convert-webp    Convert PNG and JPEG images to WebP when smaller (EPUB 3 only) [boolean] [default: false]
+  --preserve-cover  Keep the declared cover image byte for byte (no resizing, re-encoding or conversion) [boolean] [default: false]
   --png-background  Opt in to flattening eligible transparent PNGs onto #RRGGBB before JPEG conversion
   --no-convert-png  Disable PNG-to-JPEG conversion
   --lazy-loading    Add loading="lazy" to XHTML images
@@ -345,6 +346,28 @@ the cost of larger images.
 SSIM is a structural measure, not a guarantee of how an image looks in every
 reader. Open the optimized book to check important artwork. Guard decisions are
 informational, not warnings, so `--strict` does not fail on them.
+
+## Preserve the Cover
+
+`--preserve-cover` keeps the cover image exactly as it is in the source book: no
+resizing, re-encoding, PNG-to-JPEG or WebP conversion, and no SVG optimization.
+Other images are optimized as usual. Use it when a store or distributor checks
+the cover file, or when the cover must keep its original dimensions.
+
+The cover is the image declared in the OPF, through the EPUB 3 `cover-image`
+manifest property or the EPUB 2 `<meta name="cover">` element. Before EPUBCheck
+and before anything is published, the optimizer checks that this file is in the
+candidate EPUB with identical bytes; otherwise the run fails and any existing
+output is kept. When no cover is declared, a warning is shown and the book is
+optimized normally. `--doctor` shows the declared cover, its format, size,
+dimensions and declaration.
+
+```bash
+pnpm optimize -i YourBook.epub -o YourBook-optimized.epub --preserve-cover
+```
+
+The option can also be set as `"preserve-cover": true` in a configuration file.
+A JSON report records the `Verify preserved cover` step.
 
 ## WebP Conversion
 

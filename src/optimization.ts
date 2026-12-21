@@ -1,4 +1,9 @@
 #!/usr/bin/env node
+import {
+  assertCoversPreserved,
+  findDeclaredCovers,
+  snapshotCoverBytes,
+} from "./utils/epub-cover.js";
 import { reportError, reportInfo } from "./utils/diagnostics.js";
 import fs from "fs-extra";
 import path from "node:path";
@@ -90,6 +95,7 @@ export async function runOptimization(
   let coverId: string | undefined;
   let textBefore: EpubTextSnapshot | undefined;
   let resourcesBefore: Map<string, ResourceSnapshot> | undefined;
+  let coverBytes: Map<string, string> | undefined;
 
   try {
     try {
@@ -128,6 +134,8 @@ export async function runOptimization(
         };
         textBefore = await collectEpubTextSnapshot(tempDir);
         if (args.reportHtml) resourcesBefore = await snapshotResources(tempDir);
+        if (args.preserveCover)
+          coverBytes = await snapshotCoverBytes(tempDir, await findDeclaredCovers(tempDir));
         await processingOptions.afterExtract?.(tempDir);
       },
     });
@@ -212,6 +220,17 @@ export async function runOptimization(
     await runReportedStep(report, "Create candidate EPUB", args.strict, () =>
       createEPUBFile({ tempDir: args.temp, output: candidateOutput, sourceEpub: args.input })
     );
+
+    if (coverBytes) {
+      const expected = coverBytes;
+      reportInfo("\n=== Verify Preserved Cover ===");
+      await runReportedStep(report, "Verify preserved cover", args.strict, async () => {
+        await assertCoversPreserved(candidateOutput as string, expected);
+        reportInfo(`Cover image bytes are unchanged (${expected.size} file(s)).`);
+      });
+    } else {
+      recordSkippedStep(report, "Verify preserved cover", "Enable with --preserve-cover.");
+    }
 
     reportInfo("\n=== Validate Candidate EPUB ===");
     await runReportedStep(report, "Validate candidate EPUB", args.strict, () =>
