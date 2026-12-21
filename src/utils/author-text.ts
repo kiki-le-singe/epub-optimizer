@@ -238,16 +238,21 @@ export async function prepareAuthorTextCheck(
           paragraph.remove();
       });
       let chapter: SummaryChapter | undefined;
+      let coverChapter = false;
       $("p").each((_, node) => {
         const classes = $(node).attr("class");
         const links = $(node).find("a");
         if (!links.length) return;
         const entry = { href: links.attr("href") ?? "", text: links.text().trim() };
+        const targetsCover = referenceTargetsFile(root, file, entry.href, cover);
         if (hasAnyClass(classes, config.chapterClasses)) {
           chapter = { ...entry, sections: [] };
+          coverChapter = targetsCover;
           chapters.push(chapter);
-        } else if (chapter && hasAnyClass(classes, config.sectionClasses))
-          chapter.sections.push(entry);
+        } else if (chapter && hasAnyClass(classes, config.sectionClasses)) {
+          // Only destinations inside the cover document may be nested under it.
+          if (!coverChapter || targetsCover) chapter.sections.push(entry);
+        }
       });
     }
     const sections =
