@@ -34,6 +34,9 @@ pnpm optimize -i YourBook.epub -o YourBook-optimized.epub \
 pnpm optimize --doctor -i YourBook.epub \
   --report-json reports/doctor-report.json
 
+# Only check an EPUB with EPUBCheck, without optimizing it
+pnpm optimize --validate-only YourBook.epub --strict
+
 # Run tests
 pnpm test
 # or run tests once and exit
@@ -77,6 +80,7 @@ Options:
   --author-config   JSON overrides for the author workflow's summary, cover, and CSS class mapping
   --convert-png     Convert large opaque PNG files to JPEG when safe
   --convert-webp    Convert PNG and JPEG images to WebP when smaller (EPUB 3 only) [boolean] [default: false]
+  --preserve-cover  Keep the declared cover image byte for byte (no resizing, re-encoding or conversion) [boolean] [default: false]
   --png-background  Opt in to flattening eligible transparent PNGs onto #RRGGBB before JPEG conversion
   --no-convert-png  Disable PNG-to-JPEG conversion
   --lazy-loading    Add loading="lazy" to XHTML images
@@ -90,6 +94,7 @@ Options:
   --profile         Print execution time for each pipeline step
   --report-json     Write a structured pipeline or batch summary report to JSON
   --report-html     Write a standalone HTML optimization or batch summary report
+  --validate-only   Check the input EPUB with EPUBCheck without optimizing or writing an EPUB [boolean] [default: false]
   --doctor, --inspect
                     Inspect an EPUB without optimizing or writing an output EPUB
   --install-epubcheck
@@ -244,6 +249,11 @@ sections from the summary into EPUB 3 and NCX navigation. A Pages entry
 matching the first heading and linking to that heading counts as a self-link.
 Other fragment links and IDs on removed links are preserved.
 
+Sections follow the preceding chapter entry of the manual summary. Under a cover
+entry, only sections that link into the cover document, such as a dedication, are
+nested. Other sections there are left out of the navigation, so running the author
+workflow again on its own result gives the same navigation.
+
 HTML/XHTML text whitespace and SVG identifiers are preserved because external
 stylesheets and references can depend on them. Named character references such as
 `&nbsp;` or `&eacute;` (valid in EPUB 2) are rewritten as the equivalent numeric
@@ -345,6 +355,47 @@ the cost of larger images.
 SSIM is a structural measure, not a guarantee of how an image looks in every
 reader. Open the optimized book to check important artwork. Guard decisions are
 informational, not warnings, so `--strict` does not fail on them.
+
+## Validate Only
+
+`--validate-only` runs EPUBCheck on the input EPUB as it is: nothing is extracted,
+optimized or written, apart from an optional `--report-json` file. Use it to check
+a book before or after optimizing it, or one produced elsewhere.
+
+```bash
+pnpm optimize --validate-only YourBook.epub --strict --report-json reports/check.json
+```
+
+Only `--input` (or the book given directly), `--strict`, `--validation-timeout`,
+`--report-json`, `--no-overwrite` (for the report), `--profile`, `--lang` and
+`--config` apply. Any other option, from the command line or from a configuration
+file, is refused instead of being silently ignored, and `--report-json` cannot
+point at the input. The exit code is 1 when EPUBCheck rejects the book; with
+`--strict`, warnings also count. The JSON report has `"mode": "validate-only"`,
+a single `Validate EPUB` step and the EPUBCheck diagnostics; its `output` field
+names the validated input.
+
+## Preserve the Cover
+
+`--preserve-cover` keeps the cover image exactly as it is in the source book: no
+resizing, re-encoding, PNG-to-JPEG or WebP conversion, and no SVG optimization.
+Other images are optimized as usual. Use it when a store or distributor checks
+the cover file, or when the cover must keep its original dimensions.
+
+The cover is the image declared in the OPF, through the EPUB 3 `cover-image`
+manifest property or the EPUB 2 `<meta name="cover">` element. Before EPUBCheck
+and before anything is published, the optimizer checks that this file is in the
+candidate EPUB with identical bytes; otherwise the run fails and any existing
+output is kept. When no cover is declared, a warning is shown and the book is
+optimized normally. `--doctor` shows the declared cover, its format, size,
+dimensions and declaration.
+
+```bash
+pnpm optimize -i YourBook.epub -o YourBook-optimized.epub --preserve-cover
+```
+
+The option can also be set as `"preserve-cover": true` in a configuration file.
+A JSON report records the `Verify preserved cover` step.
 
 ## WebP Conversion
 

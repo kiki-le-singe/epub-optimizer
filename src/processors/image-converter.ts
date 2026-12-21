@@ -20,6 +20,8 @@ export interface ConversionQuality {
   minSsim?: number;
   /** Receives the measured quality of each conversion that was kept or rejected. */
   onQuality?: (record: ImageQualityRecord) => void;
+  /** Absolute paths to leave untouched. */
+  skip?: ReadonlySet<string>;
 }
 
 /** One image re-encoded next to its source, pending a safe reference rewrite. */
@@ -792,7 +794,10 @@ async function convertPngToJpeg(
       return new Set();
     }
 
-    const pngFiles = await collectFiles(contentDir, (filePath) => PNG_EXT_RE.test(filePath));
+    const pngFiles = await collectFiles(
+      contentDir,
+      (filePath) => PNG_EXT_RE.test(filePath) && !qualityGuard.skip?.has(filePath)
+    );
     if (pngFiles.length === 0) {
       reportInfo("No PNG files found");
       return new Set();
