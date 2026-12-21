@@ -2,6 +2,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
+import { buffer } from "node:stream/consumers";
+import yazl from "yazl";
 import {
   readUiDiagnosis,
   readUiReport,
@@ -358,4 +360,43 @@ it("reduces a validation-only report to EPUBCheck totals and the checked size", 
     errorCode: "validationFailed",
     reports: { json: false, html: false },
   });
+});
+
+it("adds image comparisons to a validated result, and never fails it for them", async () => {
+  const { dir, report } = await fixture();
+  const zip = async (file: string, name: string, content: Buffer) => {
+    const archive = new yazl.ZipFile();
+    archive.addBuffer(content, name);
+    archive.end();
+    await fs.writeFile(path.join(dir, file), await buffer(archive.outputStream));
+  };
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
+  await zip("input.epub", "OPS/a.jpg", Buffer.concat([jpeg, Buffer.alloc(40)]));
+  await zip("optimized.epub", "OPS/a.jpg", jpeg);
+  const outputBytes = (await fs.stat(path.join(dir, "optimized.epub"))).size;
+  const records = [{ path: "OPS/a.jpg", operation: "recompress", ssim: 0.96, outcome: "accepted" }];
+  await fs.writeFile(
+    path.join(dir, "report.json"),
+    JSON.stringify({
+      ...report,
+      sizes: { ...report.sizes, outputBytes },
+      imageQuality: { minSsim: 0.9, images: records },
+    })
+  );
+  const result = await readUiReport(dir, 0);
+  expect(result.success).toBe(true);
+  expect(result.comparisons).toEqual([
+    {
+      before: "OPS/a.jpg",
+      after: "OPS/a.jpg",
+      ssim: 0.96,
+      operations: ["recompress"],
+      fallback: false,
+      beforeBytes: 48,
+      afterBytes: 8,
+    },
+  ]);
+
+  await fs.writeFile(path.join(dir, "input.epub"), "not a zip");
+  expect(await readUiReport(dir, 0)).toMatchObject({ success: true, comparisons: [] });
 });

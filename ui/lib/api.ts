@@ -1,4 +1,5 @@
 import type { UiKey } from "../../src/ui/translations.js";
+import type { UiImageComparison } from "../../src/ui/images.js";
 import type { UiDiagnosis, UiMode, UiSummary, UiValidation } from "../../src/ui/worker.js";
 
 export type { UiDiagnosis as Diagnosis, UiMode as Mode };
@@ -16,6 +17,7 @@ export interface Job {
   summary?: UiSummary;
   diagnosis?: UiDiagnosis;
   validation?: UiValidation;
+  comparisons?: UiImageComparison[];
   error?: string;
   errorCode?: UiKey;
   reports?: { json: boolean; html: boolean };

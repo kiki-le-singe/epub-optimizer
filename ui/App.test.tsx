@@ -403,3 +403,43 @@ it("keeps the cover unchanged on request and checks a book with EPUBCheck only",
   expect(screen.getByText("EPUBCheck found errors. The JSON report lists them.")).toBeTruthy();
   expect(document.getElementById("validation")!.textContent).toContain("Errors3");
 });
+
+it("compares changed images on request, least faithful first, without book names", async () => {
+  const user = userEvent.setup();
+  show();
+  await choose(user);
+  const item = {
+    ssim: 0.9149,
+    operations: ["png-to-jpeg" as const, "to-webp" as const],
+    fallback: true,
+    beforeBytes: 2048,
+    afterBytes: 512,
+  };
+  const done: Job = {
+    ...success,
+    comparisons: [item, { ...item, ssim: 0.97, operations: ["recompress"], fallback: false }],
+  };
+  uploadMock.mockResolvedValue(done);
+  requestMock.mockResolvedValue(done);
+  await user.click(screen.getByRole("button", { name: "Optimize my EPUB" }));
+  const toggle = await screen.findByText("Compare changed images (2)");
+  // Closed by default: no preview is requested before the user asks.
+  expect(document.querySelectorAll("#image-comparison img")).toHaveLength(0);
+  await user.click(toggle);
+  const images = [...document.querySelectorAll<HTMLImageElement>("#image-comparison img")];
+  expect(images.map((image) => [image.getAttribute("src"), image.alt])).toEqual([
+    ["/api/jobs/fixture-job/images/0/before", "Image 1, before"],
+    ["/api/jobs/fixture-job/images/0/after", "Image 1, after"],
+    ["/api/jobs/fixture-job/images/1/before", "Image 2, before"],
+    ["/api/jobs/fixture-job/images/1/after", "Image 2, after"],
+  ]);
+  expect(images[0]!.getAttribute("loading")).toBe("lazy");
+  expect(
+    screen.getByText(
+      "Fidelity: 0.91 (1 = identical) · converted to WebP · re-encoded at higher quality"
+    )
+  ).toBeTruthy();
+  expect(screen.getByText("Fidelity: 0.97 (1 = identical)")).toBeTruthy();
+  expect(screen.getAllByText(/^Before · 2 KiB$/)).toHaveLength(2);
+  expect(screen.getAllByText(/^After · 0.5 KiB$/)).toHaveLength(2);
+});

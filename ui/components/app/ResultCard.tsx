@@ -10,6 +10,7 @@ import type { Translate } from "../../lib/i18n.js";
 import { resultTitleKey, stageKey } from "../../lib/job.js";
 import { cn } from "../../lib/utils.js";
 import { DiagnosisPanel } from "./DiagnosisPanel.js";
+import { ImageComparison } from "./ImageComparison.js";
 import { ImageQualityNote } from "./ImageQualityNote.js";
 import { Metrics } from "./Metrics.js";
 
@@ -106,6 +107,16 @@ export function ResultCard({
             </p>
             {job.summary.images && (
               <ImageQualityNote images={job.summary.images} t={t} language={language} />
+            )}
+            {job.comparisons && (
+              <ImageComparison
+                key={job.id}
+                jobId={job.id}
+                comparisons={job.comparisons}
+                t={t}
+                language={language}
+                size={size}
+              />
             )}
           </>
         )}

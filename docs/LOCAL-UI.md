@@ -34,6 +34,13 @@ After an optimization, the result shows how many images the
 fidelity score among the images it changed (rounded down; 1 means identical), and
 how many images were converted, re-encoded at higher quality or kept unchanged.
 
+**Compare changed images** opens before/after previews of up to 24 changed
+images, least faithful first, with their fidelity score and sizes. Previews load
+only when the section is opened; click one to see it full size. Only JPEG, PNG,
+GIF and WebP images up to 16 MiB are previewed; SVG files are never displayed. The
+page shows numbers only, not file names from the book. The comparison is
+available from version 3.27.0.
+
 **Analyze without changes** runs the read-only doctor instead of optimizing. It
 shows the file size, the share of images, optimization hints and a few
 accessibility checks (missing image alternative text, document languages,

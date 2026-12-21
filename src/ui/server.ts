@@ -10,6 +10,7 @@ import type { Stats } from "node:fs";
 import type { Preset } from "../types.js";
 import { uiHtml } from "./page.js";
 import { uiMessages, type UiKey } from "./translations.js";
+import { readArchiveImage } from "./images.js";
 import { runUiWorker, type UiMode, type UiResult, type UiWorker } from "./worker.js";
 
 const MAX_UPLOAD = 256 * 1024 * 1024;
@@ -104,6 +105,13 @@ export async function startLocalUi(
           summary: job.result?.summary,
           diagnosis: job.result?.diagnosis,
           validation: job.result?.validation,
+          comparisons: job.result?.comparisons?.map((pair) => ({
+            ssim: pair.ssim,
+            operations: pair.operations,
+            fallback: pair.fallback,
+            beforeBytes: pair.beforeBytes,
+            afterBytes: pair.afterBytes,
+          })),
           error: job.result?.error,
           errorCode: job.result?.errorCode,
           reports: job.result?.reports,
@@ -236,7 +244,7 @@ export async function startLocalUi(
     res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
     res.setHeader(
       "Content-Security-Policy",
-      "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+      "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
     );
     const host = req.headers.host ?? "";
     if (!/^(localhost|127\.0\.0\.1)(:\d{1,5})?$/i.test(host)) throw new HttpError(403, "localOnly");
@@ -309,6 +317,33 @@ export async function startLocalUi(
       // The lossless preset preserves image bytes; the CLI refuses this combination too.
       if (webp && preset === "lossless") throw new HttpError(400, "webpLossless");
       await upload(req, res, preset as Preset, mode as UiMode, webp, cover);
+      return;
+    }
+    const image = /^\/api\/jobs\/([a-f0-9-]{36})\/images\/(\d{1,2})\/(before|after)$/.exec(
+      url.pathname
+    );
+    if (image) {
+      if (!current || current.id !== image[1]) throw new HttpError(404, "notFound");
+      if (req.method !== "GET") throw new HttpError(405, "methodNotAllowed");
+      const job = current;
+      const pair = job.result?.comparisons?.[Number(image[2])];
+      if (busy || job.state !== "success" || job.mode !== "optimize" || !pair)
+        throw new HttpError(409, "notAvailable");
+      const before = image[3] === "before";
+      job.downloads++;
+      try {
+        await owned(directory, owner);
+        await owned(job.directory, job.owner);
+        const found = await readArchiveImage(
+          path.join(job.directory, before ? "input.epub" : "optimized.epub"),
+          before ? pair.before : pair.after
+        ).catch(() => undefined);
+        if (!found) throw new HttpError(409, "notAvailable");
+        res.writeHead(200, { "Content-Type": found.type, "Content-Length": found.bytes.length });
+        res.end(found.bytes);
+      } finally {
+        job.downloads--;
+      }
       return;
     }
     const match = /^\/api\/jobs\/([a-f0-9-]{36})\/(download|json|html|cancel)$/.exec(url.pathname);
