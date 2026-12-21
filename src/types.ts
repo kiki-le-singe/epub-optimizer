@@ -53,6 +53,12 @@ export interface Args {
   maxImageDim: number;
   "convert-png": boolean;
   convertPng: boolean;
+  /** Run EPUBCheck on the input EPUB only; nothing is optimized or written. */
+  "validate-only"?: boolean;
+  validateOnly?: boolean;
+  /** Keep the declared cover image byte for byte through every image step. */
+  "preserve-cover"?: boolean;
+  preserveCover?: boolean;
   /** Opt-in conversion of PNG/JPEG images to WebP (EPUB 3 only). */
   "convert-webp"?: boolean;
   convertWebp?: boolean;

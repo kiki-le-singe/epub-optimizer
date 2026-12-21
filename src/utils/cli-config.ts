@@ -29,6 +29,7 @@ const booleans = new Set([
   "repair",
   "author-workflow",
   "convert-png",
+  "preserve-cover",
   "convert-webp",
   "lazy-loading",
   "strict",
@@ -36,6 +37,7 @@ const booleans = new Set([
   "clean",
   "overwrite",
   "doctor",
+  "validate-only",
 ]);
 
 /** JSON only: no executable configuration, includes, environment interpolation or purge actions. */

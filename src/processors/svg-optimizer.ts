@@ -11,15 +11,21 @@ const SVG_EXTENSIONS = new Set([".svg"]);
 /**
  * Optimize SVG files in the EPUB images directory
  * @param epubDir Directory containing the extracted EPUB
+ * @param options.skip Absolute paths to leave untouched
  */
-export async function optimizeSVGs(epubDir: string): Promise<void> {
+export async function optimizeSVGs(
+  epubDir: string,
+  options: { skip?: ReadonlySet<string> } = {}
+): Promise<void> {
   try {
     // Discover SVGs via the OPF manifest (any folder/case), not a hardcoded
     // `images/` folder — Sigil/EDRLab use capitalized `Images/`, etc.
-    const svgFiles = await collectManifestResources(epubDir, {
-      mediaTypes: SVG_MEDIA_TYPES,
-      extensions: SVG_EXTENSIONS,
-    });
+    const svgFiles = (
+      await collectManifestResources(epubDir, {
+        mediaTypes: SVG_MEDIA_TYPES,
+        extensions: SVG_EXTENSIONS,
+      })
+    ).filter((file) => !options.skip?.has(file));
     if (svgFiles.length === 0) {
       reportInfo("No SVG files found");
       return;

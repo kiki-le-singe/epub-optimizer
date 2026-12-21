@@ -22,6 +22,19 @@ interface BookPaths {
   defaultInput: boolean;
 }
 
+/** Options that keep their meaning when only validating the input EPUB. */
+const VALIDATE_ONLY_OPTIONS = new Set([
+  "validate-only",
+  "input",
+  "strict",
+  "validation-timeout",
+  "report-json",
+  "overwrite",
+  "profile",
+  "lang",
+  "config",
+]);
+
 /** Resolve the book from `epub-optimizer book.epub` or --input, and its default output. */
 function resolveBookPaths(
   books: string[],
@@ -150,6 +163,12 @@ async function parseArguments(): Promise<Args> {
       type: "number",
       default: DEFAULT_MIN_IMAGE_SSIM,
     })
+    .option("preserve-cover", {
+      describe:
+        "Keep the declared cover image byte for byte (no resizing, re-encoding or conversion)",
+      type: "boolean",
+      default: false,
+    })
     .option("convert-webp", {
       describe:
         "Convert PNG and JPEG images to WebP when smaller (EPUB 3 only; older readers may not display WebP)",
@@ -237,6 +256,11 @@ async function parseArguments(): Promise<Args> {
       type: "boolean",
       default: false,
     })
+    .option("validate-only", {
+      describe: "Check the input EPUB with EPUBCheck without optimizing or writing an EPUB",
+      type: "boolean",
+      default: false,
+    })
     .option("install-epubcheck", {
       describe: "Download and install the EPUBCheck validator, then exit",
       type: "boolean",
@@ -267,6 +291,7 @@ async function parseArguments(): Promise<Args> {
       "Custom image settings"
     )
     .example("epub-optimizer --doctor book.epub", "Inspect without modifying the EPUB")
+    .example("epub-optimizer --validate-only book.epub", "Check the EPUB with EPUBCheck only")
     .example("epub-optimizer --install-epubcheck", "Install the required EPUB validator")
     .help()
     .alias("help", "h")
@@ -297,6 +322,25 @@ async function parseArguments(): Promise<Args> {
           [bookPaths.output, argv["report-json"], argv["report-html"]],
           argv["output-dir"]
         );
+      if (argv["validate-only"]) {
+        // Optimization settings would be silently ignored, so refuse them,
+        // including from a configuration file.
+        const shortNames: Record<string, string> = { i: "input", o: "output", t: "temp" };
+        const given = [
+          ...explicit.flatMap((value) => {
+            const long = /^--(?:no-)?([A-Za-z][A-Za-z0-9-]*)/.exec(value)?.[1];
+            if (long) return [long.replace(/[A-Z]/g, (char) => `-${char.toLowerCase()}`)];
+            const short = /^-([a-z])/.exec(value)?.[1];
+            return short && shortNames[short] ? [shortNames[short]] : [];
+          }),
+          ...Object.keys(configFile),
+        ];
+        const refused = [...new Set(given)].filter((name) => !VALIDATE_ONLY_OPTIONS.has(name));
+        if (refused.length > 0)
+          throw new Error(
+            `--validate-only checks the input EPUB only and cannot be combined with ${refused.map((name) => `--${name}`).join(", ")}.`
+          );
+      }
       if (argv["install-epubcheck"] && argvValues.length > 1)
         throw new Error("--install-epubcheck cannot be combined with other options.");
       const hasExplicitPaths =
