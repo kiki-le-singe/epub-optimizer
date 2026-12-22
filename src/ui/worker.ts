@@ -70,6 +70,7 @@ export const UI_FINDING_CODES = [
   "large-raster-images",
   "png-conversion-candidates",
   "webp-images",
+  "unused-images",
   "a11y-missing-package-language",
   "a11y-documents-without-language",
   "a11y-images-without-text-alternative",
@@ -92,6 +93,7 @@ export interface UiDiagnosis {
     pngCandidates: number;
     webp: number;
     damaged: number;
+    unused: number;
   };
   accessibility: {
     documents: number;
@@ -194,6 +196,7 @@ export async function readUiDiagnosis(
           pngCandidates: length(report.images?.opaquePngCandidates),
           webp: count(report.images?.byMediaType?.["image/webp"]?.count),
           damaged: length(report.images?.damaged),
+          unused: length(report.images?.unused),
         },
         accessibility: {
           documents: count(a11y.language?.documents),

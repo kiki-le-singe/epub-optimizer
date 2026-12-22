@@ -133,13 +133,22 @@ it("analyzes without optimizing and explains the diagnosis in the selected langu
         "image-heavy",
         "large-raster-images",
         "damaged-images",
+        "unused-images",
         "a11y-images-without-text-alternative",
         "a11y-missing-metadata",
       ],
       archiveBytes: 2097152,
       documents: 14,
       missingReferences: 0,
-      images: { count: 13, archivePercent: 99.9, large: 11, pngCandidates: 0, webp: 0, damaged: 2 },
+      images: {
+        count: 13,
+        archivePercent: 99.9,
+        large: 11,
+        pngCandidates: 0,
+        webp: 0,
+        damaged: 2,
+        unused: 4,
+      },
       accessibility: {
         documents: 14,
         documentsWithoutLanguage: 0,
@@ -168,6 +177,7 @@ it("analyzes without optimizing and explains the diagnosis in the selected langu
   expect(screen.getByText("99.9 %")).toBeTruthy();
   expect(screen.getByText("Images larger than 1600 px that can be resized: 11.")).toBeTruthy();
   expect(screen.getByText(/^Damaged or incomplete images: 2\. Replace them/)).toBeTruthy();
+  expect(screen.getByText(/^Images that appear unused: 4\. The JSON report/)).toBeTruthy();
   expect(screen.getByText("Images without alternative text: 3 of 13.")).toBeTruthy();
   expect(
     screen.getByText("Required accessibility metadata is missing: accessMode, accessibilityHazard.")
@@ -196,7 +206,15 @@ it("says when an analyzed book cannot be optimized and when nothing was found", 
     archiveBytes: 4096,
     documents: 1,
     missingReferences: 0,
-    images: { count: 0, archivePercent: null, large: 0, pngCandidates: 0, webp: 0, damaged: 0 },
+    images: {
+      count: 0,
+      archivePercent: null,
+      large: 0,
+      pngCandidates: 0,
+      webp: 0,
+      damaged: 0,
+      unused: 0,
+    },
     accessibility: {
       documents: 1,
       documentsWithoutLanguage: 0,
