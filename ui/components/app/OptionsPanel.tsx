@@ -16,6 +16,55 @@ const presets = [
   ["author", "author", "authorDescription"],
 ] as const;
 
+function OptionCheckbox({
+  id,
+  label,
+  description,
+  checked,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  description: string;
+  checked: boolean;
+  disabled: boolean;
+  onChange: (checked: boolean) => void;
+}): ReactNode {
+  return (
+    <label
+      htmlFor={id}
+      className={cn(
+        "mt-2.5 flex cursor-pointer items-start gap-3 rounded-lg border p-3.5 transition-colors",
+        checked && "border-primary bg-accent",
+        disabled && "cursor-not-allowed opacity-60"
+      )}
+    >
+      <input
+        id={id}
+        type="checkbox"
+        className="mt-0.5 size-4 shrink-0 accent-[var(--primary-text)]"
+        checked={checked}
+        disabled={disabled}
+        aria-labelledby={id + "-label"}
+        aria-describedby={id + "-description"}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+      <span>
+        <span id={id + "-label"} className="block text-xs font-semibold">
+          {label}
+        </span>
+        <span
+          id={id + "-description"}
+          className="mt-1 block text-[11px] leading-relaxed font-normal text-muted-foreground"
+        >
+          {description}
+        </span>
+      </span>
+    </label>
+  );
+}
+
 export function OptionsPanel({
   preset,
   setPreset,
@@ -23,6 +72,8 @@ export function OptionsPanel({
   setWebp,
   cover,
   setCover,
+  png,
+  setPng,
   busy,
   hasFile,
   start,
@@ -34,6 +85,8 @@ export function OptionsPanel({
   setWebp: (webp: boolean) => void;
   cover: boolean;
   setCover: (cover: boolean) => void;
+  png: boolean;
+  setPng: (png: boolean) => void;
   busy: boolean;
   hasFile: boolean;
   start: (mode: Mode) => void;
@@ -76,66 +129,32 @@ export function OptionsPanel({
           </Label>
         ))}
       </RadioGroup>
-      <label
-        htmlFor="webp"
-        className={cn(
-          "mt-2.5 flex cursor-pointer items-start gap-3 rounded-lg border p-3.5 transition-colors",
-          webp && preset !== "lossless" && "border-primary bg-accent",
-          (busy || preset === "lossless") && "cursor-not-allowed opacity-60"
-        )}
-      >
-        <input
-          id="webp"
-          type="checkbox"
-          className="mt-0.5 size-4 shrink-0 accent-[var(--primary-text)]"
-          checked={webp && preset !== "lossless"}
-          disabled={busy || preset === "lossless"}
-          aria-labelledby="webp-label"
-          aria-describedby="webp-description"
-          onChange={(event) => setWebp(event.target.checked)}
-        />
-        <span>
-          <span id="webp-label" className="block text-xs font-semibold">
-            {t("webpOption")}
-          </span>
-          <span
-            id="webp-description"
-            className="mt-1 block text-[11px] leading-relaxed font-normal text-muted-foreground"
-          >
-            {t(preset === "lossless" ? "webpUnavailable" : "webpDescription")}
-          </span>
-        </span>
-      </label>
-      <label
-        htmlFor="cover"
-        className={cn(
-          "mt-2.5 flex cursor-pointer items-start gap-3 rounded-lg border p-3.5 transition-colors",
-          cover && "border-primary bg-accent",
-          busy && "cursor-not-allowed opacity-60"
-        )}
-      >
-        <input
-          id="cover"
-          type="checkbox"
-          className="mt-0.5 size-4 shrink-0 accent-[var(--primary-text)]"
-          checked={cover}
+      <OptionCheckbox
+        id="webp"
+        label={t("webpOption")}
+        description={t(preset === "lossless" ? "webpUnavailable" : "webpDescription")}
+        checked={webp && preset !== "lossless"}
+        disabled={busy || preset === "lossless"}
+        onChange={setWebp}
+      />
+      {preset === "lossless" && (
+        <OptionCheckbox
+          id="png"
+          label={t("pngOption")}
+          description={t("pngDescription")}
+          checked={png}
           disabled={busy}
-          aria-labelledby="cover-label"
-          aria-describedby="cover-description"
-          onChange={(event) => setCover(event.target.checked)}
+          onChange={setPng}
         />
-        <span>
-          <span id="cover-label" className="block text-xs font-semibold">
-            {t("coverOption")}
-          </span>
-          <span
-            id="cover-description"
-            className="mt-1 block text-[11px] leading-relaxed font-normal text-muted-foreground"
-          >
-            {t("coverDescription")}
-          </span>
-        </span>
-      </label>
+      )}
+      <OptionCheckbox
+        id="cover"
+        label={t("coverOption")}
+        description={t("coverDescription")}
+        checked={cover}
+        disabled={busy}
+        onChange={setCover}
+      />
       {preset === "author" && (
         <Alert className="mt-3 border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200">
           <AlertDescription className="text-xs">{t("authorNote")}</AlertDescription>

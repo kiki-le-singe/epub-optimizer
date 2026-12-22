@@ -820,6 +820,20 @@ const rows = {
     "Imágenes WebP: {count}. Los lectores antiguos pueden no mostrarlas.",
     "WebP-Bilder: {count}. Ältere E-Reader zeigen sie möglicherweise nicht an.",
   ],
+  pngOption: [
+    "Mieux compresser les images PNG",
+    "Compress PNG images better",
+    "Comprimi meglio le immagini PNG",
+    "Comprimir mejor las imágenes PNG",
+    "PNG-Bilder besser komprimieren",
+  ],
+  pngDescription: [
+    "Aucun pixel ne change, le gain est donc modéré. Compter environ une minute de plus pour un livre très illustré.",
+    "No pixel changes, so the saving is moderate. Allow about a minute more for a heavily illustrated book.",
+    "Nessun pixel cambia, quindi il risparmio è moderato. Può servire circa un minuto in più per un libro molto illustrato.",
+    "Ningún píxel cambia, así que el ahorro es moderado. Puede tardar cerca de un minuto más en un libro muy ilustrado.",
+    "Kein Pixel ändert sich, daher ist die Ersparnis mäßig. Bei einem reich bebilderten Buch kann es etwa eine Minute länger dauern.",
+  ],
   coverOption: [
     "Garder la couverture intacte",
     "Keep the cover unchanged",

@@ -99,8 +99,7 @@ it("uploads the selected preset once, shows real progress, then exposes validate
     "lossless",
     expect.any(Function),
     "optimize",
-    false,
-    false
+    { webp: false, cover: false, png: false }
   );
   expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("42");
   requestMock.mockResolvedValue(success);
@@ -161,8 +160,7 @@ it("analyzes without optimizing and explains the diagnosis in the selected langu
     "balanced",
     expect.any(Function),
     "inspect",
-    false,
-    false
+    { webp: false, cover: false, png: false }
   );
   expect(await screen.findByRole("heading", { name: "Analysis complete" })).toBeTruthy();
   expect(screen.getByText("Your book was not modified.")).toBeTruthy();
@@ -224,6 +222,37 @@ it("says when an analyzed book cannot be optimized and when nothing was found", 
   ).toBeTruthy();
   expect(screen.queryByText("Nothing to report.")).toBeNull();
 });
+it("offers PNG recompression with lossless images only", async () => {
+  const user = userEvent.setup();
+  show();
+  const file = await choose(user);
+  const name = "Compress PNG images better";
+  expect(screen.queryByRole("checkbox", { name })).toBeNull();
+  await user.click(screen.getByRole("radio", { name: /Lossless/ }));
+  await user.click(screen.getByRole("checkbox", { name }));
+  uploadMock.mockResolvedValue({ ...success, preset: "lossless" });
+  requestMock.mockResolvedValue({ ...success, preset: "lossless" });
+  await user.click(screen.getByRole("button", { name: "Optimize my EPUB" }));
+  expect(uploadMock).toHaveBeenLastCalledWith(
+    "private-session",
+    file,
+    "lossless",
+    expect.any(Function),
+    "optimize",
+    { webp: false, cover: false, png: true }
+  );
+  // The choice is not sent with a preset that would refuse it.
+  await user.click(screen.getByRole("radio", { name: /Balanced/ }));
+  await user.click(screen.getByRole("button", { name: "Optimize my EPUB" }));
+  expect(uploadMock).toHaveBeenLastCalledWith(
+    "private-session",
+    file,
+    "balanced",
+    expect.any(Function),
+    "optimize",
+    { webp: false, cover: false, png: false }
+  );
+});
 it("offers WebP conversion except with lossless images, and reports image fidelity", async () => {
   const user = userEvent.setup();
   show();
@@ -257,8 +286,7 @@ it("offers WebP conversion except with lossless images, and reports image fideli
     "balanced",
     expect.any(Function),
     "optimize",
-    true,
-    false
+    { webp: true, cover: false, png: false }
   );
   expect(
     await screen.findByText("Image fidelity checked: 13. Lowest score: 0.91 (1 = identical).")
@@ -355,8 +383,7 @@ it("keeps the cover unchanged on request and checks a book with EPUBCheck only",
     "lossless",
     expect.any(Function),
     "optimize",
-    false,
-    true
+    { webp: false, cover: true, png: false }
   );
   await screen.findByRole("link", { name: /Download/ });
 
@@ -378,8 +405,7 @@ it("keeps the cover unchanged on request and checks a book with EPUBCheck only",
     "lossless",
     expect.any(Function),
     "validate",
-    false,
-    true
+    { webp: false, cover: true, png: false }
   );
   expect(await screen.findByRole("heading", { name: "Valid book" })).toBeTruthy();
   // A check carries no image options and must not clear the user's choices.

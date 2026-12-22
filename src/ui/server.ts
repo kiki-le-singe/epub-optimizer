@@ -30,6 +30,7 @@ interface Job {
   mode: UiMode;
   webp: boolean;
   cover: boolean;
+  png: boolean;
   directory: string;
   owner: Stats;
   state: "uploading" | "running" | "cancelling" | "cancelled" | "success" | "failed";
@@ -100,6 +101,7 @@ export async function startLocalUi(
           mode: job.mode,
           webp: job.webp,
           cover: job.cover,
+          png: job.png,
           state: job.state,
           stage: job.stage,
           summary: job.result?.summary,
@@ -126,8 +128,7 @@ export async function startLocalUi(
     res: ServerResponse,
     preset: Preset,
     mode: UiMode,
-    webp: boolean,
-    cover: boolean
+    images: { webp: boolean; cover: boolean; png: boolean }
   ) => {
     if (busy || current?.downloads) throw new HttpError(409, "busy");
     if (req.headers["content-type"] !== "application/epub+zip")
@@ -153,8 +154,7 @@ export async function startLocalUi(
         name,
         preset,
         mode,
-        webp,
-        cover,
+        ...images,
         directory: next,
         owner: await fs.lstat(next),
         state: "uploading",
@@ -187,8 +187,7 @@ export async function startLocalUi(
           directory: next,
           preset,
           mode,
-          webp,
-          cover,
+          ...images,
           onStage: (stage) => {
             if (runningJob.state === "running") runningJob.stage = stage;
           },
@@ -306,17 +305,17 @@ export async function startLocalUi(
         url.searchParams.getAll("mode").length > 1
       )
         throw new HttpError(400, "unknownMode");
-      const webpValues = url.searchParams.getAll("webp");
-      if (webpValues.length > 1 || (webpValues.length === 1 && webpValues[0] !== "1"))
-        throw new HttpError(400, "invalidOption");
-      const webp = webpValues.length === 1 && mode === "optimize";
-      const coverValues = url.searchParams.getAll("cover");
-      if (coverValues.length > 1 || (coverValues.length === 1 && coverValues[0] !== "1"))
-        throw new HttpError(400, "invalidOption");
-      const cover = coverValues.length === 1 && mode === "optimize";
-      // The lossless preset preserves image bytes; the CLI refuses this combination too.
-      if (webp && preset === "lossless") throw new HttpError(400, "webpLossless");
-      await upload(req, res, preset as Preset, mode as UiMode, webp, cover);
+      const option = (name: string) => {
+        const values = url.searchParams.getAll(name);
+        if (values.length > 1 || (values.length === 1 && values[0] !== "1"))
+          throw new HttpError(400, "invalidOption");
+        return values.length === 1 && mode === "optimize";
+      };
+      const images = { webp: option("webp"), cover: option("cover"), png: option("png") };
+      // The CLI refuses these combinations too.
+      if (images.webp && preset === "lossless") throw new HttpError(400, "webpLossless");
+      if (images.png && preset !== "lossless") throw new HttpError(400, "invalidOption");
+      await upload(req, res, preset as Preset, mode as UiMode, images);
       return;
     }
     const image = /^\/api\/jobs\/([a-f0-9-]{36})\/images\/(\d{1,2})\/(before|after)$/.exec(
