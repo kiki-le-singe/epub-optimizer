@@ -72,6 +72,7 @@ Options:
   --jpg-quality     JPEG compression quality (0-100)        [number] [default: 70]
   --png-quality     PNG compression quality (0-1 scale)     [number] [default: 0.6]
   --min-image-ssim  Minimum SSIM (0-1) for lossy image re-encodes; 0 disables [number] [default: 0.85]
+  --recompress-png  Compress PNG images again without changing any pixel; lossless preset only
   --lang            UI language for labels (e.g. fr, en)    [string] [default: "fr"]
   --fonts           Enable experimental font subsetting      [boolean] [default: false]
   --preset          Optimization preset: balanced, lossless, author
@@ -396,6 +397,29 @@ pnpm optimize -i YourBook.epub -o YourBook-optimized.epub --preserve-cover
 
 The option can also be set as `"preserve-cover": true` in a configuration file.
 A JSON report records the `Verify preserved cover` step.
+
+## Lossless PNG Recompression
+
+`--recompress-png`, available from version 3.28.0, makes PNG files smaller without
+changing any pixel. It works with the `lossless` preset only, because the other
+presets already re-encode PNG images with fewer colors:
+
+```bash
+pnpm optimize:lossless -i YourBook.epub -o YourBook-optimized.epub --recompress-png
+```
+
+- Only the compressed pixel data is rewritten, at the highest zlib level, then read
+  back and compared. Transparency, bit depth, palette, color profile and metadata
+  chunks are copied as they are. Apple's `iDOT` index is dropped, because it
+  describes the old compressed data.
+- The original file is kept when the result is not smaller, for animated PNGs, for
+  images above 256 MiB of pixels, and for unusual files, such as those that carry a
+  signature of their content.
+- `--preserve-cover` also applies to a PNG cover.
+- The saving depends on how well the images were compressed before. On the 60 MB
+  example book, the output was 52.1 MB instead of 60.0 MB, and the run took 23
+  seconds instead of 4 (single local run on macOS ARM64 with Node 24). For a much
+  smaller file, use a preset that accepts visually close images.
 
 ## WebP Conversion
 

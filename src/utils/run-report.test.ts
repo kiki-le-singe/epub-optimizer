@@ -69,6 +69,32 @@ describe("pipeline report", () => {
     expect(report.steps[0].messages).toContain("recoverable warning");
   });
 
+  it("lists what strict mode refused, within limits", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const report = createPipelineReport({
+      input: "in.epub",
+      output: "out.epub",
+      preset: "balanced",
+      strict: true,
+    });
+    const reject = (...messages: string[]) =>
+      runReportedStep(report, "images", true, () => {
+        for (const message of messages) reportWarning(message);
+      }).then(
+        () => "",
+        (error: Error) => error.message
+      );
+    expect(await reject("⚠️ Damaged image a.png\n  second line")).toBe(
+      "Strict mode rejected 1 warning/error message(s):\n- Damaged image a.png second line"
+    );
+    expect(await reject("a", "b", "c", "d", "e")).toBe(
+      "Strict mode rejected 5 warning/error message(s):\n- a\n- b\n- c\n- and 2 more"
+    );
+    expect((await reject("😀".repeat(5000))).endsWith(`${"😀".repeat(300)}…`)).toBe(true);
+    // The step keeps every message in full.
+    expect(report.steps[1]?.messages).toEqual(["a", "b", "c", "d", "e"]);
+  });
+
   it("does not mistake words in filenames for processing warnings", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     const report = createPipelineReport({

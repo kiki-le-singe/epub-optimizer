@@ -9,6 +9,7 @@ import { DEFAULT_MIN_IMAGE_SSIM, imageSsim } from "../utils/image-quality.js";
 import type { ImageQualityRecord } from "../utils/image-quality-record.js";
 import { findDeclaredCovers } from "../utils/epub-cover.js";
 import { isAnimatedPng } from "../utils/png-animation.js";
+import { describeDamagedImage } from "../utils/image-check.js";
 import {
   collectFiles,
   commitConversions,
@@ -104,7 +105,8 @@ async function convertOne(
   } catch (error) {
     await fs.remove(targetFile).catch(() => {});
     reportWarning(
-      `Skipping WebP conversion for ${name}: ${error instanceof Error ? error.message : String(error)}`
+      (await describeDamagedImage(sourceFile, toContentRel(contentDir, sourceFile))) ??
+        `Skipping WebP conversion for ${name}: ${error instanceof Error ? error.message : String(error)}`
     );
     return null;
   }

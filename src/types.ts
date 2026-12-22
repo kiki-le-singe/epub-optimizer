@@ -62,6 +62,9 @@ export interface Args {
   /** Opt-in conversion of PNG/JPEG images to WebP (EPUB 3 only). */
   "convert-webp"?: boolean;
   convertWebp?: boolean;
+  /** Opt-in: compress PNG pixel data again without changing it (lossless preset only). */
+  "recompress-png"?: boolean;
+  recompressPng?: boolean;
   "lazy-loading": boolean;
   lazyLoading: boolean;
   lossless: boolean;

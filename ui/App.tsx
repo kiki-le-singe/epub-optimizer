@@ -26,6 +26,7 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
   const [preset, setPreset] = useState<Preset>("balanced");
   const [webp, setWebp] = useState(false);
   const [cover, setCover] = useState(false);
+  const [png, setPng] = useState(false);
   const [job, setJob] = useState<Job | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadPercent, setUploadPercent] = useState(0);
@@ -86,6 +87,7 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
           if ((value!.mode ?? "optimize") === "optimize") {
             setWebp(value!.webp === true);
             setCover(value!.cover === true);
+            setPng(value!.png === true);
           }
           timer = setTimeout(() => {
             void refresh();
@@ -127,15 +129,11 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
     setUploadPercent(0);
     try {
       setJob(
-        await upload(
-          token,
-          file,
-          preset,
-          setUploadPercent,
-          mode,
-          webp && preset !== "lossless",
-          cover
-        )
+        await upload(token, file, preset, setUploadPercent, mode, {
+          webp: webp && preset !== "lossless",
+          cover,
+          png: png && preset === "lossless",
+        })
       );
     } catch (value) {
       showError(value);
@@ -197,6 +195,8 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
                 setWebp={setWebp}
                 cover={cover}
                 setCover={setCover}
+                png={png}
+                setPng={setPng}
                 busy={busy}
                 hasFile={!!file}
                 start={(mode) => {

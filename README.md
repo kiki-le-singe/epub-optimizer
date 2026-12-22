@@ -43,7 +43,8 @@ savings come from raster images, so results scale with how image-heavy a book is
 - `--convert-webp` is optional and off by default: older e-readers may not display WebP. See
   [WebP Conversion](docs/CLI.md#webp-conversion).
 - `lossless` keeps image bytes unchanged, so the file barely changes: it only saves on text,
-  CSS and packaging.
+  CSS and packaging. Add `--recompress-png` to compress PNG files better without changing any
+  pixel: see [Lossless PNG Recompression](docs/CLI.md#lossless-png-recompression).
 
 Memory was observed, not bounded by design. In earlier local runs of the `balanced` preset on
 this book (v3.8.0, Node.js 25, Java 25, default image concurrency), the Node.js process peaked
@@ -75,14 +76,14 @@ process. Memory depends mainly on image dimensions and
 
 ```bash
 docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD:/epub-files" \
-  boopykiki/epub-optimizer:3.26.0 \
+  boopykiki/epub-optimizer:3.27.0 \
   -i YourBook.epub -o YourBook-optimized.epub --strict --clean
 ```
 
 This command uses a macOS/Linux shell and runs with your host UID/GID so the output folder stays writable.
 The image ships Node.js, Java, and EPUBCheck pre-installed and supports amd64 and arm64 (Apple Silicon).
 It is published on [Docker Hub](https://hub.docker.com/r/boopykiki/epub-optimizer)
-and GHCR (`ghcr.io/kiki-le-singe/epub-optimizer:3.26.0`). Both registries serve the
+and GHCR (`ghcr.io/kiki-le-singe/epub-optimizer:3.27.0`). Both registries serve the
 same tested release digest. No npm, Java or EPUBCheck installation is needed on
 the host when using Docker. For a background drop folder, see [Docker / NAS setup](docs/NAS.md).
 
@@ -316,6 +317,10 @@ missing or unreadable validation totals. Totals come from JSON, with the native
 text summary retained as a compatibility fallback when detailed JSON diagnostics
 are unavailable. A nonzero validator exit or timeout always fails validation.
 
+The error lists what was refused. When an image step meets a damaged or incomplete
+image, it names its path in the book; without `--strict` the image is kept
+unchanged and the problem is only printed. `--doctor` finds such images before you optimize.
+
 CI and Docker pin EPUBCheck 5.4.0 and its sha256 checksum centrally in `scripts/install-epubcheck.sh` (single source of truth); the download is verified against the checksum before installation.
 
 ## Docker
@@ -357,20 +362,21 @@ Compose, file permissions and troubleshooting.
 
 ### Modes and Presets
 
-| Behavior                           | `balanced` | `lossless` | `author` |
-| ---------------------------------- | ---------- | ---------- | -------- |
-| HTML/CSS/JavaScript minification   | Yes        | Yes        | Yes      |
-| SVG optimization                   | Yes        | Yes        | Yes      |
-| PNG-to-JPEG conversion             | Yes        | No         | Yes      |
-| Raster image resize/re-encode      | Yes        | No         | Yes      |
-| WebP conversion (`--convert-webp`) | Opt-in     | Refused    | Opt-in   |
-| Default maximum image dimension    | 1600 px    | Disabled   | 1600 px  |
-| Lazy loading                       | No         | No         | Yes      |
-| XHTML repairs                      | No         | No         | Yes      |
-| Author structure workflow          | No         | No         | Yes      |
+| Behavior                                        | `balanced` | `lossless` | `author` |
+| ----------------------------------------------- | ---------- | ---------- | -------- |
+| Lossless PNG recompression (`--recompress-png`) | Refused    | Opt-in     | Refused  |
+| HTML/CSS/JavaScript minification                | Yes        | Yes        | Yes      |
+| SVG optimization                                | Yes        | Yes        | Yes      |
+| PNG-to-JPEG conversion                          | Yes        | No         | Yes      |
+| Raster image resize/re-encode                   | Yes        | No         | Yes      |
+| WebP conversion (`--convert-webp`)              | Opt-in     | Refused    | Opt-in   |
+| Default maximum image dimension                 | 1600 px    | Disabled   | 1600 px  |
+| Lazy loading                                    | No         | No         | Yes      |
+| XHTML repairs                                   | No         | No         | Yes      |
+| Author structure workflow                       | No         | No         | Yes      |
 
 - `balanced` is the default generic preset. It optimizes content and images without applying XHTML repairs or author structure changes.
-- `lossless` means no lossy raster processing. Text, CSS, JavaScript, and SVG files are still optimized, so the output is not byte-for-byte identical to the input.
+- `lossless` means no lossy raster processing. Raster files stay byte-for-byte identical unless you add `--recompress-png`, which changes how PNG pixels are compressed, never the pixels. Text, CSS, JavaScript, and SVG files are still optimized, so the output is not byte-for-byte identical to the input.
 - `author` runs this project's complete Pages/manual-summary workflow and is equivalent to `pnpm optimize:author`.
 - `--repair` explicitly enables the potentially modifying XHTML repair passes.
 - XHTML repair preserves valid scripts and text directly inside `<body>`; it does not remove scripting from an EPUB. XHTML normalization also preserves quoted attributes and markup-like strings inside scripts.
