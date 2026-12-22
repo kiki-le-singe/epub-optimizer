@@ -25,6 +25,12 @@ const pkg = JSON.parse(await fs.readFile(path.join(repo, "package.json"), "utf8"
   pnpm?: { auditConfig?: { ignoreGhsas?: string[] } };
 };
 
+/**
+ * Reviewed advisories that repository overrides fix, but that npm users still receive because
+ * overrides are not inherited. They stay blocking for the repository (docs/RELEASING.md).
+ */
+const CONSUMER_ONLY_GHSAS = ["GHSA-wp8c-jm64-5g84"];
+
 function run(command: string, args: string[], cwd: string, env = process.env): string {
   const result = spawnSync(command, args, {
     cwd,
@@ -174,8 +180,12 @@ async function main(): Promise<void> {
         type: "module",
         packageManager: pkg.packageManager,
         dependencies: { [pkg.name]: `file:${archive}` },
-        // Same reviewed audit exceptions as the repository (docs/RELEASING.md); overrides are not inherited.
-        pnpm: { auditConfig: pkg.pnpm?.auditConfig },
+        // The repository's reviewed audit exceptions, plus those its overrides already fix.
+        pnpm: {
+          auditConfig: {
+            ignoreGhsas: [...(pkg.pnpm?.auditConfig?.ignoreGhsas ?? []), ...CONSUMER_ONLY_GHSAS],
+          },
+        },
       })
     );
     console.log(
