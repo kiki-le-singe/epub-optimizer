@@ -666,6 +666,13 @@ const rows = {
     "Las imágenes representan el {percent} % del archivo: gran potencial de reducción.",
     "Bilder machen {percent} % der Datei aus: hohes Einsparpotenzial.",
   ],
+  findDamagedImages: [
+    "Images abîmées ou incomplètes\u00a0: {count}. Remplacez-les dans le livre d’origine, sinon l’optimisation peut être refusée. Le rapport JSON donne leurs noms.",
+    "Damaged or incomplete images: {count}. Replace them in the source book, or optimization can be refused. The JSON report names them.",
+    "Immagini danneggiate o incomplete: {count}. Sostituiscile nel libro originale, altrimenti l’ottimizzazione può essere rifiutata. Il report JSON ne indica i nomi.",
+    "Imágenes dañadas o incompletas: {count}. Sustitúyelas en el libro original; si no, la optimización puede rechazarse. El informe JSON indica sus nombres.",
+    "Beschädigte oder unvollständige Bilder: {count}. Ersetze sie im Originalbuch, sonst kann die Optimierung abgelehnt werden. Der JSON-Bericht nennt ihre Namen.",
+  ],
   findLargeImages: [
     "Images de plus de 1600 px, redimensionnables\u00a0: {count}.",
     "Images larger than 1600 px that can be resized: {count}.",

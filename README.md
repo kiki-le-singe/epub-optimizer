@@ -316,6 +316,10 @@ missing or unreadable validation totals. Totals come from JSON, with the native
 text summary retained as a compatibility fallback when detailed JSON diagnostics
 are unavailable. A nonzero validator exit or timeout always fails validation.
 
+The error lists what was refused. When an image step meets a damaged or incomplete
+image, it names its path in the book; without `--strict` the image is kept
+unchanged and the problem is only printed. `--doctor` finds such images before you optimize.
+
 CI and Docker pin EPUBCheck 5.4.0 and its sha256 checksum centrally in `scripts/install-epubcheck.sh` (single source of truth); the download is verified against the checksum before installation.
 
 ## Docker
