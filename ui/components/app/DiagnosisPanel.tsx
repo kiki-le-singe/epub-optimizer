@@ -37,6 +37,9 @@ export function DiagnosisPanel({
     ...(has("png-conversion-candidates")
       ? [finding(false, t("findPngCandidates", { count: images.pngCandidates }))]
       : []),
+    ...(has("unused-images")
+      ? [finding(false, t("findUnusedImages", { count: images.unused }))]
+      : []),
     ...(has("webp-images") ? [finding(false, t("findWebp", { count: images.webp }))] : []),
   ];
   const accessibility: Finding[] = [

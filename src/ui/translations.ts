@@ -673,6 +673,13 @@ const rows = {
     "Imágenes dañadas o incompletas: {count}. Sustitúyelas en el libro original; si no, la optimización puede rechazarse. El informe JSON indica sus nombres.",
     "Beschädigte oder unvollständige Bilder: {count}. Ersetze sie im Originalbuch, sonst kann die Optimierung abgelehnt werden. Der JSON-Bericht nennt ihre Namen.",
   ],
+  findUnusedImages: [
+    "Images apparemment inutilisées\u00a0: {count}. Le rapport JSON donne leurs noms\u00a0; vérifiez-les avant de les retirer du livre d’origine.",
+    "Images that appear unused: {count}. The JSON report names them; check them before removing them from the source book.",
+    "Immagini apparentemente inutilizzate: {count}. Il report JSON ne indica i nomi; verificale prima di toglierle dal libro originale.",
+    "Imágenes aparentemente sin usar: {count}. El informe JSON indica sus nombres; compruébalas antes de quitarlas del libro original.",
+    "Anscheinend unbenutzte Bilder: {count}. Der JSON-Bericht nennt ihre Namen; prüfe sie, bevor du sie aus dem Originalbuch entfernst.",
+  ],
   findLargeImages: [
     "Images de plus de 1600 px, redimensionnables\u00a0: {count}.",
     "Images larger than 1600 px that can be resized: {count}.",

@@ -135,6 +135,32 @@ describe("EPUB doctor", () => {
     );
   });
 
+  it("lists images that no file mentions, without treating them as a warning", async () => {
+    const root = await createExtractedFixture();
+    const options = { input: "fixture.epub", archiveBytes: 1024 * 1024 };
+    const opf = path.join(root, "OPS/content.opf");
+    await fs.writeFile(path.join(root, "OPS/images/old.png"), await createOpaquePng(20, 20));
+    await fs.writeFile(
+      opf,
+      (await fs.readFile(opf, "utf8")).replace(
+        "</manifest>",
+        '<item id="old" href="images/old.png" media-type="image/png"/></manifest>'
+      )
+    );
+    const report = await inspectExtractedEpub(root, options);
+    if (!report.analysisComplete) throw new Error("Expected a complete diagnosis");
+    // b/photo.png shares its name with a used image, so it is not reported.
+    expect(report.images.unused?.map(({ href }) => href)).toEqual(["images/old.png"]);
+    expect(report.risks).toContainEqual(
+      expect.objectContaining({ level: "info", code: "unused-images" })
+    );
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    printDoctorReport(report);
+    expect(log.mock.calls.flat().join("\n")).toContain(
+      "Images that appear unused:\n- images/old.png: "
+    );
+  });
+
   it("reports the declared cover with its format, size and declaration", async () => {
     const root = await createExtractedFixture();
     const opf = path.join(root, "OPS/content.opf");
