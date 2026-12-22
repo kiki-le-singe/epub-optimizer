@@ -291,8 +291,12 @@ it("passes WebP conversion to the optimizer only when asked, never to the doctor
   expect(await args({ webp: true, mode: "inspect" })).not.toContain("--convert-webp");
 });
 
-it("passes --preserve-cover to the optimizer only when asked", async () => {
-  const args = async (options: { cover?: boolean; mode?: "inspect" | "validate" }) => {
+it("passes the cover and PNG options to the optimizer only when asked", async () => {
+  const args = async (options: {
+    cover?: boolean;
+    png?: boolean;
+    mode?: "inspect" | "validate";
+  }) => {
     const { dir } = await fixture();
     const script = path.join(dir, "fixture.cjs");
     await fs.writeFile(
@@ -310,6 +314,9 @@ it("passes --preserve-cover to the optimizer only when asked", async () => {
   };
   expect(await args({ cover: true })).toContain("--preserve-cover");
   expect(await args({})).not.toContain("--preserve-cover");
+  expect(await args({ png: true })).toContain("--recompress-png");
+  expect(await args({})).not.toContain("--recompress-png");
+  expect(await args({ png: true, mode: "inspect" })).not.toContain("--recompress-png");
   expect(await args({ cover: true, mode: "inspect" })).not.toContain("--preserve-cover");
   expect(await args({ cover: true, mode: "validate" })).toEqual([
     "--validate-only",

@@ -16,6 +16,7 @@ import { detectEpubFeatures } from "../utils/epub-features.js";
 import { assertNoInternalDtdSubsets } from "../utils/xml-dtd.js";
 import { resolvePngBackground } from "../utils/pipeline-options.js";
 import { convertToWebp } from "./webp-converter.js";
+import { recompressPngFiles } from "./png-recompressor.js";
 import { resolveMinImageSsim } from "../utils/image-quality.js";
 import type { ImageQualityRecord } from "../utils/image-quality-record.js";
 import { findDeclaredCovers } from "../utils/epub-cover.js";
@@ -186,6 +187,19 @@ export async function processEpubContent(
     reportInfo("🖼️  Optimized image files");
   } else {
     skipStep("Optimize images", "Disabled by lossless preset.");
+  }
+
+  // 5b. The lossless preset can still compress the pixel data of PNGs better.
+  if (resolvedArgs.lossless && resolvedArgs.recompressPng) {
+    await runStep("Recompress PNG", () =>
+      recompressPngFiles(resolvedArgs.temp, {
+        concurrency: resolvedArgs.imageConcurrency,
+        skip: preserved,
+      })
+    );
+    reportInfo("🖼️  Recompressed PNG images without changing their pixels");
+  } else {
+    skipStep("Recompress PNG", "Enable with --recompress-png (lossless preset only).");
   }
 
   // 6. Optimize SVGs

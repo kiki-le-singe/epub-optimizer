@@ -1737,6 +1737,32 @@ async function main(): Promise<void> {
     }
     await assertLosslessOutput(lossless.outputEpub, runDir);
 
+    assertStepStatus(lossless.report, "Recompress PNG", "skipped");
+
+    // Same preset with PNG recompression: a smaller file with identical pixels.
+    const recompressed = await runPnpmWorkflowCase(
+      runDir,
+      inputEpub,
+      "lossless-png",
+      "optimize:lossless",
+      true,
+      ["--clean", "--strict", "--recompress-png"]
+    );
+    assertStepStatus(recompressed.report, "Recompress PNG", "success");
+    await assertLosslessOutput(recompressed.outputEpub, runDir);
+    const [sourcePhoto, recompressedPhoto] = await Promise.all(
+      [inputEpub, recompressed.outputEpub].map(async (file) => {
+        const archive = await unzipper.Open.file(file);
+        return archive.files.find((entry) => entry.path.endsWith("images/photo.png"))!.buffer();
+      })
+    );
+    const pixels = (file: Buffer) => sharp(file).raw().toBuffer();
+    if (
+      recompressedPhoto!.length >= sourcePhoto!.length ||
+      !(await pixels(recompressedPhoto!)).equals(await pixels(sourcePhoto!))
+    )
+      throw new Error("PNG recompression E2E: expected a smaller photo.png with the same pixels.");
+
     // EPUBCheck must accept WebP resources in an EPUB 3 package; the cover keeps its format.
     const webp = await runPnpmWorkflowCase(runDir, inputEpub, "webp", "optimize", true, [
       "--strict",

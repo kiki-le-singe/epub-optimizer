@@ -12,6 +12,7 @@ export interface Job {
   mode?: UiMode;
   webp?: boolean;
   cover?: boolean;
+  png?: boolean;
   state: "uploading" | "running" | "cancelling" | "success" | "failed" | "cancelled";
   stage: string;
   summary?: UiSummary;
@@ -21,6 +22,12 @@ export interface Job {
   error?: string;
   errorCode?: UiKey;
   reports?: { json: boolean; html: boolean };
+}
+export interface ImageOptions {
+  webp: boolean;
+  cover: boolean;
+  /** Recompress PNG images without changing pixels; lossless preset only. */
+  png: boolean;
 }
 export class ApiError extends Error {
   readonly code?: UiKey;
@@ -45,13 +52,16 @@ export function upload(
   preset: Preset,
   progress: (value: number) => void,
   mode: UiMode = "optimize",
-  webp = false,
-  cover = false
+  images?: ImageOptions
 ): Promise<Job> {
   const query =
     "preset=" +
     preset +
-    (mode === "optimize" ? (webp ? "&webp=1" : "") + (cover ? "&cover=1" : "") : "&mode=" + mode);
+    (mode !== "optimize"
+      ? "&mode=" + mode
+      : (["webp", "cover", "png"] as const)
+          .map((name) => (images?.[name] ? `&${name}=1` : ""))
+          .join(""));
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", "/api/jobs?" + query);

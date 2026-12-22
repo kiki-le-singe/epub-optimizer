@@ -23,6 +23,11 @@ smaller files for EPUB 3 books, but older e-readers may not display WebP images:
 test the result on the readers you target. It is not available with the Lossless
 images preset. See [WebP Conversion](CLI.md#webp-conversion).
 
+**Compress PNG images better** appears with the Lossless images preset. No pixel
+changes, so the saving is moderate; a heavily illustrated book can take about a
+minute longer. See [Lossless PNG Recompression](CLI.md#lossless-png-recompression).
+This option is available from version 3.28.0.
+
 **Keep the cover unchanged** is another optional checkbox, off by default. The
 cover declared by the book is neither resized nor converted, and the optimizer
 checks that its bytes are identical before validation. It works with every preset

@@ -9,6 +9,7 @@ describe("resolvePipelineOptions", () => {
       repair: false,
       convertPng: true,
       convertWebp: false,
+      recompressPng: false,
       lazyLoading: false,
       maxImageDim: 1600,
       lossless: false,

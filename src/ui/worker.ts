@@ -306,6 +306,8 @@ export function runUiWorker(options: {
   webp?: boolean;
   /** Keep the declared cover byte for byte; optimize mode only. */
   cover?: boolean;
+  /** Recompress PNG images without changing pixels; lossless preset, optimize mode only. */
+  png?: boolean;
   onStage: (name: string) => void;
   pipelinePath?: string;
   timeoutMs?: number;
@@ -356,6 +358,7 @@ export function runUiWorker(options: {
             "report.html",
             ...(options.webp ? ["--convert-webp"] : []),
             ...(options.cover ? ["--preserve-cover"] : []),
+            ...(options.png ? ["--recompress-png"] : []),
           ],
     {
       cwd: options.directory,

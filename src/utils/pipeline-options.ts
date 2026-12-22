@@ -6,6 +6,7 @@ interface RawPipelineOptions {
   repair?: boolean;
   convertPng?: boolean;
   convertWebp?: boolean;
+  recompressPng?: boolean;
   lazyLoading?: boolean;
   maxImageDim?: number;
   pngBackground?: string;
@@ -19,6 +20,7 @@ export interface ResolvedPipelineOptions {
   repair: boolean;
   convertPng: boolean;
   convertWebp: boolean;
+  recompressPng: boolean;
   lazyLoading: boolean;
   maxImageDim: number;
   lossless: boolean;
@@ -54,6 +56,9 @@ export function resolvePipelineOptions(options: RawPipelineOptions): ResolvedPip
   // A format change cannot preserve original image bytes.
   if (lossless && options.convertWebp === true)
     throw new Error("--convert-webp cannot be combined with the lossless preset.");
+  // The other presets already re-encode PNGs, with fewer colors.
+  if (!lossless && options.recompressPng === true)
+    throw new Error("--recompress-png requires the lossless preset (--preset lossless).");
 
   return {
     preset: options.preset,
@@ -61,6 +66,7 @@ export function resolvePipelineOptions(options: RawPipelineOptions): ResolvedPip
     repair: options.repair === true || authorWorkflow,
     convertPng: options.convertPng ?? !lossless,
     convertWebp: options.convertWebp === true,
+    recompressPng: options.recompressPng === true,
     lazyLoading: options.lazyLoading ?? authorWorkflow,
     maxImageDim: options.maxImageDim ?? (lossless ? 0 : 1600),
     lossless,
@@ -79,6 +85,8 @@ export function applyPipelineOptions(args: Args): Args {
     convertPng: resolved.convertPng,
     "convert-webp": resolved.convertWebp,
     convertWebp: resolved.convertWebp,
+    "recompress-png": resolved.recompressPng,
+    recompressPng: resolved.recompressPng,
     "lazy-loading": resolved.lazyLoading,
     lazyLoading: resolved.lazyLoading,
     "max-image-dim": resolved.maxImageDim,
