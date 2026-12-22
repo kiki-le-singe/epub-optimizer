@@ -26,6 +26,9 @@ export function DiagnosisPanel({
     ...(has("missing-references")
       ? [finding(true, t("findMissingReferences", { count: diagnosis.missingReferences }))]
       : []),
+    ...(has("damaged-images")
+      ? [finding(true, t("findDamagedImages", { count: images.damaged }))]
+      : []),
     ...(has("missing-epub3-nav") ? [finding(true, t("findMissingNav"))] : []),
     ...(has("image-heavy") ? [finding(false, t("findImageHeavy", { percent: share ?? "" }))] : []),
     ...(has("large-raster-images")
@@ -33,6 +36,9 @@ export function DiagnosisPanel({
       : []),
     ...(has("png-conversion-candidates")
       ? [finding(false, t("findPngCandidates", { count: images.pngCandidates }))]
+      : []),
+    ...(has("unused-images")
+      ? [finding(false, t("findUnusedImages", { count: images.unused }))]
       : []),
     ...(has("webp-images") ? [finding(false, t("findWebp", { count: images.webp }))] : []),
   ];

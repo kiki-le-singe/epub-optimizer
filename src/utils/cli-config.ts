@@ -31,6 +31,7 @@ const booleans = new Set([
   "convert-png",
   "preserve-cover",
   "convert-webp",
+  "recompress-png",
   "lazy-loading",
   "strict",
   "profile",

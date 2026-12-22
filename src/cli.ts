@@ -175,6 +175,12 @@ async function parseArguments(): Promise<Args> {
       type: "boolean",
       default: false,
     })
+    .option("recompress-png", {
+      describe:
+        "Compress PNG images again without changing any pixel; slower (lossless preset only)",
+      type: "boolean",
+      default: false,
+    })
     .option("png-background", {
       describe:
         "Flatten eligible transparent PNGs onto an opaque #RRGGBB color before JPEG conversion",

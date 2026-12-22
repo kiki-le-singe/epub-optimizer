@@ -12,6 +12,10 @@ import { collectEpubContentMetrics, type EpubContentMetrics } from "./epub-integ
 import { getContentPath, getOPFPath, getTOCFiles, parseOPF } from "./epub-utils.js";
 import { resolvePathInside } from "./path-safety.js";
 import { findDeclaredCovers, type CoverDeclaration } from "./epub-cover.js";
+import pLimit from "p-limit";
+import { DEFAULT_FILE_CONCURRENCY } from "./files.js";
+import { CHECKED_IMAGE_TYPES, findImageDamage } from "./image-check.js";
+import { findUnusedImages } from "./unused-images.js";
 import { collectEpubAccessibility, type EpubAccessibilityReport } from "./epub-accessibility.js";
 
 export interface DoctorImage {
@@ -22,6 +26,11 @@ export interface DoctorImage {
   height?: number;
   hasAlpha?: boolean;
   exists: boolean;
+}
+
+export interface DamagedImage {
+  href: string;
+  reason: string;
 }
 
 export interface DoctorRisk {
@@ -70,6 +79,10 @@ export interface EpubDoctorReport extends DoctorReportBase {
     duplicateBasenames: Array<{ basename: string; hrefs: string[] }>;
     largeRasterImages: DoctorImage[];
     opaquePngCandidates: DoctorImage[];
+    /** Raster images that cannot be decoded completely, with the reason. */
+    damaged: DamagedImage[];
+    /** Images that no file of the book mentions; null when scripts could build image names. */
+    unused: DoctorImage[] | null;
   };
   /** Cover images declared by the OPF (EPUB 3 property and/or EPUB 2 meta). */
   covers: Array<DoctorImage & { declaredBy: CoverDeclaration[] }>;
@@ -150,12 +163,19 @@ async function readImageDetails(item: ManifestImageItem): Promise<DoctorImage> {
   return image;
 }
 
+interface ManifestImages {
+  images: DoctorImage[];
+  damaged: DamagedImage[];
+  unused: DoctorImage[] | null;
+  compressedBytes?: number;
+}
+
 async function collectManifestImages(
   epubDir: string,
   opfPath: string,
   $opf: cheerio.CheerioAPI,
   archiveEntries?: ReadonlyMap<string, number>
-): Promise<{ images: DoctorImage[]; compressedBytes?: number }> {
+): Promise<ManifestImages> {
   const opfDir = path.dirname(opfPath);
   const items: ManifestImageItem[] = [];
 
@@ -177,6 +197,19 @@ async function collectManifestImages(
   }
 
   const images = await Promise.all(items.map((item) => readImageDetails(item)));
+  const limit = pLimit(DEFAULT_FILE_CONCURRENCY);
+  const checked = new Map<string, string>();
+  items.forEach((item, index) => {
+    if (item.filePath && images[index]?.exists && CHECKED_IMAGE_TYPES.has(item.mediaType))
+      checked.set(item.filePath, checked.get(item.filePath) ?? item.href);
+  });
+  const damaged = (
+    await Promise.all(
+      [...checked].map(([file, href]) =>
+        limit(async () => ({ href, reason: await findImageDamage(file) }))
+      )
+    )
+  ).filter((image): image is DamagedImage => image.reason !== undefined);
   const imagePaths = new Set(
     items.flatMap((item, index) =>
       item.filePath && images[index]?.exists
@@ -189,13 +222,21 @@ async function collectManifestImages(
     archiveEntries && sizes.every((size) => size !== undefined)
       ? sizes.reduce<number>((sum, size) => sum + (size ?? 0), 0)
       : undefined;
-  return { images, compressedBytes };
+  const existing = new Map(
+    items.flatMap((item, index) =>
+      item.filePath && images[index]?.exists ? [[item.filePath, images[index]] as const] : []
+    )
+  );
+  const unusedFiles = await findUnusedImages(epubDir, opfPath, $opf, new Set(existing.keys()));
+  const unused =
+    unusedFiles &&
+    [...existing].filter(([file]) => unusedFiles.has(file)).map(([, image]) => image);
+  return { images, damaged, unused, compressedBytes };
 }
 
 function summarizeImages(
-  images: DoctorImage[],
-  archiveBytes: number,
-  compressedBytes?: number
+  { images, damaged, unused, compressedBytes }: ManifestImages,
+  archiveBytes: number
 ): EpubDoctorReport["images"] {
   const byMediaType: Record<string, { count: number; bytes: number }> = {};
   const basenameGroups = new Map<string, string[]>();
@@ -233,6 +274,8 @@ function summarizeImages(
       (image) =>
         image.mediaType === "image/png" && image.bytes >= 200 * 1024 && image.hasAlpha === false
     ),
+    damaged,
+    unused,
   };
 }
 
@@ -245,6 +288,14 @@ function buildRisks(report: Omit<EpubDoctorReport, "risks" | "accessibility">): 
       "warning",
       "missing-references",
       `${report.references.missing} internal reference(s) are missing.`
+    );
+  }
+  if (report.images.damaged.length > 0) {
+    addRisk(
+      risks,
+      "warning",
+      "damaged-images",
+      `${report.images.damaged.length} image(s) are damaged or incomplete. Replace them in the source book: strict optimization can refuse them.`
     );
   }
   if (!report.navigation.hasEpub3Nav) {
@@ -293,6 +344,15 @@ function buildRisks(report: Omit<EpubDoctorReport, "risks" | "accessibility">): 
       epub3
         ? `${webp} WebP image(s): older reading systems and some conversion services may not display them.`
         : `${webp} WebP image(s) in a package that is not EPUB 3: WebP is not a core image type there and many reading systems will not display them.`
+    );
+  }
+  if (report.images.unused?.length) {
+    const bytes = report.images.unused.reduce((sum, image) => sum + image.bytes, 0);
+    addRisk(
+      risks,
+      "info",
+      "unused-images",
+      `${report.images.unused.length} image(s) (${formatBytes(bytes)}) appear unused: no text, style sheet or navigation file mentions them. Check them before removing them from the source book; they are never removed automatically.`
     );
   }
   if (report.images.duplicateBasenames.length > 0) {
@@ -355,11 +415,7 @@ export async function inspectExtractedEpub(
     $opf,
     options.archiveEntries
   );
-  const images = summarizeImages(
-    manifestImages.images,
-    options.archiveBytes,
-    manifestImages.compressedBytes
-  );
+  const images = summarizeImages(manifestImages, options.archiveBytes);
   const reportWithoutRisks = {
     analysisComplete: true as const,
     optimization: { blocked: false, blockers: [] },
@@ -448,6 +504,22 @@ export function printDoctorReport(report: DoctorReport): void {
       const dimensions = image.width && image.height ? `, ${image.width}x${image.height}` : "";
       reportInfo(`- ${image.href}: ${formatBytes(image.bytes)}${dimensions}`);
     }
+  }
+
+  if (report.images.damaged.length > 0) {
+    reportInfo("Damaged or incomplete images:");
+    for (const image of report.images.damaged.slice(0, 10))
+      reportInfo(`- ${image.href}: ${image.reason}`);
+    if (report.images.damaged.length > 10)
+      reportInfo(`- ... ${report.images.damaged.length - 10} more`);
+  }
+
+  if (report.images.unused?.length) {
+    reportInfo("Images that appear unused:");
+    for (const image of report.images.unused.slice(0, 10))
+      reportInfo(`- ${image.href}: ${formatBytes(image.bytes)}`);
+    if (report.images.unused.length > 10)
+      reportInfo(`- ... ${report.images.unused.length - 10} more`);
   }
 
   if (report.references.missingTargets.length > 0) {

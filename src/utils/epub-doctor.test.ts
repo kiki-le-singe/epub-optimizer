@@ -109,6 +109,58 @@ describe("EPUB doctor", () => {
       expect.arrayContaining(["large-raster-images", "duplicate-image-basenames"])
     );
   });
+  it("names images that cannot be decoded completely", async () => {
+    const root = await createExtractedFixture();
+    const options = { input: "fixture.epub", archiveBytes: 1024 * 1024 };
+    const healthy = await inspectExtractedEpub(root, options);
+    if (!healthy.analysisComplete) throw new Error("Expected a complete diagnosis");
+    expect(healthy.images.damaged).toEqual([]);
+    expect(healthy.risks.map((risk) => risk.code)).not.toContain("damaged-images");
+
+    const file = path.join(root, "OPS/images/b/photo.png");
+    const bytes = await fs.readFile(file);
+    await fs.writeFile(file, bytes.subarray(0, bytes.length / 2));
+    const report = await inspectExtractedEpub(root, options);
+    if (!report.analysisComplete) throw new Error("Expected a complete diagnosis");
+    expect(report.images.damaged).toEqual([
+      { href: "images/b/photo.png", reason: "its data is incomplete or corrupt" },
+    ]);
+    expect(report.risks).toContainEqual(
+      expect.objectContaining({ level: "warning", code: "damaged-images" })
+    );
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    printDoctorReport(report);
+    expect(log.mock.calls.flat().join("\n")).toContain(
+      "Damaged or incomplete images:\n- images/b/photo.png: "
+    );
+  });
+
+  it("lists images that no file mentions, without treating them as a warning", async () => {
+    const root = await createExtractedFixture();
+    const options = { input: "fixture.epub", archiveBytes: 1024 * 1024 };
+    const opf = path.join(root, "OPS/content.opf");
+    await fs.writeFile(path.join(root, "OPS/images/old.png"), await createOpaquePng(20, 20));
+    await fs.writeFile(
+      opf,
+      (await fs.readFile(opf, "utf8")).replace(
+        "</manifest>",
+        '<item id="old" href="images/old.png" media-type="image/png"/></manifest>'
+      )
+    );
+    const report = await inspectExtractedEpub(root, options);
+    if (!report.analysisComplete) throw new Error("Expected a complete diagnosis");
+    // b/photo.png shares its name with a used image, so it is not reported.
+    expect(report.images.unused?.map(({ href }) => href)).toEqual(["images/old.png"]);
+    expect(report.risks).toContainEqual(
+      expect.objectContaining({ level: "info", code: "unused-images" })
+    );
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    printDoctorReport(report);
+    expect(log.mock.calls.flat().join("\n")).toContain(
+      "Images that appear unused:\n- images/old.png: "
+    );
+  });
+
   it("reports the declared cover with its format, size and declaration", async () => {
     const root = await createExtractedFixture();
     const opf = path.join(root, "OPS/content.opf");
