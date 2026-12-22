@@ -193,7 +193,7 @@ it("runs a read-only analysis job that exposes a diagnosis but never an EPUB dow
     archiveBytes: 10,
     documents: 1,
     missingReferences: 0,
-    images: { count: 1, archivePercent: 80, large: 0, pngCandidates: 0, webp: 0 },
+    images: { count: 1, archivePercent: 80, large: 0, pngCandidates: 0, webp: 0, damaged: 0 },
     accessibility: {
       documents: 1,
       documentsWithoutLanguage: 0,

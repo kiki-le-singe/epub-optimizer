@@ -64,6 +64,7 @@ export const UI_FINDING_CODES = [
   "internal-dtd",
   "drm",
   "missing-references",
+  "damaged-images",
   "missing-epub3-nav",
   "image-heavy",
   "large-raster-images",
@@ -90,6 +91,7 @@ export interface UiDiagnosis {
     large: number;
     pngCandidates: number;
     webp: number;
+    damaged: number;
   };
   accessibility: {
     documents: number;
@@ -191,6 +193,7 @@ export async function readUiDiagnosis(
           large: length(report.images?.largeRasterImages),
           pngCandidates: length(report.images?.opaquePngCandidates),
           webp: count(report.images?.byMediaType?.["image/webp"]?.count),
+          damaged: length(report.images?.damaged),
         },
         accessibility: {
           documents: count(a11y.language?.documents),

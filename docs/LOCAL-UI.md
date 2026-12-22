@@ -103,6 +103,8 @@ and downloaded reports retain their original language.
 - One book at a time, up to 256 MiB; one active job per server.
 - Balanced, Lossless images and Author workflow presets. Author workflow can
   adjust book structure and is intended for this project's Pages workflow.
+- When a damaged or incomplete image prevents optimization, the message names it.
+  The analysis also counts such images before you optimize.
 - Strict validation is always enabled. An EPUB is downloadable only after
   successful content checks and EPUBCheck with no errors or warnings.
 - Progress, cancellation, size reduction and report downloads are available.

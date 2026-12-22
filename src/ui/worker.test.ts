@@ -121,11 +121,13 @@ const doctorReport = {
     archivePercent: 72.5,
     largeRasterImages: [{}, {}],
     opaquePngCandidates: [{}],
+    damaged: [{ href: "<b>plan</b>.png", reason: "untrusted" }],
     byMediaType: { "image/webp": { count: 3, bytes: 10 }, "image/png": { count: 1, bytes: 5 } },
     largest: [{ href: "<img src=x onerror=alert(1)>" }],
   },
   risks: [
     { level: "warning", code: "missing-references", message: "<b>untrusted</b>" },
+    { level: "warning", code: "damaged-images", message: "<b>plan</b>.png" },
     { level: "info", code: "image-heavy", message: "text" },
     { level: "info", code: "webp-images", message: "3 WebP image(s)" },
     { level: "info", code: "<script>", message: "unknown code" },
@@ -153,6 +155,7 @@ it("reduces a doctor report to numbers and known codes, without book-derived tex
       blocked: false,
       codes: [
         "missing-references",
+        "damaged-images",
         "image-heavy",
         "webp-images",
         "a11y-images-without-text-alternative",
@@ -160,7 +163,7 @@ it("reduces a doctor report to numbers and known codes, without book-derived tex
       archiveBytes: 5000,
       documents: 3,
       missingReferences: 2,
-      images: { count: 4, archivePercent: 72.5, large: 2, pngCandidates: 1, webp: 3 },
+      images: { count: 4, archivePercent: 72.5, large: 2, pngCandidates: 1, webp: 3, damaged: 1 },
       accessibility: {
         documents: 3,
         documentsWithoutLanguage: 2,

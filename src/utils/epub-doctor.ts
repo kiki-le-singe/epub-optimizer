@@ -12,6 +12,9 @@ import { collectEpubContentMetrics, type EpubContentMetrics } from "./epub-integ
 import { getContentPath, getOPFPath, getTOCFiles, parseOPF } from "./epub-utils.js";
 import { resolvePathInside } from "./path-safety.js";
 import { findDeclaredCovers, type CoverDeclaration } from "./epub-cover.js";
+import pLimit from "p-limit";
+import { DEFAULT_FILE_CONCURRENCY } from "./files.js";
+import { CHECKED_IMAGE_TYPES, findImageDamage } from "./image-check.js";
 import { collectEpubAccessibility, type EpubAccessibilityReport } from "./epub-accessibility.js";
 
 export interface DoctorImage {
@@ -22,6 +25,11 @@ export interface DoctorImage {
   height?: number;
   hasAlpha?: boolean;
   exists: boolean;
+}
+
+export interface DamagedImage {
+  href: string;
+  reason: string;
 }
 
 export interface DoctorRisk {
@@ -70,6 +78,8 @@ export interface EpubDoctorReport extends DoctorReportBase {
     duplicateBasenames: Array<{ basename: string; hrefs: string[] }>;
     largeRasterImages: DoctorImage[];
     opaquePngCandidates: DoctorImage[];
+    /** Raster images that cannot be decoded completely, with the reason. */
+    damaged: DamagedImage[];
   };
   /** Cover images declared by the OPF (EPUB 3 property and/or EPUB 2 meta). */
   covers: Array<DoctorImage & { declaredBy: CoverDeclaration[] }>;
@@ -155,7 +165,7 @@ async function collectManifestImages(
   opfPath: string,
   $opf: cheerio.CheerioAPI,
   archiveEntries?: ReadonlyMap<string, number>
-): Promise<{ images: DoctorImage[]; compressedBytes?: number }> {
+): Promise<{ images: DoctorImage[]; damaged: DamagedImage[]; compressedBytes?: number }> {
   const opfDir = path.dirname(opfPath);
   const items: ManifestImageItem[] = [];
 
@@ -177,6 +187,19 @@ async function collectManifestImages(
   }
 
   const images = await Promise.all(items.map((item) => readImageDetails(item)));
+  const limit = pLimit(DEFAULT_FILE_CONCURRENCY);
+  const checked = new Map<string, string>();
+  items.forEach((item, index) => {
+    if (item.filePath && images[index]?.exists && CHECKED_IMAGE_TYPES.has(item.mediaType))
+      checked.set(item.filePath, checked.get(item.filePath) ?? item.href);
+  });
+  const damaged = (
+    await Promise.all(
+      [...checked].map(([file, href]) =>
+        limit(async () => ({ href, reason: await findImageDamage(file) }))
+      )
+    )
+  ).filter((image): image is DamagedImage => image.reason !== undefined);
   const imagePaths = new Set(
     items.flatMap((item, index) =>
       item.filePath && images[index]?.exists
@@ -189,11 +212,12 @@ async function collectManifestImages(
     archiveEntries && sizes.every((size) => size !== undefined)
       ? sizes.reduce<number>((sum, size) => sum + (size ?? 0), 0)
       : undefined;
-  return { images, compressedBytes };
+  return { images, damaged, compressedBytes };
 }
 
 function summarizeImages(
   images: DoctorImage[],
+  damaged: DamagedImage[],
   archiveBytes: number,
   compressedBytes?: number
 ): EpubDoctorReport["images"] {
@@ -233,6 +257,7 @@ function summarizeImages(
       (image) =>
         image.mediaType === "image/png" && image.bytes >= 200 * 1024 && image.hasAlpha === false
     ),
+    damaged,
   };
 }
 
@@ -245,6 +270,14 @@ function buildRisks(report: Omit<EpubDoctorReport, "risks" | "accessibility">): 
       "warning",
       "missing-references",
       `${report.references.missing} internal reference(s) are missing.`
+    );
+  }
+  if (report.images.damaged.length > 0) {
+    addRisk(
+      risks,
+      "warning",
+      "damaged-images",
+      `${report.images.damaged.length} image(s) are damaged or incomplete. Replace them in the source book: strict optimization can refuse them.`
     );
   }
   if (!report.navigation.hasEpub3Nav) {
@@ -357,6 +390,7 @@ export async function inspectExtractedEpub(
   );
   const images = summarizeImages(
     manifestImages.images,
+    manifestImages.damaged,
     options.archiveBytes,
     manifestImages.compressedBytes
   );
@@ -448,6 +482,14 @@ export function printDoctorReport(report: DoctorReport): void {
       const dimensions = image.width && image.height ? `, ${image.width}x${image.height}` : "";
       reportInfo(`- ${image.href}: ${formatBytes(image.bytes)}${dimensions}`);
     }
+  }
+
+  if (report.images.damaged.length > 0) {
+    reportInfo("Damaged or incomplete images:");
+    for (const image of report.images.damaged.slice(0, 10))
+      reportInfo(`- ${image.href}: ${image.reason}`);
+    if (report.images.damaged.length > 10)
+      reportInfo(`- ... ${report.images.damaged.length - 10} more`);
   }
 
   if (report.references.missingTargets.length > 0) {

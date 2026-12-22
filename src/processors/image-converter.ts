@@ -7,6 +7,7 @@ import pLimit from "p-limit";
 import { getOPFPath, getContentPath } from "../utils/epub-utils.js";
 import { DEFAULT_FILE_CONCURRENCY } from "../utils/files.js";
 import { isAnimatedPng } from "../utils/png-animation.js";
+import { describeDamagedImage } from "../utils/image-check.js";
 import { resolvePngBackground } from "../utils/pipeline-options.js";
 import {
   DEFAULT_MIN_IMAGE_SSIM,
@@ -163,9 +164,10 @@ async function maybeConvertOne(
     };
   } catch (error) {
     reportWarning(
-      `Skipping conversion for ${path.basename(sourceFile)}: ${
-        error instanceof Error ? error.message : String(error)
-      }`
+      (await describeDamagedImage(sourceFile, toContentRel(contentDir, sourceFile))) ??
+        `Skipping conversion for ${path.basename(sourceFile)}: ${
+          error instanceof Error ? error.message : String(error)
+        }`
     );
     return null;
   }
