@@ -71,6 +71,22 @@ export function recordSkippedStep(report: PipelineReport, name: string, reason: 
   });
 }
 
+const LISTED_MESSAGES = 3;
+
+/** Names what strict mode refused: callers often show only this error, not the step log. */
+function strictRejection(messages: string[]): string {
+  const listed = messages.slice(0, LISTED_MESSAGES).map((message) => {
+    const text = [...message.replace(/^(?:\u26a0\ufe0f?\s*)+/u, "").replace(/\s+/g, " ")];
+    return `- ${text.length > 300 ? `${text.slice(0, 300).join("")}…` : text.join("").trim()}`;
+  });
+  const more = messages.length - listed.length;
+  return [
+    `Strict mode rejected ${messages.length} warning/error message(s):`,
+    ...listed,
+    ...(more > 0 ? [`- and ${more} more`] : []),
+  ].join("\n");
+}
+
 export async function runReportedStep<T>(
   report: PipelineReport,
   name: string,
@@ -84,7 +100,7 @@ export async function runReportedStep<T>(
       messages.push(diagnostic.message);
     });
     if (strict && messages.length > 0) {
-      throw new Error(`Strict mode rejected ${messages.length} warning/error message(s).`);
+      throw new Error(strictRejection(messages));
     }
     report.steps.push({
       name,

@@ -151,6 +151,16 @@ describe("CLI options", () => {
     );
   });
 
+  it("offers PNG recompression with the lossless preset only", async () => {
+    process.argv = ["node", "epub-optimizer", "--preset", "lossless"];
+    expect((await parseArguments()).recompressPng).toBe(false);
+    process.argv.push("--recompress-png");
+    const enabled = await parseArguments();
+    expect([enabled.recompressPng, enabled["recompress-png"]]).toEqual([true, true]);
+    process.argv = ["node", "epub-optimizer", "--recompress-png"];
+    await expect(parseArguments()).rejects.toThrow("--recompress-png requires the lossless preset");
+  });
+
   it("preserves an explicit destination and resolves the validation deadline", async () => {
     process.argv = [
       "node",

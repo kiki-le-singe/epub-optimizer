@@ -666,6 +666,20 @@ const rows = {
     "Las imágenes representan el {percent} % del archivo: gran potencial de reducción.",
     "Bilder machen {percent} % der Datei aus: hohes Einsparpotenzial.",
   ],
+  findDamagedImages: [
+    "Images abîmées ou incomplètes\u00a0: {count}. Remplacez-les dans le livre d’origine, sinon l’optimisation peut être refusée. Le rapport JSON donne leurs noms.",
+    "Damaged or incomplete images: {count}. Replace them in the source book, or optimization can be refused. The JSON report names them.",
+    "Immagini danneggiate o incomplete: {count}. Sostituiscile nel libro originale, altrimenti l’ottimizzazione può essere rifiutata. Il report JSON ne indica i nomi.",
+    "Imágenes dañadas o incompletas: {count}. Sustitúyelas en el libro original; si no, la optimización puede rechazarse. El informe JSON indica sus nombres.",
+    "Beschädigte oder unvollständige Bilder: {count}. Ersetze sie im Originalbuch, sonst kann die Optimierung abgelehnt werden. Der JSON-Bericht nennt ihre Namen.",
+  ],
+  findUnusedImages: [
+    "Images apparemment inutilisées\u00a0: {count}. Le rapport JSON donne leurs noms\u00a0; vérifiez-les avant de les retirer du livre d’origine.",
+    "Images that appear unused: {count}. The JSON report names them; check them before removing them from the source book.",
+    "Immagini apparentemente inutilizzate: {count}. Il report JSON ne indica i nomi; verificale prima di toglierle dal libro originale.",
+    "Imágenes aparentemente sin usar: {count}. El informe JSON indica sus nombres; compruébalas antes de quitarlas del libro original.",
+    "Anscheinend unbenutzte Bilder: {count}. Der JSON-Bericht nennt ihre Namen; prüfe sie, bevor du sie aus dem Originalbuch entfernst.",
+  ],
   findLargeImages: [
     "Images de plus de 1600 px, redimensionnables\u00a0: {count}.",
     "Images larger than 1600 px that can be resized: {count}.",
@@ -812,6 +826,20 @@ const rows = {
     "Immagini WebP: {count}. I lettori più vecchi potrebbero non mostrarle.",
     "Imágenes WebP: {count}. Los lectores antiguos pueden no mostrarlas.",
     "WebP-Bilder: {count}. Ältere E-Reader zeigen sie möglicherweise nicht an.",
+  ],
+  pngOption: [
+    "Mieux compresser les images PNG",
+    "Compress PNG images better",
+    "Comprimi meglio le immagini PNG",
+    "Comprimir mejor las imágenes PNG",
+    "PNG-Bilder besser komprimieren",
+  ],
+  pngDescription: [
+    "Aucun pixel ne change, le gain est donc modéré. Compter environ une minute de plus pour un livre très illustré.",
+    "No pixel changes, so the saving is moderate. Allow about a minute more for a heavily illustrated book.",
+    "Nessun pixel cambia, quindi il risparmio è moderato. Può servire circa un minuto in più per un libro molto illustrato.",
+    "Ningún píxel cambia, así que el ahorro es moderado. Puede tardar cerca de un minuto más en un libro muy ilustrado.",
+    "Kein Pixel ändert sich, daher ist die Ersparnis mäßig. Bei einem reich bebilderten Buch kann es etwa eine Minute länger dauern.",
   ],
   coverOption: [
     "Garder la couverture intacte",

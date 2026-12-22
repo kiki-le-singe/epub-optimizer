@@ -193,7 +193,15 @@ it("runs a read-only analysis job that exposes a diagnosis but never an EPUB dow
     archiveBytes: 10,
     documents: 1,
     missingReferences: 0,
-    images: { count: 1, archivePercent: 80, large: 0, pngCandidates: 0, webp: 0 },
+    images: {
+      count: 1,
+      archivePercent: 80,
+      large: 0,
+      pngCandidates: 0,
+      webp: 0,
+      damaged: 0,
+      unused: 0,
+    },
     accessibility: {
       documents: 1,
       documentsWithoutLanguage: 0,
@@ -233,6 +241,8 @@ it("accepts WebP conversion as an explicit option, except with lossless images",
     ["preset=balanced&webp=yes", "invalidOption"],
     ["preset=balanced&webp=1&webp=1", "invalidOption"],
     ["preset=lossless&webp=1", "webpLossless"],
+    ["preset=lossless&png=yes", "invalidOption"],
+    ["preset=balanced&png=1", "invalidOption"],
   ] as const) {
     const refused = await post(query);
     expect(refused.status).toBe(400);
@@ -259,6 +269,18 @@ it("ignores WebP conversion for an analysis and defaults it to off", async () =>
   const plain = await (await upload()).json();
   expect(plain.webp).toBe(false);
   expect(work().webp).toBe(false);
+});
+it("passes PNG recompression with the lossless preset only", async () => {
+  const { request, work } = await setup();
+  const job = await (
+    await request("/api/jobs?preset=lossless&png=1", {
+      method: "POST",
+      headers: { "Content-Type": "application/epub+zip", "X-Epub-Name": "book.epub" },
+      body: "epub bytes",
+    })
+  ).json();
+  expect(job).toMatchObject({ preset: "lossless", png: true, webp: false, cover: false });
+  expect(work()).toMatchObject({ preset: "lossless", png: true, webp: false, cover: false });
 });
 it("never downloads a failed output, but preserves available diagnostic reports", async () => {
   const { upload, request, complete } = await setup();

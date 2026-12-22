@@ -7,6 +7,7 @@ import config from "../utils/config.js";
 import { randomUUID } from "node:crypto";
 import { DEFAULT_FILE_CONCURRENCY } from "../utils/files.js";
 import { isAnimatedPng } from "../utils/png-animation.js";
+import { describeDamagedImage } from "../utils/image-check.js";
 import {
   DEFAULT_MIN_IMAGE_SSIM,
   imageSsim,
@@ -86,6 +87,10 @@ async function compressImage(imagePath: string, opts: ImageOpts = {}): Promise<v
   const filename = path.basename(imagePath);
   const jpegQuality = opts.jpegQuality ?? config.jpegOptions.quality;
   const pngQuality = opts.pngQuality ?? config.pngOptions.quality;
+  const recordPath = path
+    .relative(opts.root ?? path.dirname(imagePath), imagePath)
+    .split(path.sep)
+    .join("/");
   let tempPath: string | undefined;
 
   try {
@@ -183,10 +188,7 @@ async function compressImage(imagePath: string, opts: ImageOpts = {}): Promise<v
     const minSsim = opts.minSsim ?? DEFAULT_MIN_IMAGE_SSIM;
     const record = (ssim: number, outcome: ImageQualityRecord["outcome"]) =>
       opts.onQuality?.({
-        path: path
-          .relative(opts.root ?? path.dirname(imagePath), imagePath)
-          .split(path.sep)
-          .join("/"),
+        path: recordPath,
         operation: "recompress",
         ssim,
         outcome,
@@ -245,8 +247,9 @@ async function compressImage(imagePath: string, opts: ImageOpts = {}): Promise<v
       reportInfo(`💾 Optimized ${filename}: ${savings}% smaller`);
     }
   } catch (error) {
+    const damaged = await describeDamagedImage(imagePath, recordPath);
     reportError(
-      `⚠️ Error processing ${filename}: ${error instanceof Error ? error.message : String(error)}`
+      `⚠️ ${damaged ?? `Error processing ${filename}: ${error instanceof Error ? error.message : String(error)}`}`
     );
   } finally {
     if (tempPath) await fs.remove(tempPath);

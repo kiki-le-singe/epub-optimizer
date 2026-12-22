@@ -73,7 +73,8 @@ export function hasInternalDtdInText(text: string): boolean {
   return prologScanner()(text) === true;
 }
 
-function xmlDecoder(prefix: Buffer): TextDecoder {
+/** Decoder matching the byte order mark or the first characters of an XML file. */
+export function xmlDecoder(prefix: Buffer): TextDecoder {
   if ((prefix[0] === 0xfe && prefix[1] === 0xff) || (prefix[0] === 0 && prefix[1] === 0x3c))
     return new TextDecoder("utf-16be");
   if ((prefix[0] === 0xff && prefix[1] === 0xfe) || (prefix[0] === 0x3c && prefix[1] === 0))

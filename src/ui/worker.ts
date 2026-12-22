@@ -64,11 +64,13 @@ export const UI_FINDING_CODES = [
   "internal-dtd",
   "drm",
   "missing-references",
+  "damaged-images",
   "missing-epub3-nav",
   "image-heavy",
   "large-raster-images",
   "png-conversion-candidates",
   "webp-images",
+  "unused-images",
   "a11y-missing-package-language",
   "a11y-documents-without-language",
   "a11y-images-without-text-alternative",
@@ -90,6 +92,8 @@ export interface UiDiagnosis {
     large: number;
     pngCandidates: number;
     webp: number;
+    damaged: number;
+    unused: number;
   };
   accessibility: {
     documents: number;
@@ -191,6 +195,8 @@ export async function readUiDiagnosis(
           large: length(report.images?.largeRasterImages),
           pngCandidates: length(report.images?.opaquePngCandidates),
           webp: count(report.images?.byMediaType?.["image/webp"]?.count),
+          damaged: length(report.images?.damaged),
+          unused: length(report.images?.unused),
         },
         accessibility: {
           documents: count(a11y.language?.documents),
@@ -303,6 +309,8 @@ export function runUiWorker(options: {
   webp?: boolean;
   /** Keep the declared cover byte for byte; optimize mode only. */
   cover?: boolean;
+  /** Recompress PNG images without changing pixels; lossless preset, optimize mode only. */
+  png?: boolean;
   onStage: (name: string) => void;
   pipelinePath?: string;
   timeoutMs?: number;
@@ -353,6 +361,7 @@ export function runUiWorker(options: {
             "report.html",
             ...(options.webp ? ["--convert-webp"] : []),
             ...(options.cover ? ["--preserve-cover"] : []),
+            ...(options.png ? ["--recompress-png"] : []),
           ],
     {
       cwd: options.directory,

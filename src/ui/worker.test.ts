@@ -121,13 +121,17 @@ const doctorReport = {
     archivePercent: 72.5,
     largeRasterImages: [{}, {}],
     opaquePngCandidates: [{}],
+    damaged: [{ href: "<b>plan</b>.png", reason: "untrusted" }],
+    unused: [{ href: "<b>old</b>.png" }, {}],
     byMediaType: { "image/webp": { count: 3, bytes: 10 }, "image/png": { count: 1, bytes: 5 } },
     largest: [{ href: "<img src=x onerror=alert(1)>" }],
   },
   risks: [
     { level: "warning", code: "missing-references", message: "<b>untrusted</b>" },
+    { level: "warning", code: "damaged-images", message: "<b>plan</b>.png" },
     { level: "info", code: "image-heavy", message: "text" },
     { level: "info", code: "webp-images", message: "3 WebP image(s)" },
+    { level: "info", code: "unused-images", message: "<b>old</b>.png" },
     { level: "info", code: "<script>", message: "unknown code" },
     { level: "info", code: "duplicate-image-basenames", message: "not shown" },
   ],
@@ -153,14 +157,24 @@ it("reduces a doctor report to numbers and known codes, without book-derived tex
       blocked: false,
       codes: [
         "missing-references",
+        "damaged-images",
         "image-heavy",
         "webp-images",
+        "unused-images",
         "a11y-images-without-text-alternative",
       ],
       archiveBytes: 5000,
       documents: 3,
       missingReferences: 2,
-      images: { count: 4, archivePercent: 72.5, large: 2, pngCandidates: 1, webp: 3 },
+      images: {
+        count: 4,
+        archivePercent: 72.5,
+        large: 2,
+        pngCandidates: 1,
+        webp: 3,
+        damaged: 1,
+        unused: 2,
+      },
       accessibility: {
         documents: 3,
         documentsWithoutLanguage: 2,
@@ -288,8 +302,12 @@ it("passes WebP conversion to the optimizer only when asked, never to the doctor
   expect(await args({ webp: true, mode: "inspect" })).not.toContain("--convert-webp");
 });
 
-it("passes --preserve-cover to the optimizer only when asked", async () => {
-  const args = async (options: { cover?: boolean; mode?: "inspect" | "validate" }) => {
+it("passes the cover and PNG options to the optimizer only when asked", async () => {
+  const args = async (options: {
+    cover?: boolean;
+    png?: boolean;
+    mode?: "inspect" | "validate";
+  }) => {
     const { dir } = await fixture();
     const script = path.join(dir, "fixture.cjs");
     await fs.writeFile(
@@ -307,6 +325,9 @@ it("passes --preserve-cover to the optimizer only when asked", async () => {
   };
   expect(await args({ cover: true })).toContain("--preserve-cover");
   expect(await args({})).not.toContain("--preserve-cover");
+  expect(await args({ png: true })).toContain("--recompress-png");
+  expect(await args({})).not.toContain("--recompress-png");
+  expect(await args({ png: true, mode: "inspect" })).not.toContain("--recompress-png");
   expect(await args({ cover: true, mode: "inspect" })).not.toContain("--preserve-cover");
   expect(await args({ cover: true, mode: "validate" })).toEqual([
     "--validate-only",
