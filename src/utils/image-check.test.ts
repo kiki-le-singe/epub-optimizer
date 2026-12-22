@@ -18,6 +18,8 @@ for (let index = 0, seed = 1; index < pixels.length; index++) {
   pixels[index] = seed & 255;
 }
 const image = () => sharp(pixels, { raw: { width, height, channels: 3 } });
+// AVIF encoding is slow: the format checks only need a few hundred pixels per side.
+const small = () => image().resize(200, 150);
 const incomplete = "its data is incomplete or corrupt";
 const cut = (bytes: Buffer, share: number) => bytes.subarray(0, Math.floor(bytes.length * share));
 
@@ -41,7 +43,7 @@ describe("damaged image check", () => {
   it.each(["png", "jpeg", "webp", "gif", "avif"] as const)(
     "accepts a complete %s and refuses a cut one",
     async (format) => {
-      const bytes = await image().toFormat(format).toBuffer();
+      const bytes = await small().toFormat(format).toBuffer();
       expect(await damage(`whole.${format}`, bytes)).toBeUndefined();
       expect(await damage(`cut.${format}`, cut(bytes, 0.95))).toBe(incomplete);
       expect(await damage(`half.${format}`, cut(bytes, 0.5))).toBe(incomplete);
@@ -55,7 +57,7 @@ describe("damaged image check", () => {
   });
 
   it("never blames a healthy image checked at the same time as damaged ones", async () => {
-    const bytes = await image().png().toBuffer();
+    const bytes = await small().png().toBuffer();
     const results = await Promise.all(
       Array.from({ length: 24 }, (_, index) =>
         damage(`${index}.png`, index % 2 ? bytes : cut(bytes, 0.5))
