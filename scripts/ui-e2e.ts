@@ -43,12 +43,13 @@ async function exerciseUi(url: string, input: string, output: string): Promise<v
     });
   const settle = () =>
     waitFor(async () => {
-      const response = await fetch(url + "/api/job", { headers });
-      const job = (await response.json()) as {
+      const response = await fetch(url + "/api/jobs", { headers });
+      const jobs = (await response.json()) as Array<{
         id: string;
         state: string;
         diagnosis?: { blocked: boolean; documents: number };
-      };
+      }>;
+      const job = jobs.at(-1)!;
       return ["failed", "success", "cancelled"].includes(job.state) ? job : undefined;
     }, "UI optimization timed out.");
   if ((await upload("invalid ZIP")).status !== 202) throw new Error("UI rejected test job.");
@@ -96,6 +97,15 @@ async function exerciseUi(url: string, input: string, output: string): Promise<v
     report.validation.totals.warnings
   )
     throw new Error("UI validation guarantees failed.");
+  // A second book of the series leaves the first result downloadable.
+  if ((await upload(original, "&keep=1")).status !== 202)
+    throw new Error("UI refused a second book in the series.");
+  const second = await settle();
+  if (second.state !== "success" || second.id === job.id)
+    throw new Error("UI did not optimize the second book.");
+  for (const { id } of [job, second])
+    if (!(await fetch(url + `/api/jobs/${id}/download`, { headers })).ok)
+      throw new Error("UI lost a result of the series.");
   if (!original.equals(await fs.readFile(input))) throw new Error("UI modified fixture source.");
 }
 
@@ -134,7 +144,7 @@ export async function assertNativeUi(
     const output = path.join(runDir, "ui-native-output.epub");
     await exerciseUi(url, input, output);
     console.log(
-      "Local UI E2E passed: private session, failed-upload recovery, read-only analysis, strict validation, reports and download."
+      "Local UI E2E passed: private session, failed-upload recovery, read-only analysis, strict validation, reports, download and a second book."
     );
     return output;
   } finally {
@@ -184,7 +194,7 @@ export async function assertDockerUi(
     const output = path.join(runDir, "ui-docker-output.epub");
     await exerciseUi(url, input, output);
     console.log(
-      "Docker UI E2E passed: loopback port, upload, failure recovery and validated download."
+      "Docker UI E2E passed: loopback port, upload, failure recovery, validated download and a second book."
     );
     return output;
   } finally {

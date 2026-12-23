@@ -14,7 +14,7 @@ afterEach(async () => {
   for (const app of apps.splice(0)) await app.close().catch(() => undefined);
   for (const dir of roots.splice(0)) await fs.rm(dir, { recursive: true, force: true });
 });
-async function setup(maxUploadBytes = 1024) {
+async function setup(maxUploadBytes = 1024, maxKeptBytes?: number) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "epub-ui-server-test-"));
   roots.push(root);
   const assetsDirectory = path.join(root, "assets");
@@ -39,6 +39,7 @@ async function setup(maxUploadBytes = 1024) {
     port: 0,
     tempParent: root,
     maxUploadBytes,
+    maxKeptBytes,
     worker,
     assetsDirectory,
   });
@@ -50,8 +51,10 @@ async function setup(maxUploadBytes = 1024) {
   const headers = { Cookie: cookie, Origin: app.url, "X-Epub-Token": token };
   const request = (url: string, init: RequestInit = {}) =>
     fetch(app.url + url, { ...init, headers: { ...headers, ...init.headers } });
-  const upload = (name = "book.epub", body = "epub bytes", preset = "balanced") =>
-    request("/api/jobs?preset=" + preset, {
+  const series = async () => (await request("/api/jobs")).json();
+  const latest = async () => (await series()).at(-1);
+  const upload = (name = "book.epub", body = "epub bytes", preset = "balanced", query = "") =>
+    request("/api/jobs?preset=" + preset + query, {
       method: "POST",
       headers: { "Content-Type": "application/epub+zip", "X-Epub-Name": encodeURIComponent(name) },
       body,
@@ -69,12 +72,14 @@ async function setup(maxUploadBytes = 1024) {
       reports: { json: true, html: true },
     });
     await vi.waitFor(async () =>
-      expect((await (await request("/api/job")).json()).state).toBe(success ? "success" : "failed")
+      expect((await latest()).state).toBe(success ? "success" : "failed")
     );
   };
   return {
     app,
     request,
+    series,
+    latest,
     upload,
     complete,
     worker,
@@ -105,7 +110,7 @@ it("rejects rebinding hosts, missing sessions, cross-origin submissions and unkn
       .on("error", reject);
   });
   expect(rebinding).toBe(403);
-  expect((await fetch(app.url + "/api/job")).status).toBe(403);
+  expect((await fetch(app.url + "/api/jobs")).status).toBe(403);
   expect(
     (
       await request("/api/jobs?preset=balanced", {
@@ -128,7 +133,7 @@ it("rejects rebinding hosts, missing sessions, cross-origin submissions and unkn
   expect(worker).not.toHaveBeenCalled();
 });
 it("uses fixed owned paths, exposes progress, runs only one book, and streams validated results", async () => {
-  const { upload, request, complete, work, worker } = await setup();
+  const { latest, upload, request, complete, work, worker } = await setup();
   const response = await upload("<book>.epub", "original bytes", "lossless");
   expect(response.status).toBe(202);
   const job = await response.json();
@@ -140,7 +145,7 @@ it("uses fixed owned paths, exposes progress, runs only one book, and streams va
     "original bytes"
   );
   work().onStage("Optimize images");
-  expect((await (await request("/api/job")).json()).stage).toBe("Optimize images");
+  expect((await latest()).stage).toBe("Optimize images");
   expect((await upload()).status).toBe(409);
   expect(worker).toHaveBeenCalledOnce();
   expect((await request(`/api/jobs/${job.id}/download`)).status).toBe(409);
@@ -151,7 +156,7 @@ it("uses fixed owned paths, exposes progress, runs only one book, and streams va
     `attachment; filename="<book>-optimized.epub"; filename*=UTF-8''%3Cbook%3E-optimized.epub`
   );
   expect(await download.text()).toBe("validated epub");
-  expect((await (await request("/api/job")).json()).stage).toBe("Complete");
+  expect((await latest()).stage).toBe("Complete");
   for (const report of ["html", "json"]) {
     const response = await request(`/api/jobs/${job.id}/${report}`);
     expect(response.status).toBe(200);
@@ -166,8 +171,114 @@ it("uses fixed owned paths, exposes progress, runs only one book, and streams va
   await vi.waitFor(async () => expect((await upload()).status).toBe(202));
   await expect(fs.stat(previous)).rejects.toMatchObject({ code: "ENOENT" });
 });
+it("keeps the books of a series downloadable while the next one is processed", async () => {
+  const { upload, request, complete, series, work } = await setup();
+  const first = await (await upload("a.epub")).json();
+  await complete();
+  const directory = work().directory;
+  await fs.mkdir(path.join(directory, "temp_epub"));
+  await fs.writeFile(path.join(directory, "temp_epub", "leftover"), "extracted");
+  const second = await (await upload("b.epub", "epub bytes", "balanced", "&keep=1")).json();
+  expect((await series()).map((job: { name: string }) => job.name)).toEqual(["a.epub", "b.epub"]);
+  expect(work().directory).not.toBe(directory);
+  await expect(fs.stat(path.join(directory, "temp_epub"))).rejects.toMatchObject({
+    code: "ENOENT",
+  });
+  const download = await request(`/api/jobs/${first.id}/download`);
+  expect(download.status).toBe(200);
+  expect(download.headers.get("content-disposition")).toContain('filename="a-optimized.epub"');
+  expect(await download.text()).toBe("validated epub");
+  expect((await request(`/api/jobs/${second.id}/download`)).status).toBe(409);
+  await complete(false);
+  expect((await series()).map((job: { state: string }) => job.state)).toEqual([
+    "success",
+    "failed",
+  ]);
+  // Without "keep", a new book starts over.
+  await vi.waitFor(async () => expect((await upload("c.epub")).status).toBe(202));
+  expect((await series()).map((job: { name: string }) => job.name)).toEqual(["c.epub"]);
+  expect((await request(`/api/jobs/${first.id}/download`)).status).toBe(404);
+  await expect(fs.stat(directory)).rejects.toMatchObject({ code: "ENOENT" });
+});
+it("limits the number of books in a series and refuses unknown values", async () => {
+  const { upload, series, finish } = await setup();
+  const refused = await upload("a.epub", "epub bytes", "balanced", "&keep=yes");
+  expect((await refused.json()).code).toBe("invalidOption");
+  for (let index = 0; index < 20; index++) {
+    await vi.waitFor(async () =>
+      expect((await upload(`${index}.epub`, "x", "balanced", "&keep=1")).status).toBe(202)
+    );
+    finish({ success: false, error: "Invalid EPUB", reports: { json: false, html: false } });
+  }
+  await vi.waitFor(async () => {
+    const full = await upload("last.epub", "x", "balanced", "&keep=1");
+    expect(full.status).toBe(409);
+    expect((await full.json()).code).toBe("seriesFull");
+  });
+  expect(await series()).toHaveLength(20);
+});
+it("frees the oldest originals before refusing a book, and keeps every result", async () => {
+  // Each finished book holds 10 bytes of original and 32 bytes of results.
+  const { upload, request, series, finish, work } = await setup(1024, 80);
+  const comparisons = [
+    {
+      ssim: 0.9,
+      operations: ["recompress" as const],
+      fallback: false,
+      beforeBytes: 2,
+      afterBytes: 1,
+      before: "OPS/a.png",
+      after: "OPS/a.png",
+    },
+  ];
+  const finishBook = async (count: number) => {
+    await fs.writeFile(path.join(work().directory, "optimized.epub"), "x".repeat(32));
+    finish({ success: true, comparisons, reports: { json: false, html: false } });
+    await vi.waitFor(async () => {
+      const jobs = await series();
+      expect(jobs).toHaveLength(count);
+      expect(jobs.at(-1).state).toBe("success");
+    });
+  };
+  const first = await (await upload("a.epub")).json();
+  const original = path.join(work().directory, "input.epub");
+  await finishBook(1);
+  expect((await upload("b.epub", "epub bytes", "balanced", "&keep=1")).status).toBe(202);
+  await finishBook(2);
+  // 84 bytes are held: the first original goes, its result stays.
+  expect((await upload("c.epub", "epub bytes", "balanced", "&keep=1")).status).toBe(202);
+  await expect(fs.stat(original)).rejects.toMatchObject({ code: "ENOENT" });
+  await finishBook(3);
+  expect((await series()).map((job: { comparisons?: unknown[] }) => !!job.comparisons)).toEqual([
+    false,
+    true,
+    true,
+  ]);
+  expect((await request(`/api/jobs/${first.id}/images/0/before`)).status).toBe(409);
+  // Results alone exceed the limit: the next book is refused and nothing is lost.
+  const full = await upload("d.epub", "epub bytes", "balanced", "&keep=1");
+  expect(full.status).toBe(409);
+  expect((await full.json()).code).toBe("seriesFull");
+  expect(await series()).toHaveLength(3);
+  expect((await request(`/api/jobs/${first.id}/download`)).status).toBe(200);
+});
+it("reserves room for a large incoming book", async () => {
+  const { upload, series, complete, work } = await setup(1024, 80);
+  await upload("a.epub");
+  const original = path.join(work().directory, "input.epub");
+  await complete();
+  // The first book holds 39 bytes, 10 of them for its original.
+  const large = await upload("large.epub", "x".repeat(50), "balanced", "&keep=1");
+  expect((await large.json()).code).toBe("seriesFull");
+  // A refusal removes nothing.
+  expect(await series()).toHaveLength(1);
+  expect((await fs.stat(original)).size).toBe(10);
+  // Removing the original is enough for a book of 42 bytes.
+  expect((await upload("b.epub", "x".repeat(42), "balanced", "&keep=1")).status).toBe(202);
+  await expect(fs.stat(original)).rejects.toMatchObject({ code: "ENOENT" });
+});
 it("runs a read-only analysis job that exposes a diagnosis but never an EPUB download", async () => {
-  const { request, work, worker, finish: finishWork } = await setup();
+  const { latest, request, work, worker, finish: finishWork } = await setup();
   const post = (query: string) =>
     request("/api/jobs?" + query, {
       method: "POST",
@@ -217,7 +328,7 @@ it("runs a read-only analysis job that exposes a diagnosis but never an EPUB dow
   await fs.writeFile(path.join(work().directory, "report.json"), '{"analysisComplete":true}');
   finishWork({ success: true, diagnosis, reports: { json: true, html: false } });
   await vi.waitFor(async () =>
-    expect(await (await request("/api/job")).json()).toMatchObject({
+    expect(await latest()).toMatchObject({
       state: "success",
       mode: "inspect",
       diagnosis,
@@ -309,7 +420,7 @@ it("rejects empty, unsafe and oversized uploads and frees the processing slot af
   });
   expect(status).toBe(403);
   expect(worker).not.toHaveBeenCalled();
-  expect((await request("/api/job")).status).toBe(200);
+  expect((await request("/api/jobs")).status).toBe(200);
   expect((await upload()).status).toBe(202);
 });
 it("bounds chunked uploads too", async () => {
@@ -335,12 +446,12 @@ it("bounds chunked uploads too", async () => {
   expect((await upload()).status).toBe(202);
 });
 it("cancels workers, hides incomplete results, and cleans owned files on shutdown", async () => {
-  const { app, upload, request, stop } = await setup();
+  const { latest, app, upload, request, stop } = await setup();
   const job = await (await upload()).json();
   expect((await request(`/api/jobs/${job.id}/cancel`, { method: "POST" })).status).toBe(200);
   expect(stop).toHaveBeenCalledOnce();
   expect((await request(`/api/jobs/${job.id}/download`)).status).toBe(409);
-  expect(await (await request("/api/job")).json()).toMatchObject({
+  expect(await latest()).toMatchObject({
     state: "cancelled",
     stage: "Cancelled",
   });
@@ -370,7 +481,7 @@ it("names attachments after the book while keeping the header safe for any title
 });
 
 it("accepts the cover option for optimization only and runs EPUBCheck-only jobs without downloads", async () => {
-  const { request, work, worker, finish: finishWork } = await setup();
+  const { latest, request, work, worker, finish: finishWork } = await setup();
   const post = (query: string) =>
     request("/api/jobs?" + query, {
       method: "POST",
@@ -397,7 +508,7 @@ it("accepts the cover option for optimization only and runs EPUBCheck-only jobs 
   const validation = { fatals: 0, errors: 0, warnings: 1, bytes: 10 };
   finishWork({ success: true, validation, reports: { json: true, html: false } });
   await vi.waitFor(async () =>
-    expect(await (await request("/api/job")).json()).toMatchObject({
+    expect(await latest()).toMatchObject({
       state: "success",
       mode: "validate",
       validation,
@@ -415,7 +526,7 @@ async function writeZip(file: string, entries: Array<[string, Buffer]>): Promise
   await fs.writeFile(file, await buffer(zip.outputStream as NodeJS.ReadableStream));
 }
 it("serves before and after previews of changed images without exposing their names", async () => {
-  const { app, request, upload, work, finish } = await setup();
+  const { latest, app, request, upload, work, finish } = await setup();
   const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]);
   const webp = Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("WEBPVP8 ")]);
   const job = await (await upload()).json();
@@ -438,11 +549,9 @@ it("serves before and after previews of changed images without exposing their na
     ],
     reports: { json: true, html: true },
   });
-  await vi.waitFor(async () =>
-    expect((await (await request("/api/job")).json()).state).toBe("success")
-  );
-  const view = await (await request("/api/job")).text();
-  expect(JSON.parse(view).comparisons).toEqual([comparison, comparison]);
+  await vi.waitFor(async () => expect((await latest()).state).toBe("success"));
+  const view = await (await request("/api/jobs")).text();
+  expect(JSON.parse(view)[0].comparisons).toEqual([comparison, comparison]);
   expect(view).not.toContain("OPS/");
 
   const before = await request(`/api/jobs/${job.id}/images/0/before`);

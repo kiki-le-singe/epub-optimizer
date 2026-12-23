@@ -11,9 +11,13 @@ import type { Preset } from "../types.js";
 import { uiHtml } from "./page.js";
 import { uiMessages, type UiKey } from "./translations.js";
 import { readArchiveImage } from "./images.js";
+import { MAX_BOOKS } from "./limits.js";
 import { runUiWorker, type UiMode, type UiResult, type UiWorker } from "./worker.js";
 
 const MAX_UPLOAD = 256 * 1024 * 1024;
+/** Half of the temporary storage given to the Docker service; the rest is for the current book. */
+const MAX_KEPT = 512 * 1024 * 1024;
+const JOB_FILES = new Set(["input.epub", "optimized.epub", "report.json", "report.html"]);
 class HttpError extends Error {
   readonly status: number;
   readonly code: UiKey;
@@ -72,6 +76,7 @@ export async function startLocalUi(
     tempParent?: string;
     assetsDirectory?: string;
     maxUploadBytes?: number;
+    maxKeptBytes?: number;
     worker?: typeof runUiWorker;
   } = {}
 ): Promise<{ url: string; directory: string; close: () => Promise<void> }> {
@@ -83,7 +88,8 @@ export async function startLocalUi(
   await fs.chmod(directory, 0o700);
   const owner = await fs.lstat(directory);
   const token = randomBytes(32).toString("hex");
-  let current: Job | undefined;
+  // Every book of the current series, in upload order; only the last one can be active.
+  const jobs = new Map<string, Job>();
   let busy = false,
     closing = false;
   const requests = new Set<Promise<void>>();
@@ -92,33 +98,62 @@ export async function startLocalUi(
     await owned(job.directory, job.owner);
     await fs.rm(job.directory, { recursive: true });
   };
-  const view = (job: Job | undefined) =>
-    job
-      ? {
-          id: job.id,
-          name: job.name,
-          preset: job.preset,
-          mode: job.mode,
-          webp: job.webp,
-          cover: job.cover,
-          png: job.png,
-          state: job.state,
-          stage: job.stage,
-          summary: job.result?.summary,
-          diagnosis: job.result?.diagnosis,
-          validation: job.result?.validation,
-          comparisons: job.result?.comparisons?.map((pair) => ({
-            ssim: pair.ssim,
-            operations: pair.operations,
-            fallback: pair.fallback,
-            beforeBytes: pair.beforeBytes,
-            afterBytes: pair.afterBytes,
-          })),
-          error: job.result?.error,
-          errorCode: job.result?.errorCode,
-          reports: job.result?.reports,
+  /** Before another book joins the series: drop leftovers, then the oldest originals if needed. */
+  const makeRoom = async (incoming: number) => {
+    const limit = options.maxKeptBytes ?? MAX_KEPT;
+    // A book needs about three times its size: the upload, its extracted files and the result.
+    const maxKept = Math.min(limit, 2 * limit - 3 * incoming);
+    const originals: Array<{ job: Job; bytes: number }> = [];
+    let kept = 0;
+    for (const job of jobs.values()) {
+      await owned(job.directory, job.owner);
+      for (const name of await fs.readdir(job.directory)) {
+        const file = path.join(job.directory, name);
+        if (!JOB_FILES.has(name)) {
+          await fs.rm(file, { recursive: true, force: true });
+          continue;
         }
-      : null;
+        const bytes = (await fs.lstat(file)).size;
+        kept += bytes;
+        if (name === "input.epub") originals.push({ job, bytes });
+      }
+    }
+    // Refuse before removing anything when even that would not be enough.
+    const removable = originals.filter(({ job }) => !job.downloads);
+    if (kept - removable.reduce((sum, { bytes }) => sum + bytes, 0) > maxKept)
+      throw new HttpError(409, "seriesFull");
+    for (const { job, bytes } of removable) {
+      if (kept <= maxKept) return;
+      // Originals only serve the image comparison: withdraw it before removing the file.
+      if (job.result) job.result = { ...job.result, comparisons: undefined };
+      await fs.rm(path.join(job.directory, "input.epub"));
+      kept -= bytes;
+    }
+  };
+  const view = (job: Job) => ({
+    id: job.id,
+    name: job.name,
+    preset: job.preset,
+    mode: job.mode,
+    webp: job.webp,
+    cover: job.cover,
+    png: job.png,
+    state: job.state,
+    stage: job.stage,
+    summary: job.result?.summary,
+    diagnosis: job.result?.diagnosis,
+    validation: job.result?.validation,
+    comparisons: job.result?.comparisons?.map((pair) => ({
+      ssim: pair.ssim,
+      operations: pair.operations,
+      fallback: pair.fallback,
+      beforeBytes: pair.beforeBytes,
+      afterBytes: pair.afterBytes,
+    })),
+    error: job.result?.error,
+    errorCode: job.result?.errorCode,
+    reports: job.result?.reports,
+  });
   const json = (res: ServerResponse, status: number, body: unknown) => {
     res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
     res.end(JSON.stringify(body));
@@ -128,9 +163,13 @@ export async function startLocalUi(
     res: ServerResponse,
     preset: Preset,
     mode: UiMode,
-    images: { webp: boolean; cover: boolean; png: boolean }
+    images: { webp: boolean; cover: boolean; png: boolean },
+    keep: boolean
   ) => {
-    if (busy || current?.downloads) throw new HttpError(409, "busy");
+    const previous = [...jobs.values()];
+    const downloading = () => previous.some((job) => job.downloads);
+    if (busy || (!keep && downloading())) throw new HttpError(409, "busy");
+    if (keep && previous.length >= MAX_BOOKS) throw new HttpError(409, "seriesFull");
     if (req.headers["content-type"] !== "application/epub+zip")
       throw new HttpError(415, "uploadType");
     let name: string;
@@ -148,6 +187,7 @@ export async function startLocalUi(
     let job: Job | undefined;
     try {
       await owned(directory, owner);
+      if (keep) await makeRoom(Number(req.headers["content-length"]) || 0);
       const next = await fs.mkdtemp(path.join(directory, "book-"));
       job = {
         id: randomUUID(),
@@ -161,8 +201,13 @@ export async function startLocalUi(
         stage: "Upload",
         downloads: 0,
       };
-      if (current) await removeJob(current);
-      current = job;
+      jobs.set(job.id, job);
+      if (!keep) {
+        if (downloading()) throw new HttpError(409, "busy");
+        // Forget every old result first, so that no download can start while files are removed.
+        for (const old of previous) jobs.delete(old.id);
+        for (const old of previous) await removeJob(old);
+      }
       const handle = await fs.open(path.join(next, "input.epub"), "wx", 0o600);
       let size = 0;
       try {
@@ -229,8 +274,8 @@ export async function startLocalUi(
       json(res, 202, view(job));
     } catch (error) {
       if (job) {
+        jobs.delete(job.id);
         await removeJob(job);
-        if (current === job) current = undefined;
       }
       busy = false;
       throw error;
@@ -288,8 +333,8 @@ export async function startLocalUi(
       (!equal(req.headers["x-epub-token"], token) || req.headers.origin !== origin.origin)
     )
       throw new HttpError(403, "forbidden");
-    if (req.method === "GET" && url.pathname === "/api/job") {
-      json(res, 200, view(current));
+    if (req.method === "GET" && url.pathname === "/api/jobs") {
+      json(res, 200, [...jobs.values()].map(view));
       return;
     }
     if (req.method === "POST" && url.pathname === "/api/jobs") {
@@ -309,24 +354,30 @@ export async function startLocalUi(
         const values = url.searchParams.getAll(name);
         if (values.length > 1 || (values.length === 1 && values[0] !== "1"))
           throw new HttpError(400, "invalidOption");
-        return values.length === 1 && mode === "optimize";
+        return values.length === 1;
       };
-      const images = { webp: option("webp"), cover: option("cover"), png: option("png") };
+      const imageOption = (name: string) => option(name) && mode === "optimize";
+      const images = {
+        webp: imageOption("webp"),
+        cover: imageOption("cover"),
+        png: imageOption("png"),
+      };
       // The CLI refuses these combinations too.
       if (images.webp && preset === "lossless") throw new HttpError(400, "webpLossless");
       if (images.png && preset !== "lossless") throw new HttpError(400, "invalidOption");
-      await upload(req, res, preset as Preset, mode as UiMode, images);
+      // "keep" adds the book to the current series instead of replacing its results.
+      await upload(req, res, preset as Preset, mode as UiMode, images, option("keep"));
       return;
     }
     const image = /^\/api\/jobs\/([a-f0-9-]{36})\/images\/(\d{1,2})\/(before|after)$/.exec(
       url.pathname
     );
     if (image) {
-      if (!current || current.id !== image[1]) throw new HttpError(404, "notFound");
+      const job = jobs.get(image[1]!);
+      if (!job) throw new HttpError(404, "notFound");
       if (req.method !== "GET") throw new HttpError(405, "methodNotAllowed");
-      const job = current;
       const pair = job.result?.comparisons?.[Number(image[2])];
-      if (busy || job.state !== "success" || job.mode !== "optimize" || !pair)
+      if (job.state !== "success" || job.mode !== "optimize" || !pair)
         throw new HttpError(409, "notAvailable");
       const before = image[3] === "before";
       job.downloads++;
@@ -346,9 +397,9 @@ export async function startLocalUi(
       return;
     }
     const match = /^\/api\/jobs\/([a-f0-9-]{36})\/(download|json|html|cancel)$/.exec(url.pathname);
-    if (!match || !current || current.id !== match[1]) throw new HttpError(404, "notFound");
-    const job = current,
-      action = match[2];
+    const job = match && jobs.get(match[1]!);
+    if (!job) throw new HttpError(404, "notFound");
+    const action = match[2];
     if (req.method === "POST" && action === "cancel") {
       if (job.state !== "running") throw new HttpError(409, "cannotCancel");
       job.state = "cancelling";
@@ -365,10 +416,9 @@ export async function startLocalUi(
     }
     if (req.method !== "GET" || action === "cancel") throw new HttpError(405, "methodNotAllowed");
     if (
-      busy ||
-      (action === "download"
+      action === "download"
         ? job.state !== "success" || job.mode !== "optimize"
-        : !job.result?.reports[action as "json" | "html"])
+        : !job.result?.reports[action as "json" | "html"]
     )
       throw new HttpError(409, "notAvailable");
     const file = action === "download" ? "optimized.epub" : `report.${action}`;
@@ -448,10 +498,11 @@ export async function startLocalUi(
         closing = true;
         const stopped = new Promise<void>((resolve) => server.close(() => resolve()));
         server.closeAllConnections();
-        if (current?.worker && ["running", "cancelling"].includes(current.state)) {
-          await current.worker.stop();
-          await current.finished;
-        }
+        for (const job of jobs.values())
+          if (job.worker && ["running", "cancelling"].includes(job.state)) {
+            await job.worker.stop();
+            await job.finished;
+          }
         await Promise.allSettled([...requests]);
         await stopped;
         await owned(directory, owner);
