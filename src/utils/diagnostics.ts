@@ -1,8 +1,16 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
+/**
+ * What the optimizer skips by itself to protect a special book. The result is as valid as
+ * any other, but strict mode refuses it unless the caller accepts adaptations.
+ */
+export const ADAPTATIONS = ["protected-fonts", "fixed-layout"] as const;
+export type Adaptation = (typeof ADAPTATIONS)[number];
+
 export interface Diagnostic {
   readonly severity: "warning" | "error";
   readonly message: string;
+  readonly adaptation?: Adaptation;
 }
 
 interface DiagnosticScope {
@@ -27,8 +35,12 @@ export async function collectDiagnostics<T>(
   }
 }
 
-function emit(severity: Diagnostic["severity"], args: unknown[]): void {
-  const diagnostic = Object.freeze({ severity, message: args.map(String).join(" ") });
+function emit(severity: Diagnostic["severity"], args: unknown[], adaptation?: Adaptation): void {
+  const diagnostic = Object.freeze({
+    severity,
+    message: args.map(String).join(" "),
+    adaptation,
+  });
   // Nested steps also belong to their enclosing operation; concurrent operations
   // have separate async-local scope chains and cannot collect each other's logs.
   for (let scope = scopes.getStore(); scope; scope = scope.parent) {
@@ -42,6 +54,12 @@ export function reportInfo(...args: unknown[]): void {
 
 export function reportWarning(...args: unknown[]): void {
   emit("warning", args);
+  console.warn(...args);
+}
+
+/** A warning about something deliberately left alone, with a code that callers can recognize. */
+export function reportAdaptation(adaptation: Adaptation, ...args: unknown[]): void {
+  emit("warning", args, adaptation);
   console.warn(...args);
 }
 

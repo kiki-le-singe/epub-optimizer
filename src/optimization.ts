@@ -123,8 +123,13 @@ export async function runOptimization(
     reportInfo("\n=== Optimize EPUB ===");
     await processEpubContent(args, {
       runStep: (name, operation) =>
-        runReportedStep(report, name, args.strict, () =>
-          processingOptions.runStep ? processingOptions.runStep(name, operation) : operation()
+        runReportedStep(
+          report,
+          name,
+          args.strict,
+          () =>
+            processingOptions.runStep ? processingOptions.runStep(name, operation) : operation(),
+          { acceptAdaptations: args.acceptAdaptations }
         ),
       skipStep: (name, reason) => {
         recordSkippedStep(report, name, reason);

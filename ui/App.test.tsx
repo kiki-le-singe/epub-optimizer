@@ -361,6 +361,22 @@ it("offers WebP conversion except with lossless images, and reports image fideli
   expect(screen.getByText("Re-encoded at higher quality to stay faithful: 2.")).toBeTruthy();
   expect(screen.getByText("Kept unchanged because no result was faithful enough: 1.")).toBeTruthy();
 });
+it("says what was left unchanged in a special book", async () => {
+  const user = userEvent.setup();
+  show();
+  await choose(user);
+  const done: Job = {
+    ...success,
+    summary: { ...success.summary!, adaptations: ["protected-fonts", "fixed-layout"] },
+  };
+  uploadMock.mockResolvedValue(done);
+  serve(done);
+  await user.click(screen.getByRole("button", { name: "Optimize my EPUB" }));
+  expect(
+    await screen.findByText("The protected fonts of this book were left unchanged.")
+  ).toBeTruthy();
+  expect(screen.getByText("Fixed-layout book: its images kept their dimensions.")).toBeTruthy();
+});
 it("restores an active job and cancels it without offering an EPUB download", async () => {
   const user = userEvent.setup();
   const running = { ...success, state: "running", preset: "author" } as Job;
