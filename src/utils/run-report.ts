@@ -1,4 +1,4 @@
-import { collectDiagnostics, reportInfo } from "./diagnostics.js";
+import { collectDiagnostics, reportInfo, type Adaptation } from "./diagnostics.js";
 import fs from "fs-extra";
 import path from "node:path";
 import type { ResourceChange } from "./html-report.js";
@@ -45,6 +45,8 @@ export interface PipelineReport {
   /** SSIM of lossy image re-encodes, sorted by path; absent when the guard is disabled. */
   imageQuality?: { minSsim: number; images: ImageQualityRecord[] };
   validation?: EpubCheckReport;
+  /** What was left alone to protect a special book; absent when nothing was. */
+  adaptations?: Adaptation[];
   steps: StepReport[];
 }
 
@@ -91,16 +93,22 @@ export async function runReportedStep<T>(
   report: PipelineReport,
   name: string,
   strict: boolean,
-  operation: () => Promise<T> | T
+  operation: () => Promise<T> | T,
+  options: { acceptAdaptations?: boolean } = {}
 ): Promise<T> {
   const startedAt = performance.now();
   const messages: string[] = [];
+  const refused: string[] = [];
   try {
     const result = await collectDiagnostics(operation, (diagnostic) => {
-      messages.push(diagnostic.message);
+      const { message, adaptation } = diagnostic;
+      messages.push(message);
+      if (!adaptation || !options.acceptAdaptations) refused.push(message);
+      if (adaptation && !report.adaptations?.includes(adaptation))
+        report.adaptations = [...(report.adaptations ?? []), adaptation];
     });
-    if (strict && messages.length > 0) {
-      throw new Error(strictRejection(messages));
+    if (strict && refused.length > 0) {
+      throw new Error(strictRejection(refused));
     }
     report.steps.push({
       name,

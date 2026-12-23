@@ -820,6 +820,20 @@ const rows = {
     "Opción no válida.",
     "Ungültige Option.",
   ],
+  adaptedFonts: [
+    "Les polices protégées de ce livre n’ont pas été modifiées.",
+    "The protected fonts of this book were left unchanged.",
+    "I font protetti di questo libro non sono stati modificati.",
+    "Las fuentes protegidas de este libro no se han modificado.",
+    "Die geschützten Schriften dieses Buchs wurden nicht verändert.",
+  ],
+  adaptedLayout: [
+    "Livre à mise en page fixe\u00a0: ses images ont gardé leurs dimensions.",
+    "Fixed-layout book: its images kept their dimensions.",
+    "Libro a layout fisso: le immagini hanno mantenuto le loro dimensioni.",
+    "Libro de maquetación fija: sus imágenes han conservado sus dimensiones.",
+    "Buch mit festem Layout: Die Bilder haben ihre Abmessungen behalten.",
+  ],
   qualityChecked: [
     "Fidélité des images vérifiée\u00a0: {count}. Score le plus bas\u00a0: {score} (1 = identique).",
     "Image fidelity checked: {count}. Lowest score: {score} (1 = identical).",

@@ -73,8 +73,26 @@ it("runs a separate worker, parses split progress lines and keeps CLI safety opt
   expect((await worker.done).success).toBe(true);
   expect(stage).toHaveBeenCalledWith("Optimize images");
   expect(JSON.parse(await fs.readFile(path.join(dir, "args.json"), "utf8"))).toEqual(
-    expect.arrayContaining(["--strict", "--clean", "lossless"])
+    expect.arrayContaining(["--strict", "--accept-adaptations", "--clean", "lossless"])
   );
+});
+it("reports only known adaptations of a special book", async () => {
+  const { dir, report } = await fixture();
+  const adaptations = async (value: unknown) => {
+    await fs.writeFile(
+      path.join(dir, "report.json"),
+      JSON.stringify({ ...report, adaptations: value })
+    );
+    const result = await readUiReport(dir, 0);
+    expect(result.success).toBe(true);
+    return result.summary?.adaptations;
+  };
+  expect(await adaptations(["fixed-layout", "<b>x</b>", "protected-fonts"])).toEqual([
+    "protected-fonts",
+    "fixed-layout",
+  ]);
+  expect(await adaptations(undefined)).toEqual([]);
+  expect(await adaptations("fixed-layout")).toEqual([]);
 });
 it("terminates a stalled worker on timeout", async () => {
   const { dir } = await fixture();

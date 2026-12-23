@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { completePipelineReport, createPipelineReport, runReportedStep } from "./run-report.js";
-import { reportError, reportInfo, reportWarning, reportWarningToStdout } from "./diagnostics.js";
+import {
+  reportAdaptation,
+  reportError,
+  reportInfo,
+  reportWarning,
+  reportWarningToStdout,
+} from "./diagnostics.js";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -93,6 +99,59 @@ describe("pipeline report", () => {
     expect((await reject("😀".repeat(5000))).endsWith(`${"😀".repeat(300)}…`)).toBe(true);
     // The step keeps every message in full.
     expect(report.steps[1]?.messages).toEqual(["a", "b", "c", "d", "e"]);
+  });
+
+  it("refuses adaptations in strict mode unless the caller accepts them", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const run = async (
+      operation: () => void,
+      options?: { acceptAdaptations?: boolean },
+      strict = true
+    ) => {
+      const report = createPipelineReport({
+        input: "in.epub",
+        output: "out.epub",
+        preset: "balanced",
+        strict,
+      });
+      const error = await runReportedStep(report, "analyze", strict, operation, options).then(
+        () => undefined,
+        (reason: Error) => reason.message
+      );
+      return { report, error };
+    };
+    const adapt = () => {
+      reportAdaptation("fixed-layout", "⚠️ Fixed layout");
+      reportAdaptation("protected-fonts", "Fonts kept");
+      reportAdaptation("fixed-layout", "Fixed layout again");
+    };
+
+    const refused = await run(adapt);
+    expect(refused.error).toContain("Strict mode rejected 3 warning/error message(s):");
+
+    const accepted = await run(adapt, { acceptAdaptations: true });
+    expect(accepted.error).toBeUndefined();
+    expect(accepted.report.adaptations).toEqual(["fixed-layout", "protected-fonts"]);
+    expect(accepted.report.steps[0]).toMatchObject({
+      status: "success",
+      messages: ["⚠️ Fixed layout", "Fonts kept", "Fixed layout again"],
+    });
+
+    // Any other warning is still refused, and is the only one named.
+    const mixed = await run(
+      () => {
+        adapt();
+        reportWarning("Damaged image a.png");
+      },
+      { acceptAdaptations: true }
+    );
+    expect(mixed.error).toBe(
+      "Strict mode rejected 1 warning/error message(s):\n- Damaged image a.png"
+    );
+
+    // Without strict mode the book is processed as before, and nothing is added needlessly.
+    expect((await run(adapt, undefined, false)).error).toBeUndefined();
+    expect((await run(() => {})).report).not.toHaveProperty("adaptations");
   });
 
   it("does not mistake words in filenames for processing warnings", async () => {
