@@ -14,9 +14,18 @@ Use Docker with Compose 2.24.4 or newer. From this source checkout:
 docker compose -f compose.ui.yaml up -d --build
 ```
 
-Open <http://127.0.0.1:8787>. Choose or drop one EPUB, select Balanced, Lossless
-images or Author workflow, then start optimization. Download the optimized book
-and optional HTML/JSON reports before starting another job.
+Open <http://127.0.0.1:8787>. Choose or drop one or several EPUBs, select Balanced,
+Lossless images or Author workflow, then start optimization. Download the optimized
+books and optional HTML/JSON reports before starting another job.
+
+**Several books** (up to 20) form a series. The same preset and options apply to all of
+them, and they are processed one after another. The list shows the state and size
+change of each book: choose one to see its details, or download it as soon as it is
+ready. A book that fails does not stop the others. **Stop the series** cancels the
+current book and leaves the remaining ones unprocessed. Keep the page open until the
+end: books that are still waiting exist only in the page, so reloading or closing it
+drops them. Analysis and EPUBCheck checks work on a series too. Series are available
+from version 3.29.0.
 
 **Convert images to WebP** is an optional checkbox, off by default. It gives much
 smaller files for EPUB 3 books, but older e-readers may not display WebP images:
@@ -105,7 +114,11 @@ and downloaded reports retain their original language.
 
 ## Scope and limits
 
-- One book at a time, up to 256 MiB; one active job per server.
+- Up to 20 books per series, 256 MiB each; one active job per server.
+- A series keeps up to 512 MiB of files, less when the next book is very large. Beyond
+  that, the oldest original copies are removed first, which only removes their image
+  comparison. If the results alone exceed the limit, the series stops: download them,
+  then start another one.
 - Balanced, Lossless images and Author workflow presets. Author workflow can
   adjust book structure and is intended for this project's Pages workflow.
 - When a damaged or incomplete image prevents optimization, the message names it.
@@ -116,9 +129,10 @@ and downloaded reports retain their original language.
 - Image concurrency is fixed at one; jobs time out after 15 minutes.
 - Docker is limited to two CPUs, 2 GiB memory and 1 GiB temporary storage. Large
   expanded archives may exceed these limits even below the upload limit.
-- Working files and results are removed at the next job or service shutdown.
-  The original file on your computer is preserved. There is no persistent history.
-- Batch processing, watched folders, repair-only mode and advanced CLI options such
+- Working files and results are removed when a new job or series starts, or at service
+  shutdown. The original file on your computer is preserved. There is no persistent
+  history.
+- Folder batches, watched folders, repair-only mode and advanced CLI options such
   as image quality settings remain command-line features. Analysis shows a summary; the full doctor output
   is in its JSON report.
 
