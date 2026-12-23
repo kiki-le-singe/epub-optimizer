@@ -15,7 +15,7 @@ export async function main(): Promise<void> {
   });
   if (values.help) {
     reportInfo(
-      "Usage: epub-optimizer-ui [--host 127.0.0.1|0.0.0.0] [--port 8787]\nLocal interface, one EPUB at a time. Java and EPUBCheck are required outside Docker."
+      "Usage: epub-optimizer-ui [--host 127.0.0.1|0.0.0.0] [--port 8787]\nLocal interface for one or several EPUBs. Java and EPUBCheck are required outside Docker."
     );
     return;
   }
@@ -25,7 +25,7 @@ export async function main(): Promise<void> {
     throw new Error("Unsupported host address.");
   const app = await startLocalUi({ host: values.host, port: Number(values.port) });
   reportInfo(
-    `EPUB Optimizer · Local interface: ${app.url}\nOne book at a time. Results are temporary. Press Ctrl+C to stop.`
+    `EPUB Optimizer · Local interface: ${app.url}\nBooks are processed one after another. Results are temporary. Press Ctrl+C to stop.`
   );
   const stop = () => {
     void app.close().catch((error: unknown) => {

@@ -344,6 +344,51 @@ describe("release PR checks", () => {
       expect(ctx.request.mock.calls.some(([method]) => method === "PUT")).toBe(false);
     }
   });
+  it.each(["head", "base"] as const)(
+    "waits when GitHub still shows the previous %s after a push",
+    async (side) => {
+      const ctx = coordinator({ existing: true });
+      const pushed = ctx.pr[side].sha;
+      ctx.pr[side].sha = "d".repeat(40);
+      ctx.services.pause = vi.fn(async () => {
+        expect(ctx.request.mock.calls.some(([, endpoint]) => endpoint.startsWith("actions/"))).toBe(
+          false
+        );
+        ctx.advance(10);
+        ctx.pr[side].sha = pushed;
+      });
+      await expect(ctx.merge()).resolves.toBe(mergedSha);
+      expect(ctx.services.pause).toHaveBeenCalledTimes(1);
+      expect(ctx.request).toHaveBeenLastCalledWith("PUT", "pulls/8/merge", {
+        sha: headSha,
+        merge_method: "merge",
+      });
+    }
+  );
+  it("stops after three minutes when the PR never shows the pushed head", async () => {
+    const ctx = coordinator({ existing: true });
+    ctx.pr.head.sha = "d".repeat(40);
+    ctx.services.timeoutMs = 10 * 60_000;
+    ctx.services.pause = vi.fn(async () => {
+      ctx.advance(60_000);
+    });
+    await expect(ctx.merge()).rejects.toThrow(/PR #8 changed.*Last observed: head d{40}/);
+    expect(ctx.services.pause).toHaveBeenCalledTimes(3);
+    expect(ctx.request.mock.calls.some(([method]) => method === "PUT")).toBe(false);
+  });
+  it.each(["closed", "draft", "target"])(
+    "does not wait for the pushed head when the PR is unusable (%s)",
+    async (problem) => {
+      const ctx = coordinator({ existing: true });
+      ctx.pr.head.sha = "d".repeat(40);
+      if (problem === "closed") ctx.pr.state = "closed";
+      if (problem === "draft") ctx.pr.draft = true;
+      if (problem === "target") ctx.state.target = "e".repeat(40);
+      ctx.services.pause = vi.fn();
+      await expect(ctx.merge()).rejects.toThrow("changed");
+      expect(ctx.services.pause).not.toHaveBeenCalled();
+    }
+  );
   it("checks the source again before merging", async () => {
     const ctx = coordinator();
     await expect(
