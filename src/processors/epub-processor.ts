@@ -1,4 +1,4 @@
-import { reportInfo, reportWarning } from "../utils/diagnostics.js";
+import { reportAdaptation, reportInfo, reportWarning } from "../utils/diagnostics.js";
 import fs from "fs-extra";
 import { extractEPUB } from "./archive-processor.js";
 import { processHTML } from "./html-processor.js";
@@ -83,14 +83,16 @@ export async function processEpubContent(
       );
     }
     if (features.encryptionKind === "obfuscation") {
-      reportWarning(
+      reportAdaptation(
+        "protected-fonts",
         "⚠️  Obfuscated embedded fonts detected (META-INF/encryption.xml); optimizing " +
           "everything else and leaving the fonts untouched."
       );
       resolvedArgs.fonts = false;
     }
     if (features.fixedLayout && resolvedArgs.maxImageDim > 0) {
-      reportWarning(
+      reportAdaptation(
+        "fixed-layout",
         "⚠️  Fixed-layout (pre-paginated) EPUB detected; disabling image downscaling " +
           "to keep page images aligned with the declared viewport."
       );

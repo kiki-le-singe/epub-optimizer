@@ -6,8 +6,10 @@ import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { StringDecoder } from "node:string_decoder";
 import type { Preset } from "../types.js";
+import type { ImageSize } from "./limits.js";
 import type { UiKey } from "./translations.js";
 import { listImagePairs, type UiImagePair } from "./images.js";
+import { ADAPTATIONS, type Adaptation } from "../utils/diagnostics.js";
 
 /** What the image quality guard measured, without any book-derived text. */
 export interface UiImageQuality {
@@ -29,6 +31,8 @@ export interface UiSummary {
   errors: number;
   warnings: number;
   images?: UiImageQuality;
+  /** What was left alone to protect a special book. */
+  adaptations?: Adaptation[];
 }
 
 /** Counts guard outcomes from a pipeline report; undefined when the guard recorded nothing usable. */
@@ -286,6 +290,9 @@ export async function readUiReport(directory: string, exitCode: number | null): 
         errors: totals.errors,
         warnings: totals.warnings,
         images: summarizeImageQuality(report.imageQuality),
+        adaptations: ADAPTATIONS.filter(
+          (code) => Array.isArray(report.adaptations) && report.adaptations.includes(code)
+        ),
       },
       // A comparison is a convenience: an unreadable archive must not fail a validated result.
       comparisons: await listImagePairs(
@@ -311,6 +318,8 @@ export function runUiWorker(options: {
   cover?: boolean;
   /** Recompress PNG images without changing pixels; lossless preset, optimize mode only. */
   png?: boolean;
+  /** Longest image side instead of the preset's limit; optimize mode only. */
+  imageSize?: ImageSize;
   onStage: (name: string) => void;
   pipelinePath?: string;
   timeoutMs?: number;
@@ -352,6 +361,7 @@ export function runUiWorker(options: {
             "--preset",
             options.preset,
             "--strict",
+            "--accept-adaptations",
             "--clean",
             "--image-concurrency",
             "1",
@@ -362,6 +372,9 @@ export function runUiWorker(options: {
             ...(options.webp ? ["--convert-webp"] : []),
             ...(options.cover ? ["--preserve-cover"] : []),
             ...(options.png ? ["--recompress-png"] : []),
+            ...(options.imageSize === undefined
+              ? []
+              : ["--max-image-dim", String(options.imageSize)]),
           ],
     {
       cwd: options.directory,

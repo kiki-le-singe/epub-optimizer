@@ -11,6 +11,7 @@ import { resultTitleKey, stageKey } from "../../lib/job.js";
 import { cn } from "../../lib/utils.js";
 import { DiagnosisPanel } from "./DiagnosisPanel.js";
 import { ImageComparison } from "./ImageComparison.js";
+import { AdaptationNote } from "./AdaptationNote.js";
 import { ImageQualityNote } from "./ImageQualityNote.js";
 import { Metrics } from "./Metrics.js";
 
@@ -99,6 +100,9 @@ export function ResultCard({
               <ShieldCheck className="mr-2 inline size-3.5 text-primary-text" aria-hidden="true" />
               {t("validation")}
             </p>
+            {job.summary.adaptations && (
+              <AdaptationNote adaptations={job.summary.adaptations} t={t} />
+            )}
             {job.summary.images && (
               <ImageQualityNote images={job.summary.images} t={t} language={language} />
             )}

@@ -27,6 +27,22 @@ end: books that are still waiting exist only in the page, so reloading or closin
 drops them. Analysis and EPUBCheck checks work on a series too. Series are available
 from version 3.29.0.
 
+When a series ends with at least two optimized books, a button such as **Download 3
+books (ZIP)** gathers them in one `optimized-books.zip`. Books that failed or were not
+processed are left out, and reports are downloaded separately. Books sharing the same
+name are numbered. The archive is sent directly, without using more temporary storage.
+It is available from version 3.30.0.
+
+**Image size** sets the limit for the longest side of each image. **Standard** keeps the
+1600 pixel limit of the Balanced and Author workflow presets, **Reduced** lowers it to
+1200 pixels, and **Original dimensions** disables resizing. Images are never enlarged.
+On the 60 MB example book, the Balanced preset gives 8.7 MB with Standard and 5.3 MB
+with Reduced. Smaller images look less sharp when zoomed, and the fidelity score does
+not count resizing as a loss: open the result on your reader. The choice is hidden with
+the Lossless images preset, which never resizes. Images of fixed-layout books, such as
+comics, always keep their dimensions. This choice is available from version 3.30.0 and
+matches `--max-image-dim` on the [command line](CLI.md#command-line-options).
+
 **Convert images to WebP** is an optional checkbox, off by default. It gives much
 smaller files for EPUB 3 books, but older e-readers may not display WebP images:
 test the result on the readers you target. It is not available with the Lossless
@@ -125,6 +141,9 @@ and downloaded reports retain their original language.
   The analysis also counts such images before you optimize.
 - Strict validation is always enabled. An EPUB is downloadable only after
   successful content checks and EPUBCheck with no errors or warnings.
+- Fixed-layout books and books with protected (obfuscated) fonts are accepted from
+  version 3.30.0. Their image dimensions or fonts are left unchanged, and a note under
+  the result says so. On the command line, `--strict` still refuses such books.
 - Progress, cancellation, size reduction and report downloads are available.
 - Image concurrency is fixed at one; jobs time out after 15 minutes.
 - Docker is limited to two CPUs, 2 GiB memory and 1 GiB temporary storage. Large
