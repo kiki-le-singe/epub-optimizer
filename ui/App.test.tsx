@@ -102,7 +102,7 @@ it("uploads the selected preset once, shows real progress, then exposes validate
     "lossless",
     expect.any(Function),
     "optimize",
-    { webp: false, cover: false, png: false },
+    { webp: false, cover: false, png: false, imageSize: undefined },
     false
   );
   expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("42");
@@ -173,7 +173,7 @@ it("analyzes without optimizing and explains the diagnosis in the selected langu
     "balanced",
     expect.any(Function),
     "inspect",
-    { webp: false, cover: false, png: false },
+    { webp: false, cover: false, png: false, imageSize: undefined },
     false
   );
   expect(await screen.findByRole("heading", { name: "Analysis complete" })).toBeTruthy();
@@ -262,7 +262,7 @@ it("offers PNG recompression with lossless images only", async () => {
     "lossless",
     expect.any(Function),
     "optimize",
-    { webp: false, cover: false, png: true },
+    { webp: false, cover: false, png: true, imageSize: undefined },
     false
   );
   // The choice is not sent with a preset that would refuse it.
@@ -274,8 +274,48 @@ it("offers PNG recompression with lossless images only", async () => {
     "balanced",
     expect.any(Function),
     "optimize",
-    { webp: false, cover: false, png: false },
+    { webp: false, cover: false, png: false, imageSize: undefined },
     false
+  );
+});
+it("offers smaller or original image sizes except with lossless images", async () => {
+  const user = userEvent.setup();
+  show();
+  const file = await choose(user);
+  const sent = () => uploadMock.mock.lastCall![5]!.imageSize;
+  const start = () => user.click(screen.getByRole("button", { name: "Optimize my EPUB" }));
+  const select = () => screen.getByRole("combobox", { name: "Image size" }) as HTMLSelectElement;
+  expect([...select().options].map((option) => option.text)).toEqual([
+    "Standard · up to 1600 px",
+    "Reduced · up to 1200 px",
+    "Original dimensions",
+  ]);
+  for (const [label, imageSize] of [
+    ["Reduced · up to 1200 px", 1200],
+    ["Original dimensions", 0],
+    ["Standard · up to 1600 px", undefined],
+  ] as const) {
+    await user.selectOptions(select(), label);
+    uploadMock.mockResolvedValue({ ...success, imageSize });
+    serve({ ...success, imageSize });
+    await start();
+    expect(uploadMock.mock.lastCall![1]).toBe(file);
+    expect(sent()).toBe(imageSize);
+    await waitFor(() => expect(select().disabled).toBe(false));
+  }
+  await user.selectOptions(select(), "Reduced · up to 1200 px");
+  await user.click(screen.getByRole("radio", { name: /Lossless/ }));
+  expect(screen.queryByRole("combobox", { name: "Image size" })).toBeNull();
+  await start();
+  expect(sent()).toBeUndefined();
+});
+it("shows the image size of the book being processed after a reload", async () => {
+  serve({ ...success, state: "running", summary: undefined, imageSize: 0 });
+  show();
+  await waitFor(() =>
+    expect((screen.getByRole("combobox", { name: "Image size" }) as HTMLSelectElement).value).toBe(
+      "0"
+    )
   );
 });
 it("offers WebP conversion except with lossless images, and reports image fidelity", async () => {
@@ -311,7 +351,7 @@ it("offers WebP conversion except with lossless images, and reports image fideli
     "balanced",
     expect.any(Function),
     "optimize",
-    { webp: true, cover: false, png: false },
+    { webp: true, cover: false, png: false, imageSize: undefined },
     false
   );
   expect(
@@ -320,6 +360,22 @@ it("offers WebP conversion except with lossless images, and reports image fideli
   expect(screen.getByText("Converted to WebP: 12.")).toBeTruthy();
   expect(screen.getByText("Re-encoded at higher quality to stay faithful: 2.")).toBeTruthy();
   expect(screen.getByText("Kept unchanged because no result was faithful enough: 1.")).toBeTruthy();
+});
+it("says what was left unchanged in a special book", async () => {
+  const user = userEvent.setup();
+  show();
+  await choose(user);
+  const done: Job = {
+    ...success,
+    summary: { ...success.summary!, adaptations: ["protected-fonts", "fixed-layout"] },
+  };
+  uploadMock.mockResolvedValue(done);
+  serve(done);
+  await user.click(screen.getByRole("button", { name: "Optimize my EPUB" }));
+  expect(
+    await screen.findByText("The protected fonts of this book were left unchanged.")
+  ).toBeTruthy();
+  expect(screen.getByText("Fixed-layout book: its images kept their dimensions.")).toBeTruthy();
 });
 it("restores an active job and cancels it without offering an EPUB download", async () => {
   const user = userEvent.setup();
@@ -444,6 +500,7 @@ it("processes several books in turn, keeps going after a failure and details any
   expect(leaving.defaultPrevented).toBe(true);
   releases[0]!();
   await waitFor(() => expect(uploadMock).toHaveBeenCalledTimes(2));
+  expect(document.getElementById("download-all")).toBeNull();
   // A finished book can be downloaded and read while the next one is processed.
   expect(screen.getByRole("link", { name: "Download a.epub" }).getAttribute("href")).toBe(
     "/api/jobs/a/download"
@@ -469,6 +526,10 @@ it("processes several books in turn, keeps going after a failure and details any
     "Total size: 2 MiB → 1 MiB (−50 %)"
   );
   expect(screen.queryByRole("link", { name: "Download b.epub" })).toBeNull();
+  // The archive holds the two successful books.
+  expect(screen.getByRole("link", { name: "Download 2 books (ZIP)" }).getAttribute("href")).toBe(
+    "/api/jobs/download"
+  );
   await user.click(screen.getByRole("button", { name: /b\.epub/ }));
   expect(screen.getByRole("alert").textContent).toContain("Broken");
   const closing = new Event("beforeunload", { cancelable: true });
@@ -546,7 +607,7 @@ it("keeps the cover unchanged on request and checks a book with EPUBCheck only",
     "lossless",
     expect.any(Function),
     "optimize",
-    { webp: false, cover: true, png: false },
+    { webp: false, cover: true, png: false, imageSize: undefined },
     false
   );
   await screen.findByRole("link", { name: /Download/ });
@@ -569,7 +630,7 @@ it("keeps the cover unchanged on request and checks a book with EPUBCheck only",
     "lossless",
     expect.any(Function),
     "validate",
-    { webp: false, cover: true, png: false },
+    { webp: false, cover: true, png: false, imageSize: undefined },
     false
   );
   expect(await screen.findByRole("heading", { name: "Valid book" })).toBeTruthy();

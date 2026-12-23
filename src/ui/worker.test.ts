@@ -73,8 +73,26 @@ it("runs a separate worker, parses split progress lines and keeps CLI safety opt
   expect((await worker.done).success).toBe(true);
   expect(stage).toHaveBeenCalledWith("Optimize images");
   expect(JSON.parse(await fs.readFile(path.join(dir, "args.json"), "utf8"))).toEqual(
-    expect.arrayContaining(["--strict", "--clean", "lossless"])
+    expect.arrayContaining(["--strict", "--accept-adaptations", "--clean", "lossless"])
   );
+});
+it("reports only known adaptations of a special book", async () => {
+  const { dir, report } = await fixture();
+  const adaptations = async (value: unknown) => {
+    await fs.writeFile(
+      path.join(dir, "report.json"),
+      JSON.stringify({ ...report, adaptations: value })
+    );
+    const result = await readUiReport(dir, 0);
+    expect(result.success).toBe(true);
+    return result.summary?.adaptations;
+  };
+  expect(await adaptations(["fixed-layout", "<b>x</b>", "protected-fonts"])).toEqual([
+    "protected-fonts",
+    "fixed-layout",
+  ]);
+  expect(await adaptations(undefined)).toEqual([]);
+  expect(await adaptations("fixed-layout")).toEqual([]);
 });
 it("terminates a stalled worker on timeout", async () => {
   const { dir } = await fixture();
@@ -306,6 +324,7 @@ it("passes the cover and PNG options to the optimizer only when asked", async ()
   const args = async (options: {
     cover?: boolean;
     png?: boolean;
+    imageSize?: 0 | 1200;
     mode?: "inspect" | "validate";
   }) => {
     const { dir } = await fixture();
@@ -328,6 +347,12 @@ it("passes the cover and PNG options to the optimizer only when asked", async ()
   expect(await args({ png: true })).toContain("--recompress-png");
   expect(await args({})).not.toContain("--recompress-png");
   expect(await args({ png: true, mode: "inspect" })).not.toContain("--recompress-png");
+  for (const imageSize of [0, 1200] as const) {
+    const passed = await args({ imageSize });
+    expect(passed[passed.indexOf("--max-image-dim") + 1]).toBe(String(imageSize));
+  }
+  expect(await args({})).not.toContain("--max-image-dim");
+  expect(await args({ imageSize: 1200, mode: "inspect" })).not.toContain("--max-image-dim");
   expect(await args({ cover: true, mode: "inspect" })).not.toContain("--preserve-cover");
   expect(await args({ cover: true, mode: "validate" })).toEqual([
     "--validate-only",

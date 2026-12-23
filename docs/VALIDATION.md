@@ -14,6 +14,7 @@ in a unique temporary directory. No user EPUB or system font is committed or upl
 | Embedded generated fonts                                                          | Existing default preservation, opt-in subsetting and strict failure E2E workflows                                                                   |
 | Pre-paginated EPUB 3 with a 2200 × 1100 image                                     | New balanced case keeps image dimensions; lossless case additionally retains exact image bytes; both preserve default font bytes and pass EPUBCheck |
 | Fixed-layout warning in strict mode                                               | New case refuses publication and retains an existing output                                                                                         |
+| Fixed-layout and protected-font adaptations                                       | Accepted with the local interface flags, listed in the report, dimensions and font bytes kept; plain strict mode still refuses them                 |
 | Internal DTD/entity declaration                                                   | New case refuses publication even without strict mode and retains an existing output                                                                |
 | Continuous processing                                                             | Existing native CLI, Docker and Compose cases cover failed-book continuation, completion records and graceful restart/stop                          |
 

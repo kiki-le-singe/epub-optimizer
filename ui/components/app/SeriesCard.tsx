@@ -121,13 +121,24 @@ export function SeriesCard({
           ))}
         </ul>
         {summaries.length > 1 && (
-          <p id="series-total" className="mt-4 text-xs font-semibold">
-            {t("seriesTotal", {
-              before: size(before),
-              after: size(after),
-              change: formatChange((1 - after / before) * 100, language),
-            })}
-          </p>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+            <p id="series-total" className="text-xs font-semibold">
+              {t("seriesTotal", {
+                before: size(before),
+                after: size(after),
+                change: formatChange((1 - after / before) * 100, language),
+              })}
+            </p>
+            {/* Only once the series is over, so that no book is missing from the archive. */}
+            {!busy && (
+              <Button asChild size="sm">
+                <a id="download-all" href="/api/jobs/download">
+                  {t("downloadAll", { count: summaries.length })}
+                  <ArrowDown aria-hidden="true" />
+                </a>
+              </Button>
+            )}
+          </div>
         )}
       </CardContent>
     </Card>
