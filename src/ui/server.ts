@@ -1,12 +1,14 @@
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
-import fs from "node:fs/promises";
+import fs, { type FileHandle } from "node:fs/promises";
 import { constants } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { Stats } from "node:fs";
+import yazl from "yazl";
 import type { Preset } from "../types.js";
 import { uiHtml } from "./page.js";
 import { uiMessages, type UiKey } from "./translations.js";
@@ -67,6 +69,22 @@ export function attachment(filename: string): string {
     (char) => "%" + char.charCodeAt(0).toString(16).toUpperCase()
   );
   return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
+}
+
+/** Entry names for an archive of several books: safe on every system, and never twice the same. */
+export function archiveNames(books: string[]): string[] {
+  const used = new Set<string>();
+  return books.map((book) => {
+    const stem = book.replace(/\.epub$/i, "").replace(/[\p{Cc}\\/:*?"<>|]/gu, "_");
+    for (let copy = 1; ; copy++) {
+      const name = `${stem}-optimized${copy > 1 ? ` (${copy})` : ""}.epub`;
+      // Some file systems ignore case and accent encoding.
+      const key = name.normalize("NFC").toLowerCase();
+      if (used.has(key)) continue;
+      used.add(key);
+      return name;
+    }
+  });
 }
 
 export async function startLocalUi(
@@ -154,6 +172,70 @@ export async function startLocalUi(
     errorCode: job.result?.errorCode,
     reports: job.result?.reports,
   });
+  /** Opens a finished file of a job; the caller closes it. */
+  const openFile = async (job: Job, name: string): Promise<{ input: FileHandle; size: number }> => {
+    await owned(directory, owner);
+    await owned(job.directory, job.owner);
+    const input = await fs.open(
+      path.join(job.directory, name),
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+    );
+    try {
+      const stat = await input.stat();
+      if (!stat.isFile() || stat.nlink !== 1) throw new HttpError(409, "notAvailable");
+      return { input, size: stat.size };
+    } catch (error) {
+      await input.close();
+      throw error;
+    }
+  };
+  /** Streams every optimized book of the series as one ZIP, without writing it to disk. */
+  const sendArchive = async (res: ServerResponse) => {
+    const ready = [...jobs.values()].filter(
+      (job) => job.state === "success" && job.mode === "optimize"
+    );
+    if (!ready.length) throw new HttpError(409, "notAvailable");
+    for (const job of ready) job.downloads++;
+    const inputs: FileHandle[] = [];
+    const streams: Readable[] = [];
+    try {
+      const names = archiveNames(ready.map((job) => job.name));
+      const sizes: number[] = [];
+      for (const job of ready) {
+        const { input, size } = await openFile(job, "optimized.epub");
+        inputs.push(input);
+        sizes.push(size);
+      }
+      const zip = new yazl.ZipFile();
+      const output = zip.outputStream as Readable;
+      zip.on("error", (error: Error) => output.destroy(error));
+      for (const [index, input] of inputs.entries())
+        // EPUBs are compressed already: storing them keeps the total size known in advance.
+        zip.addReadStreamLazy(
+          names[index]!,
+          { compress: false, size: sizes[index]! },
+          (callback) => {
+            const stream = input.createReadStream({ autoClose: false });
+            streams.push(stream);
+            callback(null, stream);
+          }
+        );
+      const total = await new Promise<number>((resolve) =>
+        // The published types omit the size given to this callback.
+        zip.end({ forceZip64Format: false, comment: "" }, resolve as () => void)
+      );
+      res.writeHead(200, {
+        "Content-Type": "application/zip",
+        "Content-Disposition": attachment("optimized-books.zip"),
+        "Content-Length": total,
+      });
+      await pipeline(output, res);
+    } finally {
+      for (const stream of streams) stream.destroy();
+      for (const input of inputs) await input.close();
+      for (const job of ready) job.downloads--;
+    }
+  };
   const json = (res: ServerResponse, status: number, body: unknown) => {
     res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
     res.end(JSON.stringify(body));
@@ -369,6 +451,11 @@ export async function startLocalUi(
       await upload(req, res, preset as Preset, mode as UiMode, images, option("keep"));
       return;
     }
+    if (url.pathname === "/api/jobs/download") {
+      if (req.method !== "GET") throw new HttpError(405, "methodNotAllowed");
+      await sendArchive(res);
+      return;
+    }
     const image = /^\/api\/jobs\/([a-f0-9-]{36})\/images\/(\d{1,2})\/(before|after)$/.exec(
       url.pathname
     );
@@ -424,16 +511,10 @@ export async function startLocalUi(
     const file = action === "download" ? "optimized.epub" : `report.${action}`;
     const stem = job.name.replace(/\.epub$/i, "");
     job.downloads++;
-    let input;
+    let input: FileHandle | undefined;
     try {
-      await owned(directory, owner);
-      await owned(job.directory, job.owner);
-      input = await fs.open(
-        path.join(job.directory, file),
-        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
-      );
-      const stat = await input.stat();
-      if (!stat.isFile() || stat.nlink !== 1) throw new HttpError(409, "notAvailable");
+      const opened = await openFile(job, file);
+      input = opened.input;
       res.writeHead(200, {
         "Content-Type":
           action === "download"
@@ -446,7 +527,7 @@ export async function startLocalUi(
             ? `${stem}-optimized.epub`
             : `${stem}-${{ inspect: "diagnosis", validate: "validation", optimize: "report" }[job.mode]}.${action}`
         ),
-        "Content-Length": stat.size,
+        "Content-Length": opened.size,
       });
       await pipeline(input.createReadStream({ autoClose: false }), res);
     } finally {

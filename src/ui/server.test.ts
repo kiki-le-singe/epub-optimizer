@@ -4,8 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import http from "node:http";
 import { buffer } from "node:stream/consumers";
+import unzipper from "unzipper";
 import yazl from "yazl";
-import { attachment, startLocalUi } from "./server.js";
+import { archiveNames, attachment, startLocalUi } from "./server.js";
 import type { UiResult, runUiWorker } from "./worker.js";
 
 const apps: Awaited<ReturnType<typeof startLocalUi>>[] = [];
@@ -276,6 +277,65 @@ it("reserves room for a large incoming book", async () => {
   // Removing the original is enough for a book of 42 bytes.
   expect((await upload("b.epub", "x".repeat(42), "balanced", "&keep=1")).status).toBe(202);
   await expect(fs.stat(original)).rejects.toMatchObject({ code: "ENOENT" });
+});
+it("names archive entries safely and never twice the same", () => {
+  expect(
+    archiveNames(["Été.epub", "a.EPUB", "A.epub", "E\u0301te\u0301.epub", 'C: "x"?.epub'])
+  ).toEqual([
+    "Été-optimized.epub",
+    "a-optimized.epub",
+    "A-optimized (2).epub",
+    "E\u0301te\u0301-optimized (2).epub",
+    "C_ _x__-optimized.epub",
+  ]);
+});
+it("downloads every optimized book of a series as one ZIP", async () => {
+  const { upload, request, complete, series, finish, work } = await setup();
+  expect((await request("/api/jobs/download")).status).toBe(409);
+  const add = async (name: string, content: string | null, query = "") => {
+    await vi.waitFor(async () =>
+      expect((await upload(name, "epub bytes", "balanced", "&keep=1" + query)).status).toBe(202)
+    );
+    if (content === null) return complete(false);
+    await fs.writeFile(path.join(work().directory, "optimized.epub"), content);
+    finish({ success: true, reports: { json: false, html: false } });
+    await vi.waitFor(async () => expect((await series()).at(-1).state).toBe("success"));
+  };
+  await add("Été.epub", "first");
+  await add("broken.epub", null);
+  await add("analysis.epub", "never sent", "&mode=inspect");
+  await add("Été.epub", "second book");
+  const response = await request("/api/jobs/download");
+  expect(response.status).toBe(200);
+  expect(response.headers.get("content-type")).toBe("application/zip");
+  expect(response.headers.get("content-disposition")).toContain('filename="optimized-books.zip"');
+  const bytes = Buffer.from(await response.arrayBuffer());
+  expect(Number(response.headers.get("content-length"))).toBe(bytes.length);
+  const { files } = await unzipper.Open.buffer(bytes);
+  expect(
+    await Promise.all(files.map(async (file) => [file.path, String(await file.buffer())]))
+  ).toEqual([
+    ["Été-optimized.epub", "first"],
+    ["Été-optimized (2).epub", "second book"],
+  ]);
+  expect((await request("/api/jobs/download", { method: "POST" })).status).toBe(405);
+  // The books are released: another series can replace them.
+  await vi.waitFor(async () => expect((await upload("next.epub")).status).toBe(202));
+});
+it("releases the books when an archive download is interrupted", async () => {
+  const { request, upload, finish, series, work } = await setup();
+  await upload("a.epub");
+  await fs.writeFile(path.join(work().directory, "optimized.epub"), Buffer.alloc(32 * 1024 * 1024));
+  finish({ success: true, reports: { json: false, html: false } });
+  await vi.waitFor(async () => expect((await series()).at(-1).state).toBe("success"));
+  const abort = new AbortController();
+  expect((await request("/api/jobs/download", { signal: abort.signal })).status).toBe(200);
+  // The download is in progress: a new series must wait.
+  const refused = await upload("b.epub");
+  expect(refused.status).toBe(409);
+  expect((await refused.json()).code).toBe("busy");
+  abort.abort();
+  await vi.waitFor(async () => expect((await upload("b.epub")).status).toBe(202));
 });
 it("runs a read-only analysis job that exposes a diagnosis but never an EPUB download", async () => {
   const { latest, request, work, worker, finish: finishWork } = await setup();

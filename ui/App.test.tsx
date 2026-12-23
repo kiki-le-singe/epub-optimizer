@@ -444,6 +444,7 @@ it("processes several books in turn, keeps going after a failure and details any
   expect(leaving.defaultPrevented).toBe(true);
   releases[0]!();
   await waitFor(() => expect(uploadMock).toHaveBeenCalledTimes(2));
+  expect(document.getElementById("download-all")).toBeNull();
   // A finished book can be downloaded and read while the next one is processed.
   expect(screen.getByRole("link", { name: "Download a.epub" }).getAttribute("href")).toBe(
     "/api/jobs/a/download"
@@ -469,6 +470,10 @@ it("processes several books in turn, keeps going after a failure and details any
     "Total size: 2 MiB → 1 MiB (−50 %)"
   );
   expect(screen.queryByRole("link", { name: "Download b.epub" })).toBeNull();
+  // The archive holds the two successful books.
+  expect(screen.getByRole("link", { name: "Download 2 books (ZIP)" }).getAttribute("href")).toBe(
+    "/api/jobs/download"
+  );
   await user.click(screen.getByRole("button", { name: /b\.epub/ }));
   expect(screen.getByRole("alert").textContent).toContain("Broken");
   const closing = new Event("beforeunload", { cancelable: true });
