@@ -31,6 +31,6 @@ case "$store" in *"'"*|*"$carriage_return"*|*'
 (set -C; {
   printf 'WATCH_UID=%s\nWATCH_GID=%s\n' "$(id -u)" "$(id -g)"
   printf "EPUB_WATCH_INBOX='%s/inbox'\nEPUB_WATCH_OUTPUT='%s/optimized'\n" "$store" "$store"
-  printf '%s\n' 'EPUB_OPTIMIZER_DOCKER_IMAGE=ghcr.io/kiki-le-singe/epub-optimizer:3.27.0@sha256:7553beb6f195884bc9a02997e3c6ab181f445f06fd8d32adf93b3045c1a76217'
+  printf '%s\n' 'EPUB_OPTIMIZER_DOCKER_IMAGE=ghcr.io/kiki-le-singe/epub-optimizer:3.28.1@sha256:fb81590c8b0e6467bb7bee1a9cb33762762a7dd45dfefc427e18dc5349e63501'
 } > "$env_file")
 printf 'Prepared %s and %s. Check UID/GID for your NAS account before starting Compose.\n' "$store" "$env_file"
