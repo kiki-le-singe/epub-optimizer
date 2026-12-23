@@ -414,6 +414,10 @@ it("accepts WebP conversion as an explicit option, except with lossless images",
     ["preset=lossless&webp=1", "webpLossless"],
     ["preset=lossless&png=yes", "invalidOption"],
     ["preset=balanced&png=1", "invalidOption"],
+    ["preset=balanced&size=900", "invalidOption"],
+    ["preset=balanced&size=", "invalidOption"],
+    ["preset=balanced&size=0&size=1200", "invalidOption"],
+    ["preset=lossless&size=1200", "invalidOption"],
   ] as const) {
     const refused = await post(query);
     expect(refused.status).toBe(400);
@@ -440,6 +444,20 @@ it("ignores WebP conversion for an analysis and defaults it to off", async () =>
   const plain = await (await upload()).json();
   expect(plain.webp).toBe(false);
   expect(work().webp).toBe(false);
+});
+it("passes the chosen image size when optimizing only", async () => {
+  const { request, upload, work } = await setup();
+  for (const [query, imageSize] of [
+    ["&size=1200", 1200],
+    ["&size=0", 0],
+    ["", undefined],
+    ["&size=1200&mode=inspect", undefined],
+  ] as const) {
+    const job = await (await upload("book.epub", "epub bytes", "balanced", query)).json();
+    expect(job.imageSize).toBe(imageSize);
+    expect(work().imageSize).toBe(imageSize);
+    await request(`/api/jobs/${job.id}/cancel`, { method: "POST" });
+  }
 });
 it("passes PNG recompression with the lossless preset only", async () => {
   const { request, work } = await setup();
