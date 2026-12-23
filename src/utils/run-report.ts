@@ -6,6 +6,7 @@ import type { EpubCheckReport } from "./epubcheck-report.js";
 import type { Preset } from "../types.js";
 import type { EpubContentMetrics, EpubIntegrityComparison } from "./epub-integrity.js";
 import type { ImageQualityRecord } from "./image-quality-record.js";
+import type { TargetSizeReport } from "./target-size.js";
 
 export type StepStatus = "success" | "skipped" | "failed";
 
@@ -45,6 +46,8 @@ export interface PipelineReport {
   /** SSIM of lossy image re-encodes, sorted by path; absent when the guard is disabled. */
   imageQuality?: { minSsim: number; images: ImageQualityRecord[] };
   validation?: EpubCheckReport;
+  /** Present when a target size was requested. */
+  targetSize?: TargetSizeReport;
   /** What was left alone to protect a special book; absent when nothing was. */
   adaptations?: Adaptation[];
   steps: StepReport[];

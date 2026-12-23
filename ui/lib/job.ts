@@ -4,6 +4,7 @@ import type { Job } from "./api.js";
 // Keys match the "=== Stage ===" headers printed by src/optimization.ts.
 export const stages: Record<string, UiKey> = {
   "Optimize EPUB": "stageContent",
+  "Reduce Images Further": "stageReduce",
   "Validate Text Preservation": "stageText",
   "Validate Content Integrity": "stageIntegrity",
   "Create Candidate EPUB": "stagePackage",

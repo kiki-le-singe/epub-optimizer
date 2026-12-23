@@ -284,6 +284,29 @@ it("accepts adaptations only when the local interface asks for it", async () => 
   expect(await parseArguments()).toMatchObject({ strict: true, acceptAdaptations: true });
 });
 
+it("accepts a target size in megabytes for optimization only", async () => {
+  process.argv = ["node", "tool", "book.epub", "--target-size", "25"];
+  expect((await parseArguments()).targetSize).toBe(25);
+  process.argv = ["node", "tool", "book.epub"];
+  expect((await parseArguments()).targetSize).toBeUndefined();
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(process, "exit").mockImplementation(() => {
+    throw new Error("exit");
+  });
+  for (const [flags, message] of [
+    [["--target-size", "0"], "positive number"],
+    [["--target-size", "abc"], "positive number"],
+    [["--target-size", "5", "--preset", "lossless"], "lossless"],
+    [["--target-size", "5", "--doctor"], "optimization only"],
+    [["--target-size", "5", "--validate-only"], "--target-size"],
+  ] as const) {
+    error.mockClear();
+    process.argv = ["node", "tool", "book.epub", ...flags];
+    await expect(parseArguments()).rejects.toThrow();
+    expect(error.mock.calls.flat().join("\n")).toContain(message);
+  }
+});
+
 describe("--validate-only", () => {
   it.each([
     [["--validate-only", "book.epub"]],

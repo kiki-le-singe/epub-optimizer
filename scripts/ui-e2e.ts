@@ -48,6 +48,7 @@ async function exerciseUi(url: string, input: string, output: string): Promise<v
         id: string;
         state: string;
         diagnosis?: { blocked: boolean; documents: number };
+        summary?: { target?: { reached: boolean } };
       }>;
       const job = jobs.at(-1)!;
       return ["failed", "success", "cancelled"].includes(job.state) ? job : undefined;
@@ -98,11 +99,13 @@ async function exerciseUi(url: string, input: string, output: string): Promise<v
   )
     throw new Error("UI validation guarantees failed.");
   // A second book of the series leaves the first result downloadable.
-  if ((await upload(original, "&keep=1&size=1200")).status !== 202)
+  if ((await upload(original, "&keep=1&size=1200&target=5")).status !== 202)
     throw new Error("UI refused a second book in the series.");
   const second = await settle();
   if (second.state !== "success" || second.id === job.id)
     throw new Error("UI did not optimize the second book.");
+  if (second.summary?.target?.reached !== true)
+    throw new Error("UI did not report the requested maximum size.");
   const archive = await fetch(url + "/api/jobs/download", { headers });
   if (!archive.ok || archive.headers.get("content-type") !== "application/zip")
     throw new Error("UI archive unavailable.");
