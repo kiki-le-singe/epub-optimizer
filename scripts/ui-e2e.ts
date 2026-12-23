@@ -98,7 +98,7 @@ async function exerciseUi(url: string, input: string, output: string): Promise<v
   )
     throw new Error("UI validation guarantees failed.");
   // A second book of the series leaves the first result downloadable.
-  if ((await upload(original, "&keep=1")).status !== 202)
+  if ((await upload(original, "&keep=1&size=1200")).status !== 202)
     throw new Error("UI refused a second book in the series.");
   const second = await settle();
   if (second.state !== "success" || second.id === job.id)

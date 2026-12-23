@@ -306,6 +306,7 @@ it("passes the cover and PNG options to the optimizer only when asked", async ()
   const args = async (options: {
     cover?: boolean;
     png?: boolean;
+    imageSize?: 0 | 1200;
     mode?: "inspect" | "validate";
   }) => {
     const { dir } = await fixture();
@@ -328,6 +329,12 @@ it("passes the cover and PNG options to the optimizer only when asked", async ()
   expect(await args({ png: true })).toContain("--recompress-png");
   expect(await args({})).not.toContain("--recompress-png");
   expect(await args({ png: true, mode: "inspect" })).not.toContain("--recompress-png");
+  for (const imageSize of [0, 1200] as const) {
+    const passed = await args({ imageSize });
+    expect(passed[passed.indexOf("--max-image-dim") + 1]).toBe(String(imageSize));
+  }
+  expect(await args({})).not.toContain("--max-image-dim");
+  expect(await args({ imageSize: 1200, mode: "inspect" })).not.toContain("--max-image-dim");
   expect(await args({ cover: true, mode: "inspect" })).not.toContain("--preserve-cover");
   expect(await args({ cover: true, mode: "validate" })).toEqual([
     "--validate-only",

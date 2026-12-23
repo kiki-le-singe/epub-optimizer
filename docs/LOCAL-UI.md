@@ -33,6 +33,17 @@ processed are left out, and reports are downloaded separately. Books sharing the
 name are numbered. The archive is sent directly, without using more temporary storage.
 It is available from version 3.30.0.
 
+**Image size** sets the limit for the longest side of each image. **Standard** keeps the
+1600 pixel limit of the Balanced and Author workflow presets, **Reduced** lowers it to
+1200 pixels, and **Original dimensions** disables resizing. Images are never enlarged.
+On the 60 MB example book, the Balanced preset gives 8.7 MB with Standard and 5.3 MB
+with Reduced. Smaller images look less sharp when zoomed, and the fidelity score does
+not count resizing as a loss: open the result on your reader. The choice is hidden with
+the Lossless images preset, which never resizes. For a fixed-layout book, such as a
+comic, choose **Original dimensions** or the Lossless images preset: with a size limit,
+the interface refuses it. This choice is available from version 3.30.0 and matches
+`--max-image-dim` on the [command line](CLI.md#command-line-options).
+
 **Convert images to WebP** is an optional checkbox, off by default. It gives much
 smaller files for EPUB 3 books, but older e-readers may not display WebP images:
 test the result on the readers you target. It is not available with the Lossless
