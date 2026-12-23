@@ -1037,6 +1037,13 @@ const rows = {
     "No procesado",
     "Nicht verarbeitet",
   ],
+  downloadAll: [
+    "Télécharger les {count} livres (ZIP)",
+    "Download {count} books (ZIP)",
+    "Scarica {count} libri (ZIP)",
+    "Descargar {count} libros (ZIP)",
+    "{count} Bücher herunterladen (ZIP)",
+  ],
   downloadBook: [
     "Télécharger {name}",
     "Download {name}",

@@ -27,6 +27,12 @@ end: books that are still waiting exist only in the page, so reloading or closin
 drops them. Analysis and EPUBCheck checks work on a series too. Series are available
 from version 3.29.0.
 
+When a series ends with at least two optimized books, a button such as **Download 3
+books (ZIP)** gathers them in one `optimized-books.zip`. Books that failed or were not
+processed are left out, and reports are downloaded separately. Books sharing the same
+name are numbered. The archive is sent directly, without using more temporary storage.
+It is available from version 3.30.0.
+
 **Convert images to WebP** is an optional checkbox, off by default. It gives much
 smaller files for EPUB 3 books, but older e-readers may not display WebP images:
 test the result on the readers you target. It is not available with the Lossless

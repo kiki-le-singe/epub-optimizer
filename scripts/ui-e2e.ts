@@ -103,9 +103,17 @@ async function exerciseUi(url: string, input: string, output: string): Promise<v
   const second = await settle();
   if (second.state !== "success" || second.id === job.id)
     throw new Error("UI did not optimize the second book.");
-  for (const { id } of [job, second])
-    if (!(await fetch(url + `/api/jobs/${id}/download`, { headers })).ok)
-      throw new Error("UI lost a result of the series.");
+  const archive = await fetch(url + "/api/jobs/download", { headers });
+  if (!archive.ok || archive.headers.get("content-type") !== "application/zip")
+    throw new Error("UI archive unavailable.");
+  const archiveBytes = Buffer.from(await archive.arrayBuffer());
+  for (const { id } of [job, second]) {
+    const result = await fetch(url + `/api/jobs/${id}/download`, { headers });
+    if (!result.ok) throw new Error("UI lost a result of the series.");
+    // Books are stored uncompressed in the archive.
+    if (!archiveBytes.includes(Buffer.from(await result.arrayBuffer())))
+      throw new Error("UI archive misses a result of the series.");
+  }
   if (!original.equals(await fs.readFile(input))) throw new Error("UI modified fixture source.");
 }
 
@@ -144,7 +152,7 @@ export async function assertNativeUi(
     const output = path.join(runDir, "ui-native-output.epub");
     await exerciseUi(url, input, output);
     console.log(
-      "Local UI E2E passed: private session, failed-upload recovery, read-only analysis, strict validation, reports, download and a second book."
+      "Local UI E2E passed: private session, failed-upload recovery, read-only analysis, strict validation, reports, download, a second book and the series archive."
     );
     return output;
   } finally {
@@ -194,7 +202,7 @@ export async function assertDockerUi(
     const output = path.join(runDir, "ui-docker-output.epub");
     await exerciseUi(url, input, output);
     console.log(
-      "Docker UI E2E passed: loopback port, upload, failure recovery, validated download and a second book."
+      "Docker UI E2E passed: loopback port, upload, failure recovery, validated download, a second book and the series archive."
     );
     return output;
   } finally {
