@@ -277,6 +277,13 @@ it("accepts --install-epubcheck alone and rejects it with other options", async 
   expect(error.mock.calls.flat().join("\n")).toContain("cannot be combined with other options");
 });
 
+it("accepts adaptations only when the local interface asks for it", async () => {
+  process.argv = ["node", "tool", "book.epub", "--strict"];
+  expect((await parseArguments()).acceptAdaptations).toBeUndefined();
+  process.argv = ["node", "tool", "book.epub", "--strict", "--accept-adaptations"];
+  expect(await parseArguments()).toMatchObject({ strict: true, acceptAdaptations: true });
+});
+
 describe("--validate-only", () => {
   it.each([
     [["--validate-only", "book.epub"]],

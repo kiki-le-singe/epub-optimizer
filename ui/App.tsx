@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { MAX_BOOKS } from "../src/ui/limits.js";
+import { MAX_BOOKS, type ImageSize } from "../src/ui/limits.js";
 import { uiMessages } from "../src/ui/translations.js";
 import { Alert, AlertDescription } from "./components/ui/alert.js";
 import { Card, CardContent } from "./components/ui/card.js";
@@ -29,6 +29,7 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
   const [webp, setWebp] = useState(false);
   const [cover, setCover] = useState(false);
   const [png, setPng] = useState(false);
+  const [imageSize, setImageSize] = useState<ImageSize>();
   // The server keeps the jobs of the series; files not uploaded yet wait in this page.
   const [jobs, setJobs] = useState<Job[]>([]);
   const [waiting, setWaiting] = useState<File[]>([]);
@@ -96,6 +97,7 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
         setWebp(job.webp === true);
         setCover(job.cover === true);
         setPng(job.png === true);
+        setImageSize(job.imageSize);
       }
       await new Promise((resolve) => setTimeout(resolve, 700));
       if (version !== epoch.current) return;
@@ -172,6 +174,7 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
             webp: webp && preset !== "lossless",
             cover,
             png: png && preset === "lossless",
+            imageSize: preset === "lossless" ? undefined : imageSize,
           },
           index > 0
         );
@@ -253,6 +256,8 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
                 cover={cover}
                 setCover={setCover}
                 png={png}
+                imageSize={imageSize}
+                setImageSize={setImageSize}
                 setPng={setPng}
                 busy={busy}
                 books={files.length}

@@ -233,6 +233,12 @@ async function parseArguments(): Promise<Args> {
       type: "boolean",
       default: false,
     })
+    // Used by the local interface, which shows a note instead of refusing the book.
+    .option("accept-adaptations", {
+      describe: "In strict mode, accept what the optimizer leaves alone to protect the book",
+      type: "boolean",
+      hidden: true,
+    })
     .option("validation-timeout", {
       describe: "Maximum EPUBCheck runtime in milliseconds",
       type: "number",

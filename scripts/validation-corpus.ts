@@ -1,4 +1,5 @@
 import fs from "fs-extra";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import sharp from "sharp";
@@ -57,39 +58,78 @@ export async function runValidationCorpus(
   );
   const dtdInput = path.join(root, "internal-dtd.epub");
   await createEpub(dtdInput, dtd);
+  // The IDPF algorithm hides the start of each font with a key made from the identifier.
+  const hidden = path.join(root, "obfuscated-source");
+  await createFontFixture(hidden);
+  const hiddenFont = path.join(hidden, "OPS/Fonts/fixture.ttf");
+  const key = createHash("sha1").update("urn:uuid:123e4567-e89b-12d3-a456-426614174000").digest();
+  const obfuscated = Buffer.from(
+    (await fs.readFile(hiddenFont)).map((byte, i) => (i < 1040 ? byte ^ key[i % 20]! : byte))
+  );
+  await fs.writeFile(hiddenFont, obfuscated);
+  await fs.outputFile(
+    path.join(hidden, "META-INF/encryption.xml"),
+    '<?xml version="1.0"?><encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" xmlns:enc="http://www.w3.org/2001/04/xmlenc#"><enc:EncryptedData><enc:EncryptionMethod Algorithm="http://www.idpf.org/2008/embedding"/><enc:CipherData><enc:CipherReference URI="OPS/Fonts/fixture.ttf"/></enc:CipherData></enc:EncryptedData></encryption>'
+  );
+  const hiddenInput = path.join(root, "obfuscated.epub");
+  await createEpub(hiddenInput, hidden);
+  // The local interface combines these flags: strict, except for the optimizer's own adaptations.
+  const accepting = ["--preset", "balanced", "--strict", "--accept-adaptations"];
   const cases = [
-    { name: "fixed-balanced", input: fixedInput, flags: ["--preset", "balanced"], success: true },
+    { name: "fixed-balanced", source: fixed, flags: ["--preset", "balanced"], success: true },
     {
       name: "fixed-lossless",
-      input: fixedInput,
+      source: fixed,
       flags: ["--preset", "lossless", "--strict"],
       success: true,
     },
     {
       name: "fixed-strict-warning",
-      input: fixedInput,
+      source: fixed,
       flags: ["--preset", "balanced", "--strict"],
       success: false,
+      reason: /warning|fixed.layout/i,
     },
+    { name: "fixed-accepted", source: fixed, flags: accepting, success: true },
+    {
+      name: "obfuscated-strict-warning",
+      source: hidden,
+      flags: ["--preset", "lossless", "--strict"],
+      success: false,
+      reason: /obfuscated/i,
+    },
+    { name: "obfuscated-accepted", source: hidden, flags: accepting, success: true },
     {
       name: "internal-dtd-refusal",
-      input: dtdInput,
+      source: dtd,
       flags: ["--preset", "lossless"],
       success: false,
+      reason: /DTD|internal subset/i,
     },
   ];
+  const inputs = new Map([
+    [fixed, fixedInput],
+    [hidden, hiddenInput],
+    [dtd, dtdInput],
+  ]);
+  const adaptations: Record<string, string[]> = {
+    "fixed-balanced": ["fixed-layout"],
+    "fixed-accepted": ["fixed-layout"],
+    "obfuscated-accepted": ["protected-fonts"],
+  };
   const summary = [];
   for (const item of cases) {
     const output = path.join(root, item.name + ".epub"),
       reportPath = path.join(root, item.name + ".json");
-    const originalInput = await fs.readFile(item.input);
+    const input = inputs.get(item.source)!;
+    const originalInput = await fs.readFile(input);
     if (!item.success) await fs.writeFile(output, "previous validated output placeholder");
     const result = spawnSync(
       process.execPath,
       [
         cli,
         "-i",
-        item.input,
+        input,
         "-o",
         output,
         // Failed runs keep their temp directory for inspection; keep it out of the repo.
@@ -109,7 +149,7 @@ export async function runValidationCorpus(
     const report = await fs.readJson(reportPath);
     if (report.success !== item.success)
       throw new Error(`Corpus ${item.name}: incorrect report result`);
-    if (!(await fs.readFile(item.input)).equals(originalInput))
+    if (!(await fs.readFile(input)).equals(originalInput))
       throw new Error(`Corpus ${item.name}: source changed`);
     if (item.success) {
       if (
@@ -119,27 +159,32 @@ export async function runValidationCorpus(
         report.validation?.totals?.warnings !== 0
       )
         throw new Error(`Corpus ${item.name}: validation or integrity failed`);
+      if (String(report.adaptations ?? "") !== String(adaptations[item.name] ?? ""))
+        throw new Error(`Corpus ${item.name}: incorrect adaptations in the report`);
       const archive = await unzipper.Open.file(output);
-      const image = archive.files.find((f) => /^OPS\/images\/page\.(png|jpg)$/.test(f.path));
-      if (!image) throw new Error("Fixed-layout image disappeared");
-      const bytes = await image.buffer(),
-        metadata = await sharp(bytes).metadata();
-      if (metadata.width !== 2200 || metadata.height !== 1100)
-        throw new Error("Fixed-layout image was resized");
-      if (item.name === "fixed-lossless" && !bytes.equals(pixels))
-        throw new Error("Lossless image bytes changed");
+      if (item.source === fixed) {
+        const image = archive.files.find((f) => /^OPS\/images\/page\.(png|jpg)$/.test(f.path));
+        if (!image) throw new Error("Fixed-layout image disappeared");
+        const bytes = await image.buffer(),
+          metadata = await sharp(bytes).metadata();
+        if (metadata.width !== 2200 || metadata.height !== 1100)
+          throw new Error("Fixed-layout image was resized");
+        if (item.name === "fixed-lossless" && !bytes.equals(pixels))
+          throw new Error("Lossless image bytes changed");
+      } else if (!archive.files.some((f) => f.path === "META-INF/encryption.xml"))
+        throw new Error("Font protection data disappeared");
       const font = archive.files.find((f) => f.path === "OPS/Fonts/fixture.ttf");
       if (
         !font ||
-        !(await font.buffer()).equals(await fs.readFile(path.join(fixed, "OPS/Fonts/fixture.ttf")))
+        !(await font.buffer()).equals(
+          await fs.readFile(path.join(item.source, "OPS/Fonts/fixture.ttf"))
+        )
       )
         throw new Error("Default font bytes changed");
     } else {
       if ((await fs.readFile(output, "utf8")) !== "previous validated output placeholder")
         throw new Error(`Corpus ${item.name}: replaced existing output`);
-      const reason =
-        item.name === "internal-dtd-refusal" ? /DTD|internal subset/i : /warning|fixed.layout/i;
-      if (!reason.test(String(report.error)))
+      if (!item.reason?.test(String(report.error)))
         throw new Error(`Corpus ${item.name}: wrong rejection reason`);
     }
     summary.push({
@@ -161,6 +206,6 @@ export async function runValidationCorpus(
     { spaces: 2 }
   );
   console.log(
-    "Validation corpus passed: fixed-layout geometry, lossless bytes, font defaults, strict warning and DTD refusals preserve existing output."
+    "Validation corpus passed: fixed-layout geometry, lossless bytes, font defaults, strict warning and DTD refusals preserve existing output, accepted adaptations are reported."
   );
 }

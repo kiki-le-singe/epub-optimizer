@@ -36,6 +36,9 @@ export interface Args {
   authorConfig?: string;
   repair: boolean;
   strict: boolean;
+  /** Internal, for the local interface: strict mode accepts the optimizer's own adaptations. */
+  "accept-adaptations"?: boolean;
+  acceptAdaptations?: boolean;
   validationTimeout?: number;
   imageConcurrency?: number;
   profile: boolean;
