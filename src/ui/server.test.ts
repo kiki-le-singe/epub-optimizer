@@ -418,6 +418,9 @@ it("accepts WebP conversion as an explicit option, except with lossless images",
     ["preset=balanced&size=", "invalidOption"],
     ["preset=balanced&size=0&size=1200", "invalidOption"],
     ["preset=lossless&size=1200", "invalidOption"],
+    ["preset=balanced&target=26", "invalidOption"],
+    ["preset=balanced&target=25&target=10", "invalidOption"],
+    ["preset=lossless&target=25", "invalidOption"],
   ] as const) {
     const refused = await post(query);
     expect(refused.status).toBe(400);
@@ -456,6 +459,19 @@ it("passes the chosen image size when optimizing only", async () => {
     const job = await (await upload("book.epub", "epub bytes", "balanced", query)).json();
     expect(job.imageSize).toBe(imageSize);
     expect(work().imageSize).toBe(imageSize);
+    await request(`/api/jobs/${job.id}/cancel`, { method: "POST" });
+  }
+});
+it("passes the maximum book size when optimizing only", async () => {
+  const { request, upload, work } = await setup();
+  for (const [query, targetSize] of [
+    ["&target=25", 25],
+    ["", undefined],
+    ["&target=25&mode=inspect", undefined],
+  ] as const) {
+    const job = await (await upload("book.epub", "epub bytes", "balanced", query)).json();
+    expect(job.targetSize).toBe(targetSize);
+    expect(work().targetSize).toBe(targetSize);
     await request(`/api/jobs/${job.id}/cancel`, { method: "POST" });
   }
 });

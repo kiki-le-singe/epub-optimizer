@@ -54,6 +54,9 @@ export interface Args {
   inspect: boolean;
   "max-image-dim": number;
   maxImageDim: number;
+  /** Best-effort maximum size of the optimized book, in megabytes (1 MB = 1,000,000 bytes). */
+  "target-size"?: number;
+  targetSize?: number;
   "convert-png": boolean;
   convertPng: boolean;
   /** Run EPUBCheck on the input EPUB only; nothing is optimized or written. */

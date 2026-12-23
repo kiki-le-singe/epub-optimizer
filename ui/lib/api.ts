@@ -1,4 +1,4 @@
-import type { ImageSize } from "../../src/ui/limits.js";
+import type { ImageSize, TargetSize } from "../../src/ui/limits.js";
 import type { UiKey } from "../../src/ui/translations.js";
 import type { UiImageComparison } from "../../src/ui/images.js";
 import type { UiDiagnosis, UiMode, UiSummary, UiValidation } from "../../src/ui/worker.js";
@@ -15,6 +15,7 @@ export interface Job {
   cover?: boolean;
   png?: boolean;
   imageSize?: ImageSize;
+  targetSize?: TargetSize;
   state: "uploading" | "running" | "cancelling" | "success" | "failed" | "cancelled";
   stage: string;
   summary?: UiSummary;
@@ -32,6 +33,8 @@ export interface ImageOptions {
   png: boolean;
   /** Longest image side; undefined keeps the preset's limit. Not with the lossless preset. */
   imageSize?: ImageSize;
+  /** Best-effort maximum size in megabytes. Not with the lossless preset. */
+  targetSize?: TargetSize;
 }
 export class ApiError extends Error {
   readonly code?: UiKey;
@@ -67,7 +70,9 @@ export function upload(
       ? "&mode=" + mode
       : (["webp", "cover", "png"] as const)
           .map((name) => (images?.[name] ? `&${name}=1` : ""))
-          .join("") + (images?.imageSize === undefined ? "" : "&size=" + images.imageSize)) +
+          .join("") +
+        (images?.imageSize === undefined ? "" : "&size=" + images.imageSize) +
+        (images?.targetSize === undefined ? "" : "&target=" + images.targetSize)) +
     (keep ? "&keep=1" : "");
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
