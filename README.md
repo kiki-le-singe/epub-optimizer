@@ -6,6 +6,10 @@
 
 A Node.js utility to optimize EPUB files by compressing HTML, CSS, images and recompressing the archive. This tool can significantly reduce EPUB file sizes while maintaining compatibility with e-readers and ensuring EPUB specification compliance.
 
+Use it from the command line or from a [local interface](#local-graphical-interface) in your browser:
+
+![EPUB Optimizer local interface: drop your EPUBs and choose a preset](assets/epub-optimizer-ui.png)
+
 ## Why Use EPUB Optimizer?
 
 - ✅ **Can dramatically reduce file size** - The original author workflow often produces files 70-90% smaller
@@ -146,6 +150,14 @@ docker compose -f compose.ui.yaml up -d --build
 
 Open <http://127.0.0.1:8787>, choose one or several EPUBs, select a preset and download
 the results.
+
+Without Docker, start it from the folder where the npm package is installed:
+
+```bash
+npx --no-install epub-optimizer-ui
+```
+
+From version 3.31.0, this opens the interface in your browser.
 See [the local interface guide](docs/LOCAL-UI.md) for requirements, limits and shutdown.
 
 ## Features
