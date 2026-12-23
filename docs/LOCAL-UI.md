@@ -113,6 +113,14 @@ pnpm build
 pnpm ui
 ```
 
+With the npm package, run `npx --no-install epub-optimizer-ui` in the folder where it
+is installed.
+
+From version 3.31.0, the interface opens in your default browser when you start it
+from a terminal on the same computer. Add `--no-open` to only print its address.
+Nothing opens with Docker, in a remote (SSH) session, in a script or in CI, or on a
+Linux system without a graphical session: open the printed address yourself.
+
 Use `EPUBCHECK_PATH` for a nonstandard EPUBCheck installation. The optional
 `--port` flag changes the local port; `pnpm ui --help` shows the server options.
 The default address is `127.0.0.1`, port 8787.
