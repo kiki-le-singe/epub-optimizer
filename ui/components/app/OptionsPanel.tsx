@@ -75,7 +75,7 @@ export function OptionsPanel({
   png,
   setPng,
   busy,
-  hasFile,
+  books,
   start,
   t,
 }: {
@@ -88,7 +88,8 @@ export function OptionsPanel({
   png: boolean;
   setPng: (png: boolean) => void;
   busy: boolean;
-  hasFile: boolean;
+  /** Number of selected books; the options apply to all of them. */
+  books: number;
   start: (mode: Mode) => void;
   t: Translate;
 }): ReactNode {
@@ -163,10 +164,10 @@ export function OptionsPanel({
       <Button
         id="start"
         className="mt-5 h-11 w-full justify-between"
-        disabled={busy || !hasFile}
+        disabled={busy || !books}
         type="submit"
       >
-        {t("start")}
+        {books > 1 ? t("startSeveral", { count: books }) : t("start")}
         <ArrowRight aria-hidden="true" />
       </Button>
       <p className="mt-2 text-center text-[10px] text-muted-foreground">{t("strictNote")}</p>
@@ -175,7 +176,7 @@ export function OptionsPanel({
         type="button"
         variant="outline"
         className="mt-4 h-10 w-full justify-between"
-        disabled={busy || !hasFile}
+        disabled={busy || !books}
         onClick={() => {
           start("inspect");
         }}
@@ -188,7 +189,7 @@ export function OptionsPanel({
         type="button"
         variant="outline"
         className="mt-2 h-10 w-full justify-between"
-        disabled={busy || !hasFile}
+        disabled={busy || !books}
         onClick={() => {
           start("validate");
         }}

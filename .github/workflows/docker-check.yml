@@ -56,7 +56,8 @@ jobs:
           # runtime, even when the pinned bases and Dockerfile are unchanged.
           no-cache-filters: jre,runtime
           cache-from: type=gha,scope=image-${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=image-${{ matrix.arch }}
+          # The cache only speeds up later builds: failing to save it must not fail this one.
+          cache-to: type=gha,mode=max,scope=image-${{ matrix.arch }},ignore-error=true
       - name: Select the exact image to test
         env:
           CANDIDATE: ${{ inputs.candidate }}

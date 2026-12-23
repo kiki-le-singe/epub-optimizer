@@ -6,7 +6,7 @@ import { Button } from "../ui/button.js";
 import { Card, CardContent } from "../ui/card.js";
 import { Progress } from "../ui/progress.js";
 import type { Job } from "../../lib/api.js";
-import type { Translate } from "../../lib/i18n.js";
+import { formatChange, type Translate } from "../../lib/i18n.js";
 import { resultTitleKey, stageKey } from "../../lib/job.js";
 import { cn } from "../../lib/utils.js";
 import { DiagnosisPanel } from "./DiagnosisPanel.js";
@@ -16,7 +16,7 @@ import { Metrics } from "./Metrics.js";
 
 export function ResultCard({
   job,
-  file,
+  fileName,
   uploading,
   uploadPercent,
   busy,
@@ -27,12 +27,13 @@ export function ResultCard({
   t,
 }: {
   job: Job | null;
-  file: File | null;
+  fileName: string | undefined;
   uploading: boolean;
   uploadPercent: number;
   busy: boolean;
   cancelling: boolean;
-  cancel: () => void;
+  /** Absent when the job belongs to a series, which has its own stop button. */
+  cancel?: () => void;
   language: UiLanguage;
   size: (bytes: number) => string;
   t: Translate;
@@ -56,12 +57,12 @@ export function ResultCard({
                       ? "validationKicker"
                       : "resultKicker"
               )}{" "}
-              · {uploading ? file?.name : job?.name}
+              · {uploading ? fileName : job?.name}
             </p>
             <h2 className="text-xl font-semibold tracking-tight">{t(resultTitle)}</h2>
             <p className="mt-1 text-xs text-muted-foreground">{t(stage)}</p>
           </div>
-          {job && ["running", "cancelling"].includes(job.state) && (
+          {cancel && job && ["running", "cancelling"].includes(job.state) && (
             <Button
               type="button"
               variant="outline"
@@ -91,14 +92,7 @@ export function ResultCard({
               values={[
                 ["before", size(job.summary.inputBytes)],
                 ["after", size(job.summary.outputBytes)],
-                [
-                  "change",
-                  (job.summary.reductionPercent >= 0 ? "−" : "+") +
-                    Math.abs(job.summary.reductionPercent).toLocaleString(language, {
-                      maximumFractionDigits: 1,
-                    }) +
-                    " %",
-                ],
+                ["change", formatChange(job.summary.reductionPercent, language)],
               ]}
             />
             <p className="rounded-md bg-accent px-3 py-2 text-[11px] text-foreground">

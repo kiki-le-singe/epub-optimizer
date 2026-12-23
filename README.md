@@ -76,14 +76,14 @@ process. Memory depends mainly on image dimensions and
 
 ```bash
 docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD:/epub-files" \
-  boopykiki/epub-optimizer:3.27.0 \
+  boopykiki/epub-optimizer:3.28.1 \
   -i YourBook.epub -o YourBook-optimized.epub --strict --clean
 ```
 
 This command uses a macOS/Linux shell and runs with your host UID/GID so the output folder stays writable.
 The image ships Node.js, Java, and EPUBCheck pre-installed and supports amd64 and arm64 (Apple Silicon).
 It is published on [Docker Hub](https://hub.docker.com/r/boopykiki/epub-optimizer)
-and GHCR (`ghcr.io/kiki-le-singe/epub-optimizer:3.27.0`). Both registries serve the
+and GHCR (`ghcr.io/kiki-le-singe/epub-optimizer:3.28.1`). Both registries serve the
 same tested release digest. No npm, Java or EPUBCheck installation is needed on
 the host when using Docker. For a background drop folder, see [Docker / NAS setup](docs/NAS.md).
 
@@ -127,7 +127,7 @@ docker compose run --rm optimizer \
 
 ## Local Graphical Interface
 
-The local browser interface supports one EPUB at a time, three presets, progress,
+The local browser interface supports one or several EPUBs, three presets, progress,
 cancellation, strict EPUBCheck validation, and EPUB/HTML/JSON downloads. It can also
 analyze a book without changing it, with optimization hints and accessibility checks,
 and optionally convert images to WebP. It offers
@@ -144,7 +144,8 @@ With Docker installed, build and start it from this checkout:
 docker compose -f compose.ui.yaml up -d --build
 ```
 
-Open <http://127.0.0.1:8787>, choose an EPUB, select a preset and download the result.
+Open <http://127.0.0.1:8787>, choose one or several EPUBs, select a preset and download
+the results.
 See [the local interface guide](docs/LOCAL-UI.md) for requirements, limits and shutdown.
 
 ## Features

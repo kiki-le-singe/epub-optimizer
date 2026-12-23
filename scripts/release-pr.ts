@@ -172,16 +172,19 @@ export async function mergeCheckedPullRequest(
   summary(`Automation PR: ${pr.html_url}`);
   const deadline = now() + timeoutMs;
   let pendingGate: { runId: number; deadline: number; state: string } | undefined;
-  const snapshot = () => {
+  // GitHub can show the previous head or target commit of a PR for a moment after a push.
+  // Until the expected commits are first seen, reread the PR for a bounded time without merging;
+  // once they have been seen, any difference is a concurrent change and stops at once.
+  let commitsSeen = false;
+  let commitsDeadline: number | undefined;
+  const snapshot = (): PullRequest | undefined => {
     const current = request<PullRequest>("GET", `pulls/${pr.number}`);
     if (
       current.state !== "open" ||
       current.merged ||
       current.draft ||
-      current.head.sha !== headSha ||
       current.head.ref !== branch ||
       current.head.repo.full_name !== repo ||
-      current.base.sha !== baseSha ||
       current.base.ref !== base ||
       current.base.repo.full_name !== repo
     )
@@ -189,11 +192,27 @@ export async function mergeCheckedPullRequest(
     const target = request<{ commit: { sha: string } }>("GET", `branches/${base}`);
     if (target.commit.sha !== baseSha)
       throw new Error(`${base} changed during CI; retry preparation.`);
+    if (current.head.sha !== headSha || current.base.sha !== baseSha) {
+      const observed = `head ${current.head.sha}, target ${current.base.sha}`;
+      if (commitsSeen || (commitsDeadline !== undefined && now() >= commitsDeadline))
+        throw new Error(
+          `PR #${pr.number} changed; retry after checking its head and target. Last observed: ${observed}.`
+        );
+      if (commitsDeadline === undefined) {
+        commitsDeadline = Math.min(deadline, now() + 3 * 60_000);
+        summary(`Waiting for GitHub to show the pushed commits on PR #${pr.number}: ${observed}`);
+      }
+      return undefined;
+    }
+    commitsSeen = true;
     if (current.mergeable === false) throw new Error(`PR #${pr.number} has merge conflicts.`);
     return current;
   };
   while (now() < deadline) {
-    snapshot();
+    if (!snapshot()) {
+      await pause();
+      continue;
+    }
     const runs = request<{ workflow_runs: WorkflowRun[] }>(
       "GET",
       `actions/workflows/ci.yml/runs?event=pull_request&head_sha=${headSha}&per_page=100`
@@ -255,7 +274,7 @@ export async function mergeCheckedPullRequest(
         continue;
       }
       pendingGate = undefined;
-      if (snapshot().mergeable !== true) {
+      if (snapshot()?.mergeable !== true) {
         await pause();
         continue;
       }

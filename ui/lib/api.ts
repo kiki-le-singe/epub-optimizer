@@ -52,7 +52,9 @@ export function upload(
   preset: Preset,
   progress: (value: number) => void,
   mode: UiMode = "optimize",
-  images?: ImageOptions
+  images?: ImageOptions,
+  /** Add the book to the current series instead of replacing its results. */
+  keep = false
 ): Promise<Job> {
   const query =
     "preset=" +
@@ -61,7 +63,8 @@ export function upload(
       ? "&mode=" + mode
       : (["webp", "cover", "png"] as const)
           .map((name) => (images?.[name] ? `&${name}=1` : ""))
-          .join(""));
+          .join("")) +
+    (keep ? "&keep=1" : "");
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", "/api/jobs?" + query);

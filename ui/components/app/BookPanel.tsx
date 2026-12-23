@@ -1,25 +1,26 @@
 import { useRef, type ReactNode } from "react";
 import { ArrowUpRight, ShieldCheck, Upload } from "lucide-react";
 import { Button } from "../ui/button.js";
+import { MAX_BOOKS } from "../../../src/ui/limits.js";
 import type { Translate } from "../../lib/i18n.js";
 import { cn } from "../../lib/utils.js";
 import { PanelHeading } from "./PanelHeading.js";
 
 export function BookPanel({
-  file,
+  files,
   busy,
   dragging,
   setDragging,
-  selectFile,
+  selectFiles,
   maxUpload,
   size,
   t,
 }: {
-  file: File | null;
+  files: File[];
   busy: boolean;
   dragging: boolean;
   setDragging: (dragging: boolean) => void;
-  selectFile: (files: FileList | File[]) => void;
+  selectFiles: (files: FileList | File[]) => void;
   maxUpload: number;
   size: (bytes: number) => string;
   t: Translate;
@@ -43,7 +44,7 @@ export function BookPanel({
         onDrop={(event) => {
           event.preventDefault();
           setDragging(false);
-          selectFile(event.dataTransfer.files);
+          selectFiles(event.dataTransfer.files);
         }}
       >
         <Upload
@@ -51,21 +52,33 @@ export function BookPanel({
           aria-hidden="true"
         />
         <strong id="file-title" className="max-w-full text-base font-semibold break-all">
-          {file ? file.name : t("dropTitle")}
+          {files.length > 1
+            ? t("selectedBooks", { count: files.length })
+            : (files[0]?.name ?? t("dropTitle"))}
         </strong>
         <p className="mt-1 text-xs text-muted-foreground">
-          {file ? t("readyFile", { size: size(file.size) }) : t("dropDescription")}
+          {files.length
+            ? t("readyFile", { size: size(files.reduce((sum, file) => sum + file.size, 0)) })
+            : t("dropDescription")}
         </p>
+        {files.length > 1 && (
+          <ul className="mt-3 max-h-28 w-full overflow-y-auto text-[11px] break-all">
+            {files.map((file, index) => (
+              <li key={`${index}-${file.name}`}>{file.name}</li>
+            ))}
+          </ul>
+        )}
         <input
           ref={fileInput}
           id="file"
           type="file"
+          multiple
           className="sr-only"
           disabled={busy}
           accept=".epub,application/epub+zip"
           aria-label={t("choose")}
           onChange={(event) => {
-            if (event.target.files) selectFile(event.target.files);
+            if (event.target.files) selectFiles(event.target.files);
             event.target.value = "";
           }}
         />
@@ -81,7 +94,7 @@ export function BookPanel({
           <ArrowUpRight aria-hidden="true" />
         </Button>
         <small className="text-[10px] text-muted-foreground">
-          {t("limit", { limit: Math.floor(maxUpload / 1048576) })}
+          {t("limit", { count: MAX_BOOKS, limit: Math.floor(maxUpload / 1048576) })}
         </small>
       </div>
       <p className="mt-4 flex items-start gap-2 text-[11px] leading-relaxed text-muted-foreground">
