@@ -127,7 +127,7 @@ docker compose run --rm optimizer \
 
 ## Local Graphical Interface
 
-The local browser interface supports one EPUB at a time, three presets, progress,
+The local browser interface supports one or several EPUBs, three presets, progress,
 cancellation, strict EPUBCheck validation, and EPUB/HTML/JSON downloads. It can also
 analyze a book without changing it, with optimization hints and accessibility checks,
 and optionally convert images to WebP. It offers
@@ -144,7 +144,8 @@ With Docker installed, build and start it from this checkout:
 docker compose -f compose.ui.yaml up -d --build
 ```
 
-Open <http://127.0.0.1:8787>, choose an EPUB, select a preset and download the result.
+Open <http://127.0.0.1:8787>, choose one or several EPUBs, select a preset and download
+the results.
 See [the local interface guide](docs/LOCAL-UI.md) for requirements, limits and shutdown.
 
 ## Features

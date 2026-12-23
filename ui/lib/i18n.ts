@@ -20,3 +20,12 @@ export function formatSize(bytes: number, language: UiLanguage): string {
     (bytes / (mebi ? 1048576 : 1024)).toLocaleString(language, { maximumFractionDigits: 2 }) + unit
   );
 }
+
+/** Size change with its sign: "−50 %" for a smaller file. */
+export function formatChange(reductionPercent: number, language: UiLanguage): string {
+  return (
+    (reductionPercent >= 0 ? "−" : "+") +
+    Math.abs(reductionPercent).toLocaleString(language, { maximumFractionDigits: 1 }) +
+    " %"
+  );
+}

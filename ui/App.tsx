@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { MAX_BOOKS } from "../src/ui/limits.js";
 import { uiMessages } from "../src/ui/translations.js";
 import { Alert, AlertDescription } from "./components/ui/alert.js";
 import { Card, CardContent } from "./components/ui/card.js";
@@ -7,6 +8,7 @@ import { BookPanel } from "./components/app/BookPanel.js";
 import { OptionsPanel } from "./components/app/OptionsPanel.js";
 import { Footer, Hero } from "./components/app/PageText.js";
 import { ResultCard } from "./components/app/ResultCard.js";
+import { SeriesCard } from "./components/app/SeriesCard.js";
 import { applyTheme, initialLanguage, initialTheme, preferences } from "./lib/preferences.js";
 import { ApiError, request, upload, type Job, type Mode, type Preset } from "./lib/api.js";
 import { createTranslator, formatSize } from "./lib/i18n.js";
@@ -22,20 +24,31 @@ type FormError = {
 export function App({ token, maxUpload }: { token: string; maxUpload: number }): ReactNode {
   const [language, setLanguage] = useState(initialLanguage);
   const [theme, setTheme] = useState(initialTheme);
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   const [preset, setPreset] = useState<Preset>("balanced");
   const [webp, setWebp] = useState(false);
   const [cover, setCover] = useState(false);
   const [png, setPng] = useState(false);
-  const [job, setJob] = useState<Job | null>(null);
+  // The server keeps the jobs of the series; files not uploaded yet wait in this page.
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [waiting, setWaiting] = useState<File[]>([]);
+  const [pinned, setPinned] = useState<string | null>(null);
+  const [running, setRunning] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadPercent, setUploadPercent] = useState(0);
-  const [cancelling, setCancelling] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<FormError>(null);
   const epoch = useRef(0);
   const submitting = useRef(false);
-  const busy = uploading || isActive(job);
+  const stopped = useRef(false);
+  const latest = jobs.at(-1) ?? null;
+  const busy = running || isActive(latest);
+  const series = jobs.length + waiting.length > 1;
+  // Follow the current book until the user picks another one of the series.
+  const picked = jobs.find((job) => job.id === pinned);
+  const shown = picked ?? (uploading ? null : latest);
+  const showsUpload = uploading && !picked;
   const t = createTranslator(language);
   const size = (bytes: number) => formatSize(bytes, language);
   const showError = (value: unknown) =>
@@ -69,88 +82,132 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
     };
   }, []);
 
-  // One poller owns the current job. Epochs prevent late reads replacing a new upload.
-  useEffect(() => {
-    if (uploading) return;
-    let disposed = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const controller = new AbortController();
-    const version = epoch.current;
-    const refresh = async () => {
-      try {
-        const value = await request<Job | null>(token, "/api/job", { signal: controller.signal });
-        if (disposed || version !== epoch.current) return;
-        setJob(value);
-        if (isActive(value)) {
-          setPreset(value!.preset);
-          // Analyses and EPUBCheck checks carry no image options: keep the user's choices.
-          if ((value!.mode ?? "optimize") === "optimize") {
-            setWebp(value!.webp === true);
-            setCover(value!.cover === true);
-            setPng(value!.png === true);
-          }
-          timer = setTimeout(() => {
-            void refresh();
-          }, 700);
-        }
-      } catch (value) {
-        if (!disposed && version === epoch.current) showError(value);
+  /** Rereads the series until its last book is finished. A newer epoch makes this reader stop. */
+  const follow = async (version: number): Promise<void> => {
+    for (;;) {
+      const value = await request<Job[]>(token, "/api/jobs");
+      if (version !== epoch.current) return;
+      setJobs(value);
+      const job = value.at(-1);
+      if (!job || !isActive(job)) return;
+      setPreset(job.preset);
+      // Analyses and EPUBCheck checks carry no image options: keep the user's choices.
+      if ((job.mode ?? "optimize") === "optimize") {
+        setWebp(job.webp === true);
+        setCover(job.cover === true);
+        setPng(job.png === true);
       }
-    };
-    void refresh();
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      if (version !== epoch.current) return;
+    }
+  };
+  // A reloaded page finds the finished books and the one being processed.
+  useEffect(() => {
+    const version = ++epoch.current;
+    follow(version).catch((value: unknown) => {
+      if (version === epoch.current) showError(value);
+    });
     return () => {
-      disposed = true;
-      controller.abort();
-      clearTimeout(timer);
+      epoch.current++;
     };
-  }, [token, uploading]);
+  }, [token]);
 
-  const selectFile = (files: FileList | File[]) => {
+  // Waiting files exist only in this page: closing it would silently drop them.
+  const unsent = running && waiting.length > 0;
+  useEffect(() => {
+    if (!unsent) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsent]);
+
+  const selectFiles = (chosen: FileList | File[]) => {
     if (busy || submitting.current) return;
-    if (files.length !== 1) {
-      setError({ code: "selectOne" });
+    const limit = Math.floor(maxUpload / 1048576);
+    const valid = [...chosen].filter(
+      (file) => /\.epub$/i.test(file.name) && file.size > 0 && file.size <= maxUpload
+    );
+    if (!valid.length) {
+      setError({ code: "invalidFile", values: { limit } });
       return;
     }
-    const candidate = files[0]!;
-    if (!/\.epub$/i.test(candidate.name) || !candidate.size || candidate.size > maxUpload) {
-      setError({ code: "invalidFile", values: { limit: Math.floor(maxUpload / 1048576) } });
+    if (valid.length > MAX_BOOKS) {
+      setError({ code: "tooManyBooks", values: { count: MAX_BOOKS } });
       return;
     }
-    setFile(candidate);
-    setError(null);
+    const ignored = chosen.length - valid.length;
+    setFiles(valid);
+    setError(ignored ? { code: "filesIgnored", values: { count: ignored, limit } } : null);
+  };
+  const cancel = async (job: Job) => {
+    const cancelled = await request<Job>(token, "/api/jobs/" + job.id + "/cancel", {
+      method: "POST",
+    });
+    setJobs((list) => list.map((item) => (item.id === cancelled.id ? cancelled : item)));
   };
   const start = async (mode: Mode = "optimize") => {
-    if (!file || busy || submitting.current) return;
+    if (!files.length || busy || submitting.current) return;
     submitting.current = true;
-    epoch.current++;
+    stopped.current = false;
+    const version = ++epoch.current;
     setError(null);
-    setJob(null);
-    setUploading(true);
-    setUploadPercent(0);
+    setJobs([]);
+    setPinned(null);
+    setWaiting(files);
+    setRunning(true);
+    let accepted = false;
     try {
-      setJob(
-        await upload(token, file, preset, setUploadPercent, mode, {
-          webp: webp && preset !== "lossless",
-          cover,
-          png: png && preset === "lossless",
-        })
-      );
+      // One book at a time: a failed book does not stop the next ones, a refused upload does.
+      for (const [index, file] of files.entries()) {
+        if (stopped.current) break;
+        setUploadPercent(0);
+        setUploading(true);
+        const job = await upload(
+          token,
+          file,
+          preset,
+          setUploadPercent,
+          mode,
+          {
+            webp: webp && preset !== "lossless",
+            cover,
+            png: png && preset === "lossless",
+          },
+          index > 0
+        );
+        accepted = true;
+        setUploading(false);
+        setWaiting(files.slice(index + 1));
+        setJobs((list) => [...list, job]);
+        // The user may have stopped the series while this book was being copied.
+        if (stopped.current && job.state === "running") await cancel(job);
+        await follow(version);
+      }
     } catch (value) {
       showError(value);
+      // A refused first book leaves the earlier results on the server: show them again.
+      if (!accepted) {
+        setWaiting([]);
+        await follow(version).catch(() => undefined);
+      }
     } finally {
       submitting.current = false;
       setUploading(false);
+      setRunning(false);
+      setStopping(false);
     }
   };
-  const cancel = async () => {
-    if (!job || cancelling) return;
-    setCancelling(true);
+  const stop = async () => {
+    if (stopping) return;
+    stopped.current = true;
+    setStopping(true);
     try {
-      setJob(await request<Job>(token, "/api/jobs/" + job.id + "/cancel", { method: "POST" }));
+      if (latest?.state === "running") await cancel(latest);
     } catch (value) {
       showError(value);
     } finally {
-      setCancelling(false);
+      // A running series ends by itself once the current book has stopped.
+      if (!submitting.current) setStopping(false);
     }
   };
 
@@ -179,11 +236,11 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
           <Card className="overflow-hidden rounded-[20px] shadow-sm">
             <CardContent className="grid p-0 md:grid-cols-[1.13fr_1fr]">
               <BookPanel
-                file={file}
+                files={files}
                 busy={busy}
                 dragging={dragging}
                 setDragging={setDragging}
-                selectFile={selectFile}
+                selectFiles={selectFiles}
                 maxUpload={maxUpload}
                 size={size}
                 t={t}
@@ -198,7 +255,7 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
                 png={png}
                 setPng={setPng}
                 busy={busy}
-                hasFile={!!file}
+                books={files.length}
                 start={(mode) => {
                   void start(mode);
                 }}
@@ -214,17 +271,38 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
             </AlertDescription>
           </Alert>
         )}
-        {(uploading || job) && (
-          <ResultCard
-            job={job}
-            file={file}
+        {series && (
+          <SeriesCard
+            jobs={jobs}
+            waiting={waiting}
             uploading={uploading}
-            uploadPercent={uploadPercent}
             busy={busy}
-            cancelling={cancelling}
-            cancel={() => {
-              void cancel();
+            stopping={stopping}
+            stop={() => {
+              void stop();
             }}
+            shown={shown?.id}
+            show={setPinned}
+            language={language}
+            size={size}
+            t={t}
+          />
+        )}
+        {(showsUpload || shown) && (
+          <ResultCard
+            job={shown}
+            fileName={waiting[0]?.name}
+            uploading={showsUpload}
+            uploadPercent={uploadPercent}
+            busy={showsUpload || isActive(shown)}
+            cancelling={stopping}
+            cancel={
+              series
+                ? undefined
+                : () => {
+                    void stop();
+                  }
+            }
             language={language}
             size={size}
             t={t}
