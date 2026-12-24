@@ -6,7 +6,9 @@ import http from "node:http";
 import { buffer } from "node:stream/consumers";
 import unzipper from "unzipper";
 import yazl from "yazl";
-import { archiveNames, attachment, startLocalUi } from "./server.js";
+import { archiveNames } from "./downloads.js";
+import { attachment } from "./http.js";
+import { startLocalUi } from "./server.js";
 import type { UiResult, runUiWorker } from "./worker.js";
 
 const apps: Awaited<ReturnType<typeof startLocalUi>>[] = [];
