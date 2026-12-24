@@ -87,6 +87,7 @@ Options:
   --lazy-loading    Add loading="lazy" to XHTML images
   --no-lazy-loading Disable lazy loading
   --max-image-dim   Maximum image width/height; 0 disables resizing
+  --target-size     Best-effort maximum size of the optimized book in MB: images get smaller, down to 800 pixels, until it fits [number]
   --strict          Fail when a step emits warnings or errors
   --validation-timeout
                     Maximum EPUBCheck runtime in milliseconds [number] [default: 120000]
@@ -111,6 +112,7 @@ Examples:
   epub-optimizer book.epub --no-clean                          Keep the temporary files for inspection
   pnpm optimize -i book.epub -o book-opt.epub --jpg-quality 85 Higher JPEG quality (less compression)
   pnpm optimize -i book.epub -o book-opt.epub --png-quality 0.9 Higher PNG quality (less compression)
+  pnpm optimize -i book.epub -o book-opt.epub --target-size 25 Aim for 25 MB at most
   pnpm optimize -i book.epub -o book-opt.epub --fonts          Enable font subsetting
   pnpm optimize:lossless -i book.epub -o book-opt.epub         Avoid lossy image changes
   pnpm optimize:repair -i book.epub -o book-opt.epub           Apply XHTML repair passes
@@ -356,6 +358,36 @@ the cost of larger images.
 SSIM is a structural measure, not a guarantee of how an image looks in every
 reader. Open the optimized book to check important artwork. Guard decisions are
 informational, not warnings, so `--strict` does not fail on them.
+
+## Target Size
+
+`--target-size` sets a maximum size for the optimized book, in megabytes
+(1 MB = 1,000,000 bytes), for a device, a store or a mailbox with a size limit. It is
+available from version 3.31.0:
+
+```bash
+epub-optimizer book.epub --target-size 25
+```
+
+- The book is first optimized with your usual settings. If it fits, nothing else changes.
+- Otherwise it is optimized again from the original with the next smaller image limit:
+  1600, 1200, 1000, then 800 pixels for the longest side, starting below your
+  `--max-image-dim`. The first version that fits is kept. Images are never compressed twice,
+  and JPEG and PNG quality settings stay the same.
+- The target is a best effort. When even 800 pixels is not enough, the lightest version is
+  still written, the command succeeds, and a message says that the target was not reached.
+  To go further, consider [`--convert-webp`](#webp-conversion).
+- Only images get smaller: a book made mostly of text, audio or fonts may stay above the
+  target. Page images of fixed-layout books keep their dimensions, and so does the cover with
+  `--preserve-cover`.
+- Every other guarantee is unchanged: the [image quality guard](#image-quality-guard) and the
+  content checks run on each try, and EPUBCheck validates the version that is published. The
+  quality guard does not count resizing as a loss: open the result on your reader.
+- It cannot be combined with the `lossless` preset. With `--batch` and `--watch`, the target
+  applies to each book.
+
+Each additional try takes about as long as a normal run without its EPUBCheck validation.
+The JSON report lists every try: see [Reports](REPORTS.md).
 
 ## Validate Only
 

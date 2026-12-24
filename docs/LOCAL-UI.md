@@ -43,6 +43,15 @@ the Lossless images preset, which never resizes. Images of fixed-layout books, s
 comics, always keep their dimensions. This choice is available from version 3.30.0 and
 matches `--max-image-dim` on the [command line](CLI.md#command-line-options).
 
+**Maximum size** sets a limit for each optimized book: 50, 25, 15, 10 or 5 MB
+(1 MB = 1,000,000 bytes). A book that already fits is not changed further. Otherwise it is
+optimized again with smaller and smaller images, down to 800 pixels, until it fits. This is a
+best effort: when the limit cannot be reached, you still get the lightest version, and a note
+under the result gives its size. Attachments grow by about a third when sent by email: for a
+mailbox limit of 25 MB, choose 15 MB. The choice is hidden with the Lossless images preset. It
+is available from version 3.31.0 and matches
+[`--target-size`](CLI.md#target-size) on the command line.
+
 **Convert images to WebP** is an optional checkbox, off by default. It gives much
 smaller files for EPUB 3 books, but older e-readers may not display WebP images:
 test the result on the readers you target. It is not available with the Lossless
@@ -112,6 +121,14 @@ pnpm install --frozen-lockfile
 pnpm build
 pnpm ui
 ```
+
+With the npm package, run `npx --no-install epub-optimizer-ui` in the folder where it
+is installed.
+
+From version 3.31.0, the interface opens in your default browser when you start it
+from a terminal on the same computer. Add `--no-open` to only print its address.
+Nothing opens with Docker, in a remote (SSH) session, in a script or in CI, or on a
+Linux system without a graphical session: open the printed address yourself.
 
 Use `EPUBCHECK_PATH` for a nonstandard EPUBCheck installation. The optional
 `--port` flag changes the local port; `pnpm ui --help` shows the server options.

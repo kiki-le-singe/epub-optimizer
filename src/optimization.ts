@@ -52,6 +52,84 @@ import { prepareAuthorTextCheck } from "./utils/author-text.js";
 import { runDoctor } from "./utils/epub-doctor.js";
 import { resolvePngBackground } from "./utils/pipeline-options.js";
 import { resolveMinImageSsim } from "./utils/image-quality.js";
+import {
+  describeTargetSize,
+  formatMegabytes,
+  resolveTargetSize,
+  nextImageLimit,
+  type TargetSizeReport,
+} from "./utils/target-size.js";
+
+interface BuiltCandidate {
+  file: string;
+  coverBytes?: Map<string, string>;
+}
+
+/**
+ * Builds the book with smaller and smaller images until it fits, and keeps the first version
+ * that does, or the lightest one. Each try starts again from the source book: images are never
+ * compressed twice. The report describes the kept version, plus the size of every try.
+ */
+async function buildWithinTarget(
+  args: Args,
+  targetBytes: number,
+  report: PipelineReport,
+  build: (run: Args, retry: boolean) => Promise<BuiltCandidate>,
+  discard: (file: string) => Promise<void>
+): Promise<BuiltCandidate> {
+  const { imageQuality } = report;
+  const attempts: TargetSizeReport["attempts"] = [];
+  let kept:
+    | {
+        built: BuiltCandidate;
+        bytes: number;
+        maxImageDim: number;
+        report: Partial<PipelineReport>;
+      }
+    | undefined;
+  let maxImageDim: number | undefined = args.maxImageDim;
+  while (maxImageDim !== undefined) {
+    if (kept) {
+      reportInfo(
+        `\n${formatMegabytes(kept.bytes)} for ${formatMegabytes(targetBytes)} requested: ` +
+          `starting again with images up to ${maxImageDim} pixels.`
+      );
+      await removeTempDir(args.temp, { inputPath: args.input, outputPath: args.output });
+    }
+    report.steps = [];
+    if (imageQuality) report.imageQuality = { ...imageQuality, images: [] };
+    delete report.adaptations;
+    const run: Args = { ...args, maxImageDim, "max-image-dim": maxImageDim };
+    let built: BuiltCandidate;
+    try {
+      built = await build(run, kept !== undefined);
+    } finally {
+      args.temp = run.temp;
+    }
+    const bytes = (await fs.stat(built.file)).size;
+    attempts.push({ maxImageDim: run.maxImageDim, outputBytes: bytes });
+    if (!kept || bytes < kept.bytes) {
+      if (kept) await discard(kept.built.file);
+      const { steps, content, resources, imageQuality, adaptations } = report;
+      kept = {
+        built,
+        bytes,
+        maxImageDim: run.maxImageDim,
+        report: { steps, content, resources, imageQuality, adaptations },
+      };
+    } else await discard(built.file);
+    maxImageDim =
+      bytes <= targetBytes ? undefined : await nextImageLimit(args.temp, run.maxImageDim);
+  }
+  Object.assign(report, kept!.report);
+  report.targetSize = {
+    bytes: targetBytes,
+    reached: kept!.bytes <= targetBytes,
+    maxImageDim: kept!.maxImageDim,
+    attempts,
+  };
+  return kept!.built;
+}
 
 export async function runOptimization(
   args: Args,
@@ -94,42 +172,39 @@ export async function runOptimization(
     strict: args.strict,
   });
   const minImageSsim = resolveMinImageSsim(args.minImageSsim);
+  const targetBytes = resolveTargetSize(args);
   if (minImageSsim > 0) report.imageQuality = { minSsim: minImageSsim, images: [] };
-  let candidateOutput: string | undefined;
+  // Every candidate not yet published or discarded.
+  const candidates = new Set<string>();
+  const discard = async (candidate: string) => {
+    await discardCandidateOutput(candidate);
+    candidates.delete(candidate);
+  };
   let reportWriteError: unknown;
-  const readingOrder: ReadingEntry[] = [];
-  let coverId: string | undefined;
-  let textBefore: EpubTextSnapshot | undefined;
-  let resourcesBefore: Map<string, ResourceSnapshot> | undefined;
-  let coverBytes: Map<string, string> | undefined;
 
-  try {
-    try {
-      await assertValidatorReady();
-    } catch (error) {
-      report.validation = {
-        source: "unavailable",
-        exitCode: null,
-        messages: [],
-        diagnosticsError: error instanceof Error ? error.message : String(error),
-      };
-      throw error;
-    }
-    candidateOutput = await createCandidateOutputPath(args.output);
+  /** Processes the source book from scratch into a new candidate; nothing is published. */
+  const buildCandidate = async (run: Args, retry = false) => {
+    const candidate = await createCandidateOutputPath(run.output);
+    candidates.add(candidate);
+    const readingOrder: ReadingEntry[] = [];
+    let coverId: string | undefined;
+    let textBefore: EpubTextSnapshot | undefined;
+    let resourcesBefore: Map<string, ResourceSnapshot> | undefined;
+    let coverBytes: Map<string, string> | undefined;
 
     // Step 1: Extract + run every content processor. Skip packaging —
     // repair/author steps still need the temp dir, and the candidate archive
     // is created only once after every transformation is complete.
-    reportInfo("\n=== Optimize EPUB ===");
-    await processEpubContent(args, {
+    reportInfo(retry ? "\n=== Reduce Images Further ===" : "\n=== Optimize EPUB ===");
+    await processEpubContent(run, {
       runStep: (name, operation) =>
         runReportedStep(
           report,
           name,
-          args.strict,
+          run.strict,
           () =>
             processingOptions.runStep ? processingOptions.runStep(name, operation) : operation(),
-          { acceptAdaptations: args.acceptAdaptations }
+          { acceptAdaptations: run.acceptAdaptations }
         ),
       skipStep: (name, reason) => {
         recordSkippedStep(report, name, reason);
@@ -144,8 +219,8 @@ export async function runOptimization(
           before: await collectEpubContentMetrics(tempDir, readingOrder),
         };
         textBefore = await collectEpubTextSnapshot(tempDir);
-        if (args.reportHtml) resourcesBefore = await snapshotResources(tempDir);
-        if (args.preserveCover)
+        if (run.reportHtml) resourcesBefore = await snapshotResources(tempDir);
+        if (run.preserveCover)
           coverBytes = await snapshotCoverBytes(tempDir, await findDeclaredCovers(tempDir));
         await processingOptions.afterExtract?.(tempDir);
       },
@@ -158,10 +233,10 @@ export async function runOptimization(
 
     // Step 2: Explicit XHTML repair passes. The author workflow implies repair,
     // while the generic optimizer remains conservative by default.
-    if (args.repair) {
+    if (run.repair) {
       reportInfo("\n=== XHTML Repair Passes ===");
-      await runReportedStep(report, "Repair XHTML", args.strict, () =>
-        runFixes({ tempDir: args.temp, strict: args.strict })
+      await runReportedStep(report, "Repair XHTML", run.strict, () =>
+        runFixes({ tempDir: run.temp, strict: run.strict })
       );
     } else {
       recordSkippedStep(report, "Repair XHTML", "Enable with --repair or the author preset.");
@@ -170,31 +245,31 @@ export async function runOptimization(
     // The optimizing and repair passes must not change what the reader sees.
     // Checked before the author workflow, which edits navigation text on purpose.
     reportInfo("\n=== Validate Text Preservation ===");
-    await runReportedStep(report, "Validate text preservation", args.strict, async () => {
+    await runReportedStep(report, "Validate text preservation", run.strict, async () => {
       if (!textBefore) {
         throw new Error("Input text was not collected after extraction.");
       }
-      assertEpubTextPreserved(textBefore, await collectEpubTextSnapshot(args.temp));
+      assertEpubTextPreserved(textBefore, await collectEpubTextSnapshot(run.temp));
       reportInfo("Document text is unchanged after optimization.");
     });
 
     // Step 3: Optional author workflow structure updates. These are tailored to
     // this project's Pages/manual-summary publishing flow.
-    if (args.authorWorkflow) {
+    if (run.authorWorkflow) {
       reportInfo("\n=== Author Workflow Structure Updates ===");
-      await runReportedStep(report, "Author workflow", args.strict, async () => {
-        const authorConfig = await loadAuthorWorkflowConfig(args.authorConfig);
+      await runReportedStep(report, "Author workflow", run.strict, async () => {
+        const authorConfig = await loadAuthorWorkflowConfig(run.authorConfig);
         coverId = authorConfig.coverSpineId;
         const verifyAuthorText = await prepareAuthorTextCheck(
-          args.temp,
+          run.temp,
           authorConfig,
-          args.lang,
+          run.lang,
           textBefore!
         );
         await runStructureUpdates({
-          tempDir: args.temp,
-          lang: args.lang,
-          strict: args.strict,
+          tempDir: run.temp,
+          lang: run.lang,
+          strict: run.strict,
           authorConfig,
         });
         await verifyAuthorText();
@@ -208,13 +283,13 @@ export async function runOptimization(
     }
 
     reportInfo("\n=== Validate Content Integrity ===");
-    await runReportedStep(report, "Validate content integrity", args.strict, async () => {
+    await runReportedStep(report, "Validate content integrity", run.strict, async () => {
       const before = report.content?.before;
       if (!before) {
         throw new Error("Input content metrics were not collected after extraction.");
       }
       const finalOrder: ReadingEntry[] = [];
-      const after = await collectEpubContentMetrics(args.temp, finalOrder);
+      const after = await collectEpubContentMetrics(run.temp, finalOrder);
       assertReadingOrder(readingOrder, finalOrder, coverId);
       const integrity = compareEpubContentMetrics(before, after);
       report.content = { before, after, integrity };
@@ -223,20 +298,39 @@ export async function runOptimization(
     });
 
     if (resourcesBefore)
-      report.resources = compareResources(resourcesBefore, await snapshotResources(args.temp));
+      report.resources = compareResources(resourcesBefore, await snapshotResources(run.temp));
 
-    // Step 4: Build and validate a candidate. The requested output is not
-    // touched until EPUBCheck has accepted the candidate.
+    // Step 4: Build a candidate. The requested output is not touched until
+    // EPUBCheck has accepted it.
     reportInfo("\n=== Create Candidate EPUB ===");
-    await runReportedStep(report, "Create candidate EPUB", args.strict, () =>
-      createEPUBFile({ tempDir: args.temp, output: candidateOutput, sourceEpub: args.input })
+    await runReportedStep(report, "Create candidate EPUB", run.strict, () =>
+      createEPUBFile({ tempDir: run.temp, output: candidate, sourceEpub: run.input })
     );
+    return { file: candidate, coverBytes };
+  };
 
-    if (coverBytes) {
-      const expected = coverBytes;
+  try {
+    try {
+      await assertValidatorReady();
+    } catch (error) {
+      report.validation = {
+        source: "unavailable",
+        exitCode: null,
+        messages: [],
+        diagnosticsError: error instanceof Error ? error.message : String(error),
+      };
+      throw error;
+    }
+    const built =
+      targetBytes === undefined
+        ? await buildCandidate(args)
+        : await buildWithinTarget(args, targetBytes, report, buildCandidate, discard);
+
+    if (built.coverBytes) {
+      const expected = built.coverBytes;
       reportInfo("\n=== Verify Preserved Cover ===");
       await runReportedStep(report, "Verify preserved cover", args.strict, async () => {
-        await assertCoversPreserved(candidateOutput as string, expected);
+        await assertCoversPreserved(built.file, expected);
         reportInfo(`Cover image bytes are unchanged (${expected.size} file(s)).`);
       });
     } else {
@@ -246,7 +340,7 @@ export async function runOptimization(
     reportInfo("\n=== Validate Candidate EPUB ===");
     await runReportedStep(report, "Validate candidate EPUB", args.strict, () =>
       validateEPUB({
-        output: candidateOutput,
+        output: built.file,
         strict: args.strict,
         timeoutMs: args.validationTimeout,
         onReport: (validation) => {
@@ -257,9 +351,9 @@ export async function runOptimization(
 
     reportInfo("\n=== Publish Validated EPUB ===");
     await runReportedStep(report, "Publish validated EPUB", args.strict, () =>
-      commitCandidateOutput(candidateOutput as string, args.output, args.overwrite)
+      commitCandidateOutput(built.file, args.output, args.overwrite)
     );
-    candidateOutput = undefined;
+    candidates.delete(built.file);
 
     // Step 5: Cleanup only after the validated output is safely published.
     if (args.clean) {
@@ -290,13 +384,18 @@ export async function runOptimization(
       };
     }
 
+    if (report.targetSize)
+      reportInfo(
+        `🎯 ${describeTargetSize(report.targetSize)}\n   Target sizes count 1 MB as 1,000,000 bytes.`
+      );
+
     completePipelineReport(report);
     if (!args.profile && report.durationMs !== undefined)
       reportInfo(`Total time: ${(report.durationMs / 1000).toFixed(2)} s`);
     if (!args.clean) reportInfo(`Temporary files were kept in '${args.temp}'.`);
     reportInfo(`\n✅ Optimized book: ${args.output}\n`);
   } catch (error) {
-    await discardCandidateOutput(candidateOutput);
+    for (const candidate of candidates) await discardCandidateOutput(candidate);
     completePipelineReport(report, error);
     // The caller reports the thrown error. Nothing is kept when extraction never started.
     if (await fs.pathExists(path.join(args.temp, TEMP_DIR_MARKER))) {

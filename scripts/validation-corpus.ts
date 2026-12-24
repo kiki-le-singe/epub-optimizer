@@ -92,6 +92,12 @@ export async function runValidationCorpus(
     },
     { name: "fixed-accepted", source: fixed, flags: accepting, success: true },
     {
+      name: "fixed-target-size",
+      source: fixed,
+      flags: [...accepting, "--target-size", "0.001"],
+      success: true,
+    },
+    {
       name: "obfuscated-strict-warning",
       source: hidden,
       flags: ["--preset", "lossless", "--strict"],
@@ -115,6 +121,7 @@ export async function runValidationCorpus(
   const adaptations: Record<string, string[]> = {
     "fixed-balanced": ["fixed-layout"],
     "fixed-accepted": ["fixed-layout"],
+    "fixed-target-size": ["fixed-layout"],
     "obfuscated-accepted": ["protected-fonts"],
   };
   const summary = [];
@@ -161,6 +168,13 @@ export async function runValidationCorpus(
         throw new Error(`Corpus ${item.name}: validation or integrity failed`);
       if (String(report.adaptations ?? "") !== String(adaptations[item.name] ?? ""))
         throw new Error(`Corpus ${item.name}: incorrect adaptations in the report`);
+      const target = report.targetSize;
+      if (
+        item.name === "fixed-target-size"
+          ? target?.reached !== false || target.attempts.length !== 1
+          : target !== undefined
+      )
+        throw new Error(`Corpus ${item.name}: incorrect target size in the report`);
       const archive = await unzipper.Open.file(output);
       if (item.source === fixed) {
         const image = archive.files.find((f) => /^OPS\/images\/page\.(png|jpg)$/.test(f.path));

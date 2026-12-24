@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { MAX_BOOKS, type ImageSize } from "../src/ui/limits.js";
+import { MAX_BOOKS, type ImageSize, type TargetSize } from "../src/ui/limits.js";
 import { uiMessages } from "../src/ui/translations.js";
 import { Alert, AlertDescription } from "./components/ui/alert.js";
 import { Card, CardContent } from "./components/ui/card.js";
@@ -30,6 +30,7 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
   const [cover, setCover] = useState(false);
   const [png, setPng] = useState(false);
   const [imageSize, setImageSize] = useState<ImageSize>();
+  const [targetSize, setTargetSize] = useState<TargetSize>();
   // The server keeps the jobs of the series; files not uploaded yet wait in this page.
   const [jobs, setJobs] = useState<Job[]>([]);
   const [waiting, setWaiting] = useState<File[]>([]);
@@ -98,6 +99,7 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
         setCover(job.cover === true);
         setPng(job.png === true);
         setImageSize(job.imageSize);
+        setTargetSize(job.targetSize);
       }
       await new Promise((resolve) => setTimeout(resolve, 700));
       if (version !== epoch.current) return;
@@ -175,6 +177,7 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
             cover,
             png: png && preset === "lossless",
             imageSize: preset === "lossless" ? undefined : imageSize,
+            targetSize: preset === "lossless" ? undefined : targetSize,
           },
           index > 0
         );
@@ -256,9 +259,11 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
                 cover={cover}
                 setCover={setCover}
                 png={png}
+                setPng={setPng}
                 imageSize={imageSize}
                 setImageSize={setImageSize}
-                setPng={setPng}
+                targetSize={targetSize}
+                setTargetSize={setTargetSize}
                 busy={busy}
                 books={files.length}
                 start={(mode) => {

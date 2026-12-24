@@ -19,6 +19,7 @@ const numbers = new Set([
   "png-quality",
   "min-image-ssim",
   "max-image-dim",
+  "target-size",
   "image-concurrency",
   "validation-timeout",
   "watch-settle-ms",

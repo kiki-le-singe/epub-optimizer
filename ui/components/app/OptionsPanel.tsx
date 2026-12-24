@@ -6,7 +6,12 @@ import { Button } from "../ui/button.js";
 import { Label } from "../ui/label.js";
 import { NativeSelect, NativeSelectOption } from "../ui/native-select.js";
 import { RadioGroup, RadioGroupItem } from "../ui/radio-group.js";
-import { IMAGE_SIZES, type ImageSize } from "../../../src/ui/limits.js";
+import {
+  IMAGE_SIZES,
+  TARGET_SIZES,
+  type ImageSize,
+  type TargetSize,
+} from "../../../src/ui/limits.js";
 import type { Mode, Preset } from "../../lib/api.js";
 import type { Translate } from "../../lib/i18n.js";
 import { cn } from "../../lib/utils.js";
@@ -67,6 +72,59 @@ function OptionCheckbox({
   );
 }
 
+/** A list of numbers, after a first choice that sets no value. */
+function OptionSelect<T extends number>({
+  id,
+  label,
+  description,
+  choices,
+  choiceLabel,
+  value,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  description: string;
+  choices: readonly T[];
+  choiceLabel: (value: T | undefined) => string;
+  value: T | undefined;
+  disabled: boolean;
+  onChange: (value: T | undefined) => void;
+}): ReactNode {
+  return (
+    <div className={cn("mt-2.5 rounded-lg border p-3.5", disabled && "opacity-60")}>
+      <Label htmlFor={id} className="mb-2 block text-xs font-semibold">
+        {label}
+      </Label>
+      <NativeSelect
+        id={id}
+        size="sm"
+        className="text-xs"
+        aria-describedby={id + "-description"}
+        value={value ?? ""}
+        disabled={disabled}
+        onChange={(event) =>
+          onChange(choices.find((choice) => String(choice) === event.target.value))
+        }
+      >
+        <NativeSelectOption value="">{choiceLabel(undefined)}</NativeSelectOption>
+        {choices.map((choice) => (
+          <NativeSelectOption key={choice} value={choice}>
+            {choiceLabel(choice)}
+          </NativeSelectOption>
+        ))}
+      </NativeSelect>
+      <p
+        id={id + "-description"}
+        className="mt-2 text-[11px] leading-relaxed text-muted-foreground"
+      >
+        {description}
+      </p>
+    </div>
+  );
+}
+
 export function OptionsPanel({
   preset,
   setPreset,
@@ -78,6 +136,8 @@ export function OptionsPanel({
   setPng,
   imageSize,
   setImageSize,
+  targetSize,
+  setTargetSize,
   busy,
   books,
   start,
@@ -93,6 +153,8 @@ export function OptionsPanel({
   setPng: (png: boolean) => void;
   imageSize: ImageSize | undefined;
   setImageSize: (imageSize: ImageSize | undefined) => void;
+  targetSize: TargetSize | undefined;
+  setTargetSize: (targetSize: TargetSize | undefined) => void;
   busy: boolean;
   /** Number of selected books; the options apply to all of them. */
   books: number;
@@ -137,35 +199,38 @@ export function OptionsPanel({
         ))}
       </RadioGroup>
       {preset !== "lossless" && (
-        <div className={cn("mt-2.5 rounded-lg border p-3.5", busy && "opacity-60")}>
-          <Label htmlFor="image-size" className="mb-2 block text-xs font-semibold">
-            {t("imageSizeOption")}
-          </Label>
-          <NativeSelect
+        <>
+          <OptionSelect
             id="image-size"
-            size="sm"
-            className="text-xs"
-            aria-describedby="image-size-description"
-            value={imageSize ?? ""}
-            disabled={busy}
-            onChange={(event) =>
-              setImageSize(IMAGE_SIZES.find((value) => String(value) === event.target.value))
+            label={t("imageSizeOption")}
+            description={t("imageSizeDescription")}
+            choices={IMAGE_SIZES}
+            choiceLabel={(value) =>
+              t(
+                value === undefined
+                  ? "imageSizeStandard"
+                  : value
+                    ? "imageSizeSmall"
+                    : "imageSizeOriginal"
+              )
             }
-          >
-            <NativeSelectOption value="">{t("imageSizeStandard")}</NativeSelectOption>
-            {IMAGE_SIZES.map((value) => (
-              <NativeSelectOption key={value} value={value}>
-                {t(value ? "imageSizeSmall" : "imageSizeOriginal")}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-          <p
-            id="image-size-description"
-            className="mt-2 text-[11px] leading-relaxed text-muted-foreground"
-          >
-            {t("imageSizeDescription")}
-          </p>
-        </div>
+            value={imageSize}
+            disabled={busy}
+            onChange={setImageSize}
+          />
+          <OptionSelect
+            id="target-size"
+            label={t("targetSizeOption")}
+            description={t("targetSizeDescription")}
+            choices={TARGET_SIZES}
+            choiceLabel={(value) =>
+              value === undefined ? t("targetSizeNone") : t("targetSizeValue", { size: value })
+            }
+            value={targetSize}
+            disabled={busy}
+            onChange={setTargetSize}
+          />
+        </>
       )}
       <OptionCheckbox
         id="webp"
