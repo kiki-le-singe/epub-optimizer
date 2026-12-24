@@ -11,6 +11,7 @@ import { describeDamagedImage } from "../utils/image-check.js";
 import {
   DEFAULT_MIN_IMAGE_SSIM,
   imageSsim,
+  toGrayscale,
   type ImageQualityRecord,
 } from "../utils/image-quality.js";
 
@@ -29,6 +30,8 @@ export interface ImageOpts {
   concurrency?: number;
   /** Max width/height in px; larger images are shrunk. Skip when unset. */
   maxDim?: number;
+  /** Encode in black and white; an image that would not get smaller keeps its colors. */
+  grayscale?: boolean;
   /** Absolute paths that should be skipped (e.g. freshly converted elsewhere). */
   skip?: ReadonlySet<string>;
   /** Minimum SSIM for a lossy re-encode; 0 disables the guard. Default 0.85. */
@@ -140,7 +143,7 @@ async function compressImage(imagePath: string, opts: ImageOpts = {}): Promise<v
 
     // Convert PNG quality from 0-1 scale to 0-100 scale for sharp
     const pngQualityValue = Math.round(pngQuality * 100);
-    const resized = processedImage;
+    const resized = opts.grayscale ? toGrayscale(processedImage) : processedImage;
 
     // "high" is the fallback when the configured encode looks too different:
     // lossless PNG, and near-transparent quality for the lossy formats.
@@ -192,6 +195,7 @@ async function compressImage(imagePath: string, opts: ImageOpts = {}): Promise<v
         operation: "recompress",
         ssim,
         outcome,
+        ...(opts.grayscale ? { grayscale: true } : {}),
       });
     const reference = () => {
       const image = sharp(imagePath);
@@ -216,7 +220,7 @@ async function compressImage(imagePath: string, opts: ImageOpts = {}): Promise<v
         accepted = true;
         break;
       }
-      const ssim = await imageSsim(reference, tempPath);
+      const ssim = await imageSsim(reference, tempPath, opts.grayscale);
       if (ssim >= minSsim) {
         record(ssim, fidelity === "configured" ? "accepted" : "fallback");
         if (fidelity === "high")

@@ -25,6 +25,7 @@ export function ImageQualityNote({
           }),
         ]),
     ...(images.toWebp > 0 ? [t("qualityWebp", { count: images.toWebp })] : []),
+    ...(images.grayscale > 0 ? [t("qualityGrayscale", { count: images.grayscale })] : []),
     ...(images.fallback > 0 ? [t("qualityFallback", { count: images.fallback })] : []),
     ...(images.keptOriginal > 0 ? [t("qualityKept", { count: images.keptOriginal })] : []),
   ];

@@ -60,14 +60,24 @@ function planeSsim(
   return total / count;
 }
 
-async function render(image: Sharp, width: number, height: number, background: string) {
-  return image
+/** Black-and-white version of an image, stored on a single channel when the format has one. */
+export function toGrayscale(image: Sharp): Sharp {
+  return image.grayscale().toColourspace("b-w");
+}
+
+async function render(
+  image: Sharp,
+  width: number,
+  height: number,
+  background: string,
+  grayscale: boolean
+) {
+  const flat = image
     .resize(width, height, { fit: "fill" })
     .flatten({ background })
     .toColourspace("srgb")
-    .removeAlpha()
-    .raw()
-    .toBuffer({ resolveWithObject: true });
+    .removeAlpha();
+  return (grayscale ? toGrayscale(flat) : flat).raw().toBuffer({ resolveWithObject: true });
 }
 
 /**
@@ -80,10 +90,13 @@ async function render(image: Sharp, width: number, height: number, background: s
  *
  * @param reference Factory for the source image with the same orientation and
  *   flattening as the candidate pipeline, before resizing and encoding.
+ * @param grayscale Compares both images in black and white: a requested loss of
+ *   colors is not counted as quality loss.
  */
 export async function imageSsim(
   reference: () => Sharp,
-  candidate: string | Buffer
+  candidate: string | Buffer,
+  grayscale = false
 ): Promise<number> {
   // Read a path into memory: libvips can cache a file by name, and callers
   // re-encode to the same path between measurements.
@@ -97,8 +110,8 @@ export async function imageSsim(
   let score = 1;
   for (const background of backgrounds) {
     const [a, b] = await Promise.all([
-      render(reference(), width, height, background),
-      render(sharp(encoded), width, height, background),
+      render(reference(), width, height, background, grayscale),
+      render(sharp(encoded), width, height, background, grayscale),
     ]);
     if (a.info.width !== b.info.width || a.info.height !== b.info.height)
       throw new Error("Image quality comparison produced mismatched dimensions.");

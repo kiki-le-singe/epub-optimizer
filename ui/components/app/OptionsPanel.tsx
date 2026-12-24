@@ -221,6 +221,16 @@ export function OptionsPanel({
         disabled={busy || !allowed("webp")}
         onChange={(webp) => change({ webp })}
       />
+      {allowed("grayscale") && (
+        <OptionCheckbox
+          id="grayscale"
+          label={t("grayscaleOption")}
+          description={t("grayscaleDescription")}
+          checked={options.grayscale}
+          disabled={busy}
+          onChange={(grayscale) => change({ grayscale })}
+        />
+      )}
       {allowed("png") && (
         <OptionCheckbox
           id="png"

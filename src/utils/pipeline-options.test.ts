@@ -9,6 +9,7 @@ describe("resolvePipelineOptions", () => {
       repair: false,
       convertPng: true,
       convertWebp: false,
+      grayscale: false,
       recompressPng: false,
       lazyLoading: false,
       maxImageDim: 1600,
@@ -41,6 +42,13 @@ describe("resolvePipelineOptions", () => {
     );
     expect(() => resolvePipelineOptions({ preset: "lossless", convertWebp: true })).toThrow(
       "--convert-webp cannot be combined with the lossless preset."
+    );
+  });
+
+  it("makes black-and-white images opt-in and refuses them in lossless mode", () => {
+    expect(resolvePipelineOptions({ preset: "author", grayscale: true }).grayscale).toBe(true);
+    expect(() => resolvePipelineOptions({ preset: "lossless", grayscale: true })).toThrow(
+      "--grayscale cannot be combined with the lossless preset."
     );
   });
 });

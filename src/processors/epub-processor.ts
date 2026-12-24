@@ -133,6 +133,8 @@ export async function processEpubContent(
   //    sharp pass so converted JPEGs don't need a follow-up downscale — step
   //    5 skips them to avoid a double recompression.
   const maxImageDim = resolvedArgs.maxImageDim > 0 ? resolvedArgs.maxImageDim : undefined;
+  // Applied within each encode below, never as a separate pass over the images.
+  const grayscale = resolvedArgs.grayscale === true;
   // 4a. Optional WebP conversion runs first, on original pixels, so an image is
   //     never encoded twice. Converted files are skipped by the steps below.
   let convertedWebps = new Set<string>();
@@ -142,6 +144,7 @@ export async function processEpubContent(
         quality: resolvedArgs.jpgQuality,
         concurrency: resolvedArgs.imageConcurrency,
         maxDim: maxImageDim,
+        grayscale,
         minSsim,
         onQuality: options.onImageQuality,
         skip: preserved,
@@ -161,7 +164,7 @@ export async function processEpubContent(
         resolvedArgs.imageConcurrency,
         maxImageDim,
         pngBackground,
-        { minSsim, onQuality: options.onImageQuality, skip: preserved }
+        { grayscale, minSsim, onQuality: options.onImageQuality, skip: preserved }
       )
     );
     reportInfo("🖼️  Converted PNG to JPEG");
@@ -180,6 +183,7 @@ export async function processEpubContent(
         jpegQuality: resolvedArgs.jpgQuality,
         pngQuality: resolvedArgs.pngQuality,
         maxDim: maxImageDim,
+        grayscale,
         skip: new Set([...convertedJpegs, ...convertedWebps, ...preserved]),
         concurrency: resolvedArgs.imageConcurrency,
         minSsim,

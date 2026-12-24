@@ -107,6 +107,11 @@ describe("HTML optimization reports", () => {
     expect(html).toContain("OPS/&lt;b&gt;.png<br>→ OPS/&lt;b&gt;.jpg");
     expect(html).toContain("<td>0.912</td><td>kept configured encode</td>");
     expect(html).toContain("<td>0.800</td><td>original kept</td>");
+    expect(html).toContain("intended resizing is not counted");
+    report.imageQuality.images[0]!.grayscale = true;
+    expect(renderHtmlReport(report)).toContain(
+      "intended resizing and the requested loss of colors are not counted"
+    );
     delete report.imageQuality;
     expect(renderHtmlReport(report)).not.toContain("Image quality");
   });

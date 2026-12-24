@@ -102,7 +102,14 @@ it("uploads the selected preset once, shows real progress, then exposes validate
     "lossless",
     expect.any(Function),
     "optimize",
-    { webp: false, cover: false, png: false, imageSize: undefined, targetSize: undefined },
+    {
+      webp: false,
+      grayscale: false,
+      cover: false,
+      png: false,
+      imageSize: undefined,
+      targetSize: undefined,
+    },
     false
   );
   expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("42");
@@ -173,7 +180,14 @@ it("analyzes without optimizing and explains the diagnosis in the selected langu
     "balanced",
     expect.any(Function),
     "inspect",
-    { webp: false, cover: false, png: false, imageSize: undefined, targetSize: undefined },
+    {
+      webp: false,
+      grayscale: false,
+      cover: false,
+      png: false,
+      imageSize: undefined,
+      targetSize: undefined,
+    },
     false
   );
   expect(await screen.findByRole("heading", { name: "Analysis complete" })).toBeTruthy();
@@ -262,7 +276,14 @@ it("offers PNG recompression with lossless images only", async () => {
     "lossless",
     expect.any(Function),
     "optimize",
-    { webp: false, cover: false, png: true, imageSize: undefined, targetSize: undefined },
+    {
+      webp: false,
+      grayscale: false,
+      cover: false,
+      png: true,
+      imageSize: undefined,
+      targetSize: undefined,
+    },
     false
   );
   // The choice is not sent with a preset that would refuse it.
@@ -274,7 +295,14 @@ it("offers PNG recompression with lossless images only", async () => {
     "balanced",
     expect.any(Function),
     "optimize",
-    { webp: false, cover: false, png: false, imageSize: undefined, targetSize: undefined },
+    {
+      webp: false,
+      grayscale: false,
+      cover: false,
+      png: false,
+      imageSize: undefined,
+      targetSize: undefined,
+    },
     false
   );
 });
@@ -529,7 +557,14 @@ it("offers WebP conversion except with lossless images, and reports image fideli
     webp: true,
     summary: {
       ...success.summary!,
-      images: { checked: 13, lowestSsim: 0.9159, toWebp: 12, fallback: 2, keptOriginal: 1 },
+      images: {
+        checked: 13,
+        lowestSsim: 0.9159,
+        toWebp: 12,
+        grayscale: 0,
+        fallback: 2,
+        keptOriginal: 1,
+      },
     },
   };
   uploadMock.mockResolvedValue(done);
@@ -541,7 +576,14 @@ it("offers WebP conversion except with lossless images, and reports image fideli
     "balanced",
     expect.any(Function),
     "optimize",
-    { webp: true, cover: false, png: false, imageSize: undefined, targetSize: undefined },
+    {
+      webp: true,
+      grayscale: false,
+      cover: false,
+      png: false,
+      imageSize: undefined,
+      targetSize: undefined,
+    },
     false
   );
   expect(
@@ -550,6 +592,44 @@ it("offers WebP conversion except with lossless images, and reports image fideli
   expect(screen.getByText("Converted to WebP: 12.")).toBeTruthy();
   expect(screen.getByText("Re-encoded at higher quality to stay faithful: 2.")).toBeTruthy();
   expect(screen.getByText("Kept unchanged because no result was faithful enough: 1.")).toBeTruthy();
+});
+it("offers black-and-white images except with lossless images, and says what changed", async () => {
+  const user = userEvent.setup();
+  show();
+  await choose(user);
+  const name = "Black-and-white images";
+  const sent = () => uploadMock.mock.lastCall![5]!.grayscale;
+  await user.click(screen.getByRole("checkbox", { name }));
+  expect(screen.getByText(/Colors are lost, on phones and tablets too\./)).toBeTruthy();
+  const done: Job = {
+    ...success,
+    grayscale: true,
+    summary: {
+      ...success.summary!,
+      images: {
+        checked: 13,
+        lowestSsim: 0.9,
+        toWebp: 0,
+        grayscale: 13,
+        fallback: 0,
+        keptOriginal: 0,
+      },
+    },
+  };
+  uploadMock.mockResolvedValue(done);
+  serve(done);
+  await user.click(screen.getByRole("button", { name: "Optimize my EPUB" }));
+  expect(sent()).toBe(true);
+  expect(
+    await screen.findByText("In black and white: 13. The score does not count the loss of colors.")
+  ).toBeTruthy();
+  // The choice is hidden and not sent with lossless images, then comes back.
+  await user.click(screen.getByRole("radio", { name: /Lossless/ }));
+  expect(screen.queryByRole("checkbox", { name })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Optimize my EPUB" }));
+  expect(sent()).toBe(false);
+  await user.click(screen.getByRole("radio", { name: /Balanced/ }));
+  expect((screen.getByRole("checkbox", { name }) as HTMLInputElement).checked).toBe(true);
 });
 it("says what was left unchanged in a special book", async () => {
   const user = userEvent.setup();
@@ -797,7 +877,14 @@ it("keeps the cover unchanged on request and checks a book with EPUBCheck only",
     "lossless",
     expect.any(Function),
     "optimize",
-    { webp: false, cover: true, png: false, imageSize: undefined, targetSize: undefined },
+    {
+      webp: false,
+      grayscale: false,
+      cover: true,
+      png: false,
+      imageSize: undefined,
+      targetSize: undefined,
+    },
     false
   );
   await screen.findByRole("link", { name: /Download/ });
@@ -820,7 +907,14 @@ it("keeps the cover unchanged on request and checks a book with EPUBCheck only",
     "lossless",
     expect.any(Function),
     "validate",
-    { webp: false, cover: true, png: false, imageSize: undefined, targetSize: undefined },
+    {
+      webp: false,
+      grayscale: false,
+      cover: true,
+      png: false,
+      imageSize: undefined,
+      targetSize: undefined,
+    },
     false
   );
   expect(await screen.findByRole("heading", { name: "Valid book" })).toBeTruthy();
