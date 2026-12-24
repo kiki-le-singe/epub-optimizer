@@ -102,7 +102,7 @@ it("uploads the selected preset once, shows real progress, then exposes validate
     "lossless",
     expect.any(Function),
     "optimize",
-    { webp: false, cover: false, png: false, imageSize: undefined },
+    { webp: false, cover: false, png: false, imageSize: undefined, targetSize: undefined },
     false
   );
   expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("42");
@@ -173,7 +173,7 @@ it("analyzes without optimizing and explains the diagnosis in the selected langu
     "balanced",
     expect.any(Function),
     "inspect",
-    { webp: false, cover: false, png: false, imageSize: undefined },
+    { webp: false, cover: false, png: false, imageSize: undefined, targetSize: undefined },
     false
   );
   expect(await screen.findByRole("heading", { name: "Analysis complete" })).toBeTruthy();
@@ -262,7 +262,7 @@ it("offers PNG recompression with lossless images only", async () => {
     "lossless",
     expect.any(Function),
     "optimize",
-    { webp: false, cover: false, png: true, imageSize: undefined },
+    { webp: false, cover: false, png: true, imageSize: undefined, targetSize: undefined },
     false
   );
   // The choice is not sent with a preset that would refuse it.
@@ -274,7 +274,7 @@ it("offers PNG recompression with lossless images only", async () => {
     "balanced",
     expect.any(Function),
     "optimize",
-    { webp: false, cover: false, png: false, imageSize: undefined },
+    { webp: false, cover: false, png: false, imageSize: undefined, targetSize: undefined },
     false
   );
 });
@@ -306,6 +306,54 @@ it("offers smaller or original image sizes except with lossless images", async (
   await user.selectOptions(select(), "Reduced · up to 1200 px");
   await user.click(screen.getByRole("radio", { name: /Lossless/ }));
   expect(screen.queryByRole("combobox", { name: "Image size" })).toBeNull();
+  await start();
+  expect(sent()).toBeUndefined();
+});
+it("offers a maximum book size except with lossless images, and says whether it was respected", async () => {
+  const user = userEvent.setup();
+  show();
+  await choose(user);
+  const sent = () => uploadMock.mock.lastCall![5]!.targetSize;
+  const start = () => user.click(screen.getByRole("button", { name: "Optimize my EPUB" }));
+  const select = () => screen.getByRole("combobox", { name: "Maximum size" }) as HTMLSelectElement;
+  expect([...select().options].map((option) => option.text.replace("\u00a0", " "))).toEqual([
+    "No limit",
+    "Up to 50 MB",
+    "Up to 25 MB",
+    "Up to 15 MB",
+    "Up to 10 MB",
+    "Up to 5 MB",
+  ]);
+  const note = () => document.getElementById("target")?.textContent?.replaceAll("\u00a0", " ");
+  const finish = async (
+    outputBytes: number,
+    target?: { reached: boolean; imageLimit?: number }
+  ) => {
+    const summary = {
+      ...success.summary!,
+      outputBytes,
+      target: target && { bytes: 5_000_000, ...target },
+    };
+    uploadMock.mockResolvedValue({ ...success, summary, targetSize: target && 5 });
+    serve({ ...success, summary, targetSize: target && 5 });
+    await start();
+    await waitFor(() => expect(select().disabled).toBe(false));
+  };
+  await finish(9_000_000);
+  expect(sent()).toBeUndefined();
+  expect(note()).toBeUndefined();
+  await user.selectOptions(select(), "5");
+  await finish(4_000_000, { reached: true });
+  expect(sent()).toBe(5);
+  expect(note()).toBe("Within the maximum size of 5 MB.");
+  await finish(4_000_000, { reached: true, imageLimit: 1000 });
+  expect(note()).toBe("Within the maximum size of 5 MB. Images reduced to at most 1000 px.");
+  await finish(5_000_001, { reached: false, imageLimit: 800 });
+  expect(note()).toBe(
+    "The book is 5.01 MB, above the 5 MB requested. This is the lightest version possible without shrinking its images too much. Images reduced to at most 800 px."
+  );
+  await user.click(screen.getByRole("radio", { name: /Lossless/ }));
+  expect(screen.queryByRole("combobox", { name: "Maximum size" })).toBeNull();
   await start();
   expect(sent()).toBeUndefined();
 });
@@ -351,7 +399,7 @@ it("offers WebP conversion except with lossless images, and reports image fideli
     "balanced",
     expect.any(Function),
     "optimize",
-    { webp: true, cover: false, png: false, imageSize: undefined },
+    { webp: true, cover: false, png: false, imageSize: undefined, targetSize: undefined },
     false
   );
   expect(
@@ -607,7 +655,7 @@ it("keeps the cover unchanged on request and checks a book with EPUBCheck only",
     "lossless",
     expect.any(Function),
     "optimize",
-    { webp: false, cover: true, png: false, imageSize: undefined },
+    { webp: false, cover: true, png: false, imageSize: undefined, targetSize: undefined },
     false
   );
   await screen.findByRole("link", { name: /Download/ });
@@ -630,7 +678,7 @@ it("keeps the cover unchanged on request and checks a book with EPUBCheck only",
     "lossless",
     expect.any(Function),
     "validate",
-    { webp: false, cover: true, png: false, imageSize: undefined },
+    { webp: false, cover: true, png: false, imageSize: undefined, targetSize: undefined },
     false
   );
   expect(await screen.findByRole("heading", { name: "Valid book" })).toBeTruthy();

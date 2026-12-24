@@ -13,7 +13,7 @@ import type { Preset } from "../types.js";
 import { uiHtml } from "./page.js";
 import { uiMessages, type UiKey } from "./translations.js";
 import { readArchiveImage } from "./images.js";
-import { IMAGE_SIZES, MAX_BOOKS, type ImageSize } from "./limits.js";
+import { IMAGE_SIZES, MAX_BOOKS, TARGET_SIZES, type ImageSize, type TargetSize } from "./limits.js";
 import { runUiWorker, type UiMode, type UiResult, type UiWorker } from "./worker.js";
 
 const MAX_UPLOAD = 256 * 1024 * 1024;
@@ -38,6 +38,7 @@ interface Job {
   cover: boolean;
   png: boolean;
   imageSize?: ImageSize;
+  targetSize?: TargetSize;
   directory: string;
   owner: Stats;
   state: "uploading" | "running" | "cancelling" | "cancelled" | "success" | "failed";
@@ -158,6 +159,7 @@ export async function startLocalUi(
     cover: job.cover,
     png: job.png,
     imageSize: job.imageSize,
+    targetSize: job.targetSize,
     state: job.state,
     stage: job.stage,
     summary: job.result?.summary,
@@ -247,7 +249,7 @@ export async function startLocalUi(
     res: ServerResponse,
     preset: Preset,
     mode: UiMode,
-    images: { webp: boolean; cover: boolean; png: boolean; imageSize?: ImageSize },
+    images: Pick<Job, "webp" | "cover" | "png" | "imageSize" | "targetSize">,
     keep: boolean
   ) => {
     const previous = [...jobs.values()];
@@ -441,16 +443,23 @@ export async function startLocalUi(
         return values.length === 1;
       };
       const imageOption = (name: string) => option(name) && mode === "optimize";
-      const sizes = url.searchParams.getAll("size");
-      const imageSize = IMAGE_SIZES.find((value) => String(value) === sizes[0]);
-      // Lossless images are never resized.
-      if (sizes.length > 1 || (sizes.length && (imageSize === undefined || preset === "lossless")))
-        throw new HttpError(400, "invalidOption");
+      const choice = <T extends number>(name: string, choices: readonly T[]): T | undefined => {
+        const values = url.searchParams.getAll(name);
+        if (values.length === 0) return undefined;
+        const found = choices.find((value) => String(value) === values[0]);
+        // Lossless images are never resized.
+        if (values.length > 1 || found === undefined || preset === "lossless")
+          throw new HttpError(400, "invalidOption");
+        return found;
+      };
+      const imageSize = choice("size", IMAGE_SIZES);
+      const targetSize = choice("target", TARGET_SIZES);
       const images = {
         webp: imageOption("webp"),
         cover: imageOption("cover"),
         png: imageOption("png"),
         imageSize: mode === "optimize" ? imageSize : undefined,
+        targetSize: mode === "optimize" ? targetSize : undefined,
       };
       // The CLI refuses these combinations too.
       if (images.webp && preset === "lossless") throw new HttpError(400, "webpLossless");

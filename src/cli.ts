@@ -10,6 +10,7 @@ import { DEFAULT_FILE_CONCURRENCY } from "./utils/files.js";
 import { applyPipelineOptions } from "./utils/pipeline-options.js";
 import { findPackageRoot } from "./utils/package-root.js";
 import { DEFAULT_MIN_IMAGE_SSIM, resolveMinImageSsim } from "./utils/image-quality.js";
+import { resolveTargetSize } from "./utils/target-size.js";
 
 const packageJson = JSON.parse(
   fs.readFileSync(path.join(findPackageRoot(import.meta.url), "package.json"), "utf8")
@@ -228,6 +229,11 @@ async function parseArguments(): Promise<Args> {
       describe: "Maximum image width/height in pixels; 0 disables resizing",
       type: "number",
     })
+    .option("target-size", {
+      describe:
+        "Best-effort maximum size of the optimized book in MB: images get smaller, down to 800 pixels, until it fits",
+      type: "number",
+    })
     .option("strict", {
       describe: "Fail when a processing step emits warnings or errors",
       type: "boolean",
@@ -430,6 +436,9 @@ async function parseArguments(): Promise<Args> {
         throw new Error("--png-quality must be between 0 and 1.");
       }
       resolveMinImageSsim(argv["min-image-ssim"]);
+      resolveTargetSize({ targetSize: argv["target-size"], preset: argv.preset });
+      if (argv["target-size"] !== undefined && (argv.doctor || argv.inspect))
+        throw new Error("--target-size is for optimization only, not doctor mode.");
       if (maxImageDim !== undefined && Number(maxImageDim) < 0) {
         throw new Error("--max-image-dim must be 0 or greater.");
       }
