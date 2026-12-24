@@ -113,6 +113,37 @@ async function convertOne(
 }
 
 /**
+ * PNG and JPEG images that a WebP conversion may replace. Cover images stay in their original
+ * format: stores and library views often require it.
+ */
+async function findSources(
+  epubDir: string,
+  skip?: ReadonlySet<string>
+): Promise<{ version: string; allowed: boolean; contentDir: string; sources: string[] }> {
+  const opfPath = await getOPFPath(epubDir);
+  const version = (await parseOPF(opfPath))("package").first().attr("version") ?? "";
+  const contentDir = await getContentPath(epubDir);
+  const allowed = version.trim().startsWith("3");
+  if (!allowed || !(await fs.pathExists(contentDir)))
+    return { version, allowed, contentDir, sources: [] };
+  const covers = new Set((await findDeclaredCovers(epubDir, opfPath)).map((cover) => cover.file));
+  const sources = (await collectFiles(contentDir, (file) => SOURCE_RE.test(file)))
+    .filter((file) => !covers.has(file) && !skip?.has(file))
+    .sort();
+  return { version, allowed, contentDir, sources };
+}
+
+/** Total size of the images that a WebP conversion of an extracted book would try to reduce. */
+export async function webpSourceBytes(epubDir: string): Promise<number> {
+  let total = 0;
+  for (const file of (await findSources(epubDir)).sources) {
+    const { size } = await fs.stat(file);
+    if (size >= MIN_SOURCE_BYTES) total += size;
+  }
+  return total;
+}
+
+/**
  * Convert PNG and JPEG images to WebP when that is smaller, then update their
  * references and OPF manifest items as one transaction per image.
  *
@@ -126,22 +157,13 @@ export async function convertToWebp(
   options: WebpConversionOptions = {}
 ): Promise<Set<string>> {
   try {
-    const opfPath = await getOPFPath(epubDir);
-    const version = (await parseOPF(opfPath))("package").first().attr("version") ?? "";
-    if (!version.trim().startsWith("3")) {
+    const { version, allowed, contentDir, sources } = await findSources(epubDir, options.skip);
+    if (!allowed) {
       reportInfo(
         `Skipping WebP conversion: WebP requires EPUB 3 (package version ${version || "unknown"})`
       );
       return new Set();
     }
-    const contentDir = await getContentPath(epubDir);
-    if (!(await fs.pathExists(contentDir))) return new Set();
-
-    // Cover images stay in their original format: stores and library views often require it.
-    const covers = new Set((await findDeclaredCovers(epubDir, opfPath)).map((cover) => cover.file));
-    const sources = (await collectFiles(contentDir, (file) => SOURCE_RE.test(file)))
-      .filter((file) => !covers.has(file) && !options.skip?.has(file))
-      .sort();
     const targetOf = (file: string) => file.replace(SOURCE_RE, ".webp");
     const targetCounts = new Map<string, number>();
     for (const file of sources) {

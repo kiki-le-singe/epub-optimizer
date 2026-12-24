@@ -309,6 +309,10 @@ it("summarizes the outcome of a requested maximum size", async () => {
     reached: false,
     imageLimit: 800,
   });
+  // WebP is suggested only for a book above its maximum size.
+  const suggested = { ...usual, webpSuggested: true };
+  expect(summarizeTarget({ ...suggested, reached: false })?.webpSuggested).toBe(true);
+  expect(summarizeTarget(suggested)).not.toHaveProperty("webpSuggested");
   for (const invalid of [undefined, {}, { bytes: "25", reached: true }, { bytes: 25 }])
     expect(summarizeTarget(invalid)).toBeUndefined();
 

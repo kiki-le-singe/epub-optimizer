@@ -39,5 +39,10 @@ describe("target size", () => {
         attempts: attempts.slice(0, 1),
       })
     ).toContain("not reached: 8.71 MB for 1.00 MB requested.");
+    const missed = { bytes: 1_000_000, reached: false, maxImageDim: 1200, attempts };
+    expect(describeTargetSize(missed)).toContain("lightest version that keeps images readable");
+    expect(describeTargetSize({ ...missed, webpSuggested: true })).toBe(
+      "Target size not reached: 5.27 MB for 1.00 MB requested. This is the lightest version without WebP images (image limit: 1200 pixels). --convert-webp may reduce it further, but older e-readers may not display WebP."
+    );
   });
 });

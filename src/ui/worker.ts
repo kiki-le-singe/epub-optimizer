@@ -44,6 +44,8 @@ export interface UiTarget {
   reached: boolean;
   /** Longest image side in pixels, when images had to be reduced below the usual limit. */
   imageLimit?: number;
+  /** WebP images, not used here, could make the book lighter. */
+  webpSuggested?: true;
 }
 
 /** Reads the outcome of a requested maximum size; undefined without a usable one. */
@@ -57,6 +59,7 @@ export function summarizeTarget(targetSize: unknown): UiTarget | undefined {
     bytes: target.bytes!,
     reached: target.reached,
     ...(reduced ? { imageLimit: limit } : {}),
+    ...(!target.reached && target.webpSuggested === true ? { webpSuggested: true } : {}),
   };
 }
 

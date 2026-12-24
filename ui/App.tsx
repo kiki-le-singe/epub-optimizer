@@ -36,6 +36,7 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
   const [waiting, setWaiting] = useState<File[]>([]);
   const [pinned, setPinned] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadPercent, setUploadPercent] = useState(0);
   const [stopping, setStopping] = useState(false);
@@ -44,8 +45,10 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
   const epoch = useRef(0);
   const submitting = useRef(false);
   const stopped = useRef(false);
-  const latest = jobs.at(-1) ?? null;
-  const busy = running || isActive(latest);
+  // Usually the last book, but any of them can be tried again with WebP.
+  const active = jobs.find(isActive) ?? null;
+  const latest = active ?? jobs.at(-1) ?? null;
+  const busy = running || retrying || active !== null;
   const series = jobs.length + waiting.length > 1;
   // Follow the current book until the user picks another one of the series.
   const picked = jobs.find((job) => job.id === pinned);
@@ -84,17 +87,19 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
     };
   }, []);
 
-  /** Rereads the series until its last book is finished. A newer epoch makes this reader stop. */
+  /** Rereads the series until no book is being processed. A newer epoch makes this reader stop. */
   const follow = async (version: number): Promise<void> => {
     for (;;) {
       const value = await request<Job[]>(token, "/api/jobs");
       if (version !== epoch.current) return;
       setJobs(value);
-      const job = value.at(-1);
-      if (!job || !isActive(job)) return;
-      setPreset(job.preset);
+      const job = value.find(isActive);
+      if (!job) return;
+      // A WebP retry concerns one book: it must not change the options of the next ones.
+      const retried = job.webpRetry === "running";
+      if (!retried) setPreset(job.preset);
       // Analyses and EPUBCheck checks carry no image options: keep the user's choices.
-      if ((job.mode ?? "optimize") === "optimize") {
+      if (!retried && (job.mode ?? "optimize") === "optimize") {
         setWebp(job.webp === true);
         setCover(job.cover === true);
         setPng(job.png === true);
@@ -143,11 +148,35 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
     setFiles(valid);
     setError(ignored ? { code: "filesIgnored", values: { count: ignored, limit } } : null);
   };
-  const cancel = async (job: Job) => {
-    const cancelled = await request<Job>(token, "/api/jobs/" + job.id + "/cancel", {
-      method: "POST",
-    });
-    setJobs((list) => list.map((item) => (item.id === cancelled.id ? cancelled : item)));
+  /** Asks the server to act on a job, then shows its new state. */
+  const post = async (job: Job, action: "cancel" | "webp") => {
+    const changed = await request<Job>(token, `/api/jobs/${job.id}/${action}`, { method: "POST" });
+    setJobs((list) => list.map((item) => (item.id === changed.id ? changed : item)));
+    return changed;
+  };
+  const cancel = (job: Job) => post(job, "cancel");
+  /** Optimizes a finished book again with WebP images; the server keeps the lighter version. */
+  const retryWebp = async (job: Job) => {
+    if (busy || submitting.current) return;
+    submitting.current = true;
+    stopped.current = false;
+    const version = ++epoch.current;
+    setRetrying(true);
+    setError(null);
+    setPinned(job.id);
+    try {
+      const started = await post(job, "webp");
+      // The user may have asked to stop before the server answered.
+      if (stopped.current && started.state === "running") await cancel(started);
+      await follow(version);
+    } catch (value) {
+      showError(value);
+      await follow(version).catch(() => undefined);
+    } finally {
+      submitting.current = false;
+      setRetrying(false);
+      setStopping(false);
+    }
   };
   const start = async (mode: Mode = "optimize") => {
     if (!files.length || busy || submitting.current) return;
@@ -286,6 +315,7 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
             jobs={jobs}
             waiting={waiting}
             uploading={uploading}
+            running={running}
             busy={busy}
             stopping={stopping}
             stop={() => {
@@ -306,6 +336,10 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
             uploadPercent={uploadPercent}
             busy={showsUpload || isActive(shown)}
             cancelling={stopping}
+            retryWebp={(job) => {
+              void retryWebp(job);
+            }}
+            locked={busy}
             cancel={
               series
                 ? undefined

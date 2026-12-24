@@ -19,6 +19,8 @@ export interface TargetSizeReport {
   maxImageDim: number;
   /** Every version that was built, in order. */
   attempts: Array<{ maxImageDim: number; outputBytes: number }>;
+  /** Present when the target was missed and WebP images, not requested, could make it lighter. */
+  webpSuggested?: true;
 }
 
 /** Requested size in bytes, from decimal megabytes (1 MB = 1,000,000 bytes). */
@@ -72,5 +74,8 @@ export function describeTargetSize(target: TargetSizeReport): string {
   return target.reached
     ? `Target size reached: ${formatMegabytes(outputBytes)} for ${formatMegabytes(target.bytes)} requested (${images}).`
     : `Target size not reached: ${formatMegabytes(outputBytes)} for ${formatMegabytes(target.bytes)} requested. ` +
-        `This is the lightest version that keeps images readable (${images}).`;
+        (target.webpSuggested
+          ? `This is the lightest version without WebP images (${images}). ` +
+            "--convert-webp may reduce it further, but older e-readers may not display WebP."
+          : `This is the lightest version that keeps images readable (${images}).`);
 }

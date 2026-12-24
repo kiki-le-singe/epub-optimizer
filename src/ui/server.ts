@@ -41,6 +41,12 @@ interface Job {
   targetSize?: TargetSize;
   directory: string;
   owner: Stats;
+  /** The uploaded book was removed to make room for the next ones. */
+  originalRemoved?: true;
+  /** Validated result to keep unless the WebP version being built is lighter. */
+  previous?: { directory: string; owner: Stats; result: UiResult };
+  /** Why a WebP version did not replace the result. */
+  webpRefused?: "heavier" | "failed";
   state: "uploading" | "running" | "cancelling" | "cancelled" | "success" | "failed";
   stage: string;
   result?: UiResult;
@@ -113,13 +119,16 @@ export async function startLocalUi(
   let busy = false,
     closing = false;
   const requests = new Set<Promise<void>>();
-  const removeJob = async (job: Job) => {
+  const removeJob = async (job: Pick<Job, "directory" | "owner">) => {
     await owned(directory, owner);
     await owned(job.directory, job.owner);
     await fs.rm(job.directory, { recursive: true });
   };
-  /** Before another book joins the series: drop leftovers, then the oldest originals if needed. */
-  const makeRoom = async (incoming: number) => {
+  /**
+   * Before another book joins the series: drop leftovers, then the oldest originals if needed.
+   * A book that is processed again keeps its original, counted in `incoming`.
+   */
+  const makeRoom = async (incoming: number, again?: Job) => {
     const limit = options.maxKeptBytes ?? MAX_KEPT;
     // A book needs about three times its size: the upload, its extracted files and the result.
     const maxKept = Math.min(limit, 2 * limit - 3 * incoming);
@@ -133,6 +142,7 @@ export async function startLocalUi(
           await fs.rm(file, { recursive: true, force: true });
           continue;
         }
+        if (job === again && name === "input.epub") continue;
         const bytes = (await fs.lstat(file)).size;
         kept += bytes;
         if (name === "input.epub") originals.push({ job, bytes });
@@ -144,12 +154,20 @@ export async function startLocalUi(
       throw new HttpError(409, "seriesFull");
     for (const { job, bytes } of removable) {
       if (kept <= maxKept) return;
-      // Originals only serve the image comparison: withdraw it before removing the file.
+      // Originals serve the image comparison and the WebP version: withdraw both first.
       if (job.result) job.result = { ...job.result, comparisons: undefined };
+      job.originalRemoved = true;
       await fs.rm(path.join(job.directory, "input.epub"));
       kept -= bytes;
     }
   };
+  /** A finished book may be tried again with WebP when it missed its maximum size without it. */
+  const mayTryWebp = (job: Job) =>
+    job.state === "success" &&
+    !job.webp &&
+    !job.webpRefused &&
+    !job.originalRemoved &&
+    job.result?.summary?.target?.webpSuggested === true;
   const view = (job: Job) => ({
     id: job.id,
     name: job.name,
@@ -160,6 +178,7 @@ export async function startLocalUi(
     png: job.png,
     imageSize: job.imageSize,
     targetSize: job.targetSize,
+    webpRetry: job.previous ? "running" : mayTryWebp(job) ? "available" : job.webpRefused,
     state: job.state,
     stage: job.stage,
     summary: job.result?.summary,
@@ -244,6 +263,105 @@ export async function startLocalUi(
     res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
     res.end(JSON.stringify(body));
   };
+  /** Ends a WebP retry: without a lighter validated version, the previous result comes back. */
+  const settleRetry = async (job: Job, result?: UiResult) => {
+    const previous = job.previous!;
+    const bytes = result?.success ? result.summary?.outputBytes : undefined;
+    try {
+      if (bytes !== undefined && bytes < previous.result.summary!.outputBytes) {
+        await removeJob(previous);
+        job.webp = true;
+        job.result = result;
+      } else {
+        await fs.rename(
+          path.join(job.directory, "input.epub"),
+          path.join(previous.directory, "input.epub")
+        );
+        await removeJob(job);
+        Object.assign(job, previous);
+        // A cancelled retry can be started again.
+        if (result) job.webpRefused = result.success ? "heavier" : "failed";
+      }
+      job.state = "success";
+      job.stage = "Complete";
+    } catch {
+      job.result = {
+        success: false,
+        errorCode: "processingFailed",
+        reports: { json: false, html: false },
+      };
+      job.state = "failed";
+      job.stage = "Failed";
+    }
+    job.previous = undefined;
+  };
+  /** Starts the worker of a job that is ready to run; `busy` is released when it ends. */
+  const launch = (job: Job) => {
+    const finish = async (result: UiResult) => {
+      // A cancellation decides what becomes of the book.
+      if (job.state !== "running") return;
+      if (job.previous) {
+        await settleRetry(job, result);
+        return;
+      }
+      job.result = result;
+      job.state = result.success ? "success" : "failed";
+      job.stage = result.success ? "Complete" : "Failed";
+    };
+    const failure = (errorCode: UiKey): UiResult => ({
+      success: false,
+      errorCode,
+      reports: { json: false, html: false },
+    });
+    let done: Promise<UiResult>;
+    try {
+      job.worker = (options.worker ?? runUiWorker)({
+        directory: job.directory,
+        preset: job.preset,
+        mode: job.mode,
+        webp: job.webp || job.previous !== undefined,
+        cover: job.cover,
+        png: job.png,
+        imageSize: job.imageSize,
+        targetSize: job.targetSize,
+        onStage: (stage) => {
+          if (job.state === "running") job.stage = stage;
+        },
+      });
+      done = job.worker.done.catch(() => failure("processingFailed"));
+    } catch {
+      job.worker = undefined;
+      done = Promise.resolve(failure("cannotStart"));
+    }
+    job.finished = done.then(finish).finally(() => {
+      if (job.state !== "cancelling") busy = false;
+    });
+  };
+  /** Optimizes a finished book again, from its original, with WebP images. */
+  const retryWithWebp = async (res: ServerResponse, job: Job) => {
+    if (busy || job.downloads) throw new HttpError(409, "busy");
+    if (!mayTryWebp(job)) throw new HttpError(409, "notAvailable");
+    busy = true;
+    try {
+      const input = path.join(job.directory, "input.epub");
+      await owned(directory, owner);
+      await owned(job.directory, job.owner);
+      await makeRoom((await fs.lstat(input)).size, job);
+      const next = await fs.mkdtemp(path.join(directory, "book-"));
+      const nextOwner = await fs.lstat(next);
+      await fs.rename(input, path.join(next, "input.epub"));
+      if (closing) throw new HttpError(503, "shutdown");
+      job.previous = { directory: job.directory, owner: job.owner, result: job.result! };
+      Object.assign(job, { directory: next, owner: nextOwner, result: undefined });
+    } catch (error) {
+      busy = false;
+      throw error;
+    }
+    job.state = "running";
+    job.stage = "Prepare";
+    launch(job);
+    json(res, 202, view(job));
+  };
   const upload = async (
     req: IncomingMessage,
     res: ServerResponse,
@@ -312,51 +430,7 @@ export async function startLocalUi(
       if (closing) throw new HttpError(503, "shutdown");
       job.state = "running";
       job.stage = "Prepare";
-      const runningJob = job;
-      try {
-        job.worker = (options.worker ?? runUiWorker)({
-          directory: next,
-          preset,
-          mode,
-          ...images,
-          onStage: (stage) => {
-            if (runningJob.state === "running") runningJob.stage = stage;
-          },
-        });
-        job.finished = job.worker.done
-          .then(
-            (result) => {
-              if (runningJob.state === "running") {
-                runningJob.result = result;
-                runningJob.state = result.success ? "success" : "failed";
-                runningJob.stage = result.success ? "Complete" : "Failed";
-              }
-            },
-            () => {
-              if (runningJob.state === "running") {
-                runningJob.result = {
-                  success: false,
-                  errorCode: "processingFailed",
-                  reports: { json: false, html: false },
-                };
-                runningJob.state = "failed";
-                runningJob.stage = "Failed";
-              }
-            }
-          )
-          .finally(() => {
-            if (runningJob.state !== "cancelling") busy = false;
-          });
-      } catch {
-        job.state = "failed";
-        job.stage = "Failed";
-        busy = false;
-        job.result = {
-          success: false,
-          errorCode: "cannotStart",
-          reports: { json: false, html: false },
-        };
-      }
+      launch(job);
       json(res, 202, view(job));
     } catch (error) {
       if (job) {
@@ -500,7 +574,9 @@ export async function startLocalUi(
       }
       return;
     }
-    const match = /^\/api\/jobs\/([a-f0-9-]{36})\/(download|json|html|cancel)$/.exec(url.pathname);
+    const match = /^\/api\/jobs\/([a-f0-9-]{36})\/(download|json|html|cancel|webp)$/.exec(
+      url.pathname
+    );
     const job = match && jobs.get(match[1]!);
     if (!job) throw new HttpError(404, "notFound");
     const action = match[2];
@@ -508,17 +584,26 @@ export async function startLocalUi(
       if (job.state !== "running") throw new HttpError(409, "cannotCancel");
       job.state = "cancelling";
       try {
-        await job.worker!.stop();
+        await job.worker?.stop();
         await job.finished;
-        job.state = "cancelled";
-        job.stage = "Cancelled";
+        if (job.previous) await settleRetry(job);
+        // A WebP version may have been completed just before the cancellation.
+        else if (job.state === "cancelling") {
+          job.state = "cancelled";
+          job.stage = "Cancelled";
+        }
       } finally {
         busy = false;
       }
       json(res, 200, view(job));
       return;
     }
-    if (req.method !== "GET" || action === "cancel") throw new HttpError(405, "methodNotAllowed");
+    if (req.method === "POST" && action === "webp") {
+      await retryWithWebp(res, job);
+      return;
+    }
+    if (req.method !== "GET" || action === "cancel" || action === "webp")
+      throw new HttpError(405, "methodNotAllowed");
     if (
       action === "download"
         ? job.state !== "success" || job.mode !== "optimize"
