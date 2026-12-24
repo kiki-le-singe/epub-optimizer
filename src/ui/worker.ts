@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { StringDecoder } from "node:string_decoder";
 import type { Preset } from "../types.js";
-import type { ImageSize, TargetSize } from "./limits.js";
+import { optionArguments, type UiOptions } from "./options.js";
 import type { TargetSizeReport } from "../utils/target-size.js";
 import type { UiKey } from "./translations.js";
 import { listImagePairs, type UiImagePair } from "./images.js";
@@ -335,27 +335,22 @@ export async function readUiReport(directory: string, exitCode: number | null): 
   }
 }
 
-/** Isolate the existing CLI and its Java/font children from the HTTP event loop. */
-export function runUiWorker(options: {
-  directory: string;
-  preset: Preset;
-  /** "inspect" runs the read-only doctor instead of optimizing. */
-  mode?: UiMode;
-  /** Opt-in WebP conversion; optimize mode only. */
-  webp?: boolean;
-  /** Keep the declared cover byte for byte; optimize mode only. */
-  cover?: boolean;
-  /** Recompress PNG images without changing pixels; lossless preset, optimize mode only. */
-  png?: boolean;
-  /** Longest image side instead of the preset's limit; optimize mode only. */
-  imageSize?: ImageSize;
-  /** Best-effort maximum size of the book in megabytes; optimize mode only. */
-  targetSize?: TargetSize;
-  onStage: (name: string) => void;
-  pipelinePath?: string;
-  timeoutMs?: number;
-  killGraceMs?: number;
-}): UiWorker {
+/**
+ * Isolate the existing CLI and its Java/font children from the HTTP event loop.
+ * The image options apply to the optimize mode only.
+ */
+export function runUiWorker(
+  options: {
+    directory: string;
+    preset: Preset;
+    /** "inspect" runs the read-only doctor instead of optimizing. */
+    mode?: UiMode;
+    onStage: (name: string) => void;
+    pipelinePath?: string;
+    timeoutMs?: number;
+    killGraceMs?: number;
+  } & Partial<UiOptions>
+): UiWorker {
   const env: NodeJS.ProcessEnv = {};
   for (const key of [
     "PATH",
@@ -400,15 +395,7 @@ export function runUiWorker(options: {
             "report.json",
             "--report-html",
             "report.html",
-            ...(options.webp ? ["--convert-webp"] : []),
-            ...(options.cover ? ["--preserve-cover"] : []),
-            ...(options.png ? ["--recompress-png"] : []),
-            ...(options.imageSize === undefined
-              ? []
-              : ["--max-image-dim", String(options.imageSize)]),
-            ...(options.targetSize === undefined
-              ? []
-              : ["--target-size", String(options.targetSize)]),
+            ...optionArguments(options),
           ],
     {
       cwd: options.directory,

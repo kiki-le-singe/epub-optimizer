@@ -1,43 +1,11 @@
-import type { ImageSize, TargetSize } from "../../src/ui/limits.js";
+import type { Preset } from "../../src/types.js";
+import { NO_OPTIONS, optionsQuery, type UiOptions } from "../../src/ui/options.js";
 import type { UiKey } from "../../src/ui/translations.js";
-import type { UiImageComparison } from "../../src/ui/images.js";
-import type { UiDiagnosis, UiMode, UiSummary, UiValidation } from "../../src/ui/worker.js";
+import type { UiDiagnosis, UiMode } from "../../src/ui/worker.js";
+import type { JobView } from "../../src/ui/job-view.js";
 
-export type { UiDiagnosis as Diagnosis, UiMode as Mode };
+export type { JobView as Job, Preset, UiDiagnosis as Diagnosis, UiMode as Mode };
 
-export type Preset = "balanced" | "lossless" | "author";
-export interface Job {
-  id: string;
-  name: string;
-  preset: Preset;
-  mode?: UiMode;
-  webp?: boolean;
-  cover?: boolean;
-  png?: boolean;
-  imageSize?: ImageSize;
-  targetSize?: TargetSize;
-  /** A WebP version of a book above its maximum size: offered, being built, or not kept. */
-  webpRetry?: "available" | "running" | "heavier" | "failed";
-  state: "uploading" | "running" | "cancelling" | "success" | "failed" | "cancelled";
-  stage: string;
-  summary?: UiSummary;
-  diagnosis?: UiDiagnosis;
-  validation?: UiValidation;
-  comparisons?: UiImageComparison[];
-  error?: string;
-  errorCode?: UiKey;
-  reports?: { json: boolean; html: boolean };
-}
-export interface ImageOptions {
-  webp: boolean;
-  cover: boolean;
-  /** Recompress PNG images without changing pixels; lossless preset only. */
-  png: boolean;
-  /** Longest image side; undefined keeps the preset's limit. Not with the lossless preset. */
-  imageSize?: ImageSize;
-  /** Best-effort maximum size in megabytes. Not with the lossless preset. */
-  targetSize?: TargetSize;
-}
 export class ApiError extends Error {
   readonly code?: UiKey;
   constructor(message: string, code?: UiKey) {
@@ -61,20 +29,14 @@ export function upload(
   preset: Preset,
   progress: (value: number) => void,
   mode: UiMode = "optimize",
-  images?: ImageOptions,
+  options: UiOptions = NO_OPTIONS,
   /** Add the book to the current series instead of replacing its results. */
   keep = false
-): Promise<Job> {
+): Promise<JobView> {
   const query =
     "preset=" +
     preset +
-    (mode !== "optimize"
-      ? "&mode=" + mode
-      : (["webp", "cover", "png"] as const)
-          .map((name) => (images?.[name] ? `&${name}=1` : ""))
-          .join("") +
-        (images?.imageSize === undefined ? "" : "&size=" + images.imageSize) +
-        (images?.targetSize === undefined ? "" : "&target=" + images.targetSize)) +
+    (mode !== "optimize" ? "&mode=" + mode : optionsQuery(options)) +
     (keep ? "&keep=1" : "");
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -89,7 +51,7 @@ export function upload(
       try {
         const data = JSON.parse(xhr.responseText);
         if (xhr.status < 200 || xhr.status >= 300) reject(new ApiError(data.error, data.code));
-        else resolve(data as Job);
+        else resolve(data as JobView);
       } catch {
         reject(new ApiError("Invalid local response", "localError"));
       }
