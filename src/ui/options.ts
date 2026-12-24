@@ -13,6 +13,8 @@ export const TARGET_SIZES = [50, 25, 15, 10, 5] as const;
 export interface UiOptions {
   /** Convert images to WebP. */
   webp: boolean;
+  /** Make images black and white. */
+  grayscale: boolean;
   /** Keep the declared cover byte for byte. */
   cover: boolean;
   /** Recompress PNG images without changing pixels. */
@@ -34,6 +36,7 @@ const lossy: PresetRule = (preset) => preset !== "lossless";
  */
 const SWITCHES = {
   webp: { flag: "--convert-webp", allowed: lossy, refusal: "webpLossless" },
+  grayscale: { flag: "--grayscale", allowed: lossy, refusal: "invalidOption" },
   cover: { flag: "--preserve-cover", allowed: always, refusal: "invalidOption" },
   png: { flag: "--recompress-png", allowed: lossless, refusal: "invalidOption" },
 } as const satisfies Record<string, { flag: string; allowed: PresetRule; refusal: UiKey }>;
@@ -47,7 +50,7 @@ const CHOICES = {
 const switchNames = Object.keys(SWITCHES) as Array<keyof typeof SWITCHES>;
 const choiceNames = Object.keys(CHOICES) as Array<keyof typeof CHOICES>;
 
-export const NO_OPTIONS: UiOptions = { webp: false, cover: false, png: false };
+export const NO_OPTIONS: UiOptions = { webp: false, grayscale: false, cover: false, png: false };
 
 /** A request that the interface never sends: `code` names the message to show. */
 export class InvalidOption extends Error {
@@ -65,8 +68,9 @@ export function isAllowed(name: keyof UiOptions, preset: Preset): boolean {
 
 /** The options of a job, or of any object that carries some of them. */
 export function pickOptions(source: Partial<UiOptions>): UiOptions {
-  const { webp = false, cover = false, png = false, imageSize, targetSize } = source;
-  return { webp, cover, png, imageSize, targetSize };
+  const { webp = false, grayscale = false, cover = false, png = false } = source;
+  const { imageSize, targetSize } = source;
+  return { webp, grayscale, cover, png, imageSize, targetSize };
 }
 
 /** Leaves out the options that a preset does not support. */

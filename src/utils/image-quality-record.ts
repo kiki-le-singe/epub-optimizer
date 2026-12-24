@@ -10,6 +10,8 @@ export interface ImageQualityRecord {
   operation: "recompress" | "png-to-jpeg" | "to-webp";
   /** Output path when the image was converted to another format. */
   convertedTo?: string;
+  /** The encode is in black and white, and was compared with the source in black and white. */
+  grayscale?: true;
   /** SSIM of the encode that was kept, or of the best rejected encode. */
   ssim: number;
   outcome: ImageQualityOutcome;

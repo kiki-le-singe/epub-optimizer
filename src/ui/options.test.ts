@@ -9,14 +9,21 @@ import {
   type UiOptions,
 } from "./options.js";
 
-const lossy: UiOptions = { webp: true, cover: true, png: false, imageSize: 0, targetSize: 25 };
-const lossless: UiOptions = { webp: false, cover: true, png: true };
+const lossy: UiOptions = {
+  webp: true,
+  grayscale: true,
+  cover: true,
+  png: false,
+  imageSize: 0,
+  targetSize: 25,
+};
+const lossless: UiOptions = { webp: false, grayscale: false, cover: true, png: true };
 const read = (text: string, preset: "balanced" | "lossless" = "balanced", optimizing = true) =>
   readOptions(new URLSearchParams(text), preset, optimizing);
 
 describe("options of the local interface", () => {
   it("sends to the server exactly what the page chose", () => {
-    expect(optionsQuery(lossy)).toBe("&webp=1&cover=1&size=0&target=25");
+    expect(optionsQuery(lossy)).toBe("&webp=1&grayscale=1&cover=1&size=0&target=25");
     expect(read(optionsQuery(lossy))).toEqual(lossy);
     expect(optionsQuery(lossless)).toBe("&cover=1&png=1");
     expect(read(optionsQuery(lossless), "lossless")).toEqual(lossless);
@@ -27,6 +34,7 @@ describe("options of the local interface", () => {
   it("turns them into command-line options", () => {
     expect(optionArguments(lossy)).toEqual([
       "--convert-webp",
+      "--grayscale",
       "--preserve-cover",
       "--max-image-dim",
       "0",
@@ -47,7 +55,7 @@ describe("options of the local interface", () => {
   it("refuses what the page never sends, and ignores options of other modes", () => {
     for (const text of ["webp=yes", "webp=1&webp=1", "png=1", "size=900", "size=", "target=26"])
       expect(() => read(text), text).toThrow(expect.objectContaining({ code: "invalidOption" }));
-    for (const text of ["size=1200", "target=25"])
+    for (const text of ["size=1200", "target=25", "grayscale=1"])
       expect(() => read(text, "lossless"), text).toThrow(
         expect.objectContaining({ code: "invalidOption" })
       );

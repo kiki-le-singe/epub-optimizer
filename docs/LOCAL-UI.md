@@ -65,6 +65,13 @@ smaller files for EPUB 3 books, but older e-readers may not display WebP images:
 test the result on the readers you target. It is not available with the Lossless
 images preset. See [WebP Conversion](CLI.md#webp-conversion).
 
+**Black-and-white images** is an optional checkbox, off by default, for e-readers without
+color. The file is lighter, but the colors are lost on every device, cover included unless
+**Keep the cover unchanged** is checked. An image that would not get lighter keeps its colors.
+If your e-reader displays WebP images, try that option first: it usually saves more. The
+choice is hidden with the Lossless images preset. It is available from version 3.32.0. See
+[Black-and-White Images](CLI.md#black-and-white-images).
+
 **Compress PNG images better** appears with the Lossless images preset. No pixel
 changes, so the saving is moderate; a heavily illustrated book can take about a
 minute longer. See [Lossless PNG Recompression](CLI.md#lossless-png-recompression).

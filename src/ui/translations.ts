@@ -856,6 +856,20 @@ const rows = {
     "Archivo mucho más ligero. Los lectores antiguos pueden no mostrar estas imágenes: pruébalo en tus dispositivos.",
     "Deutlich kleinere Datei. Ältere E-Reader zeigen diese Bilder möglicherweise nicht an: Teste auf deinen Geräten.",
   ],
+  grayscaleOption: [
+    "Images en noir et blanc",
+    "Black-and-white images",
+    "Immagini in bianco e nero",
+    "Imágenes en blanco y negro",
+    "Schwarz-Weiß-Bilder",
+  ],
+  grayscaleDescription: [
+    "Pour les liseuses sans couleur\u00a0: fichier plus léger. Les couleurs sont perdues, aussi sur téléphone et tablette.",
+    "For e-readers without color: smaller file. Colors are lost, on phones and tablets too.",
+    "Per i lettori senza colori: file più leggero. I colori vanno persi, anche su telefono e tablet.",
+    "Para lectores sin color: archivo más ligero. Los colores se pierden, también en el teléfono y la tableta.",
+    "Für E-Reader ohne Farbe: kleinere Datei. Die Farben gehen verloren, auch auf Smartphone und Tablet.",
+  ],
   webpRetry: [
     "Réessayer avec WebP",
     "Try again with WebP",
@@ -932,6 +946,13 @@ const rows = {
     "Convertite in WebP: {count}.",
     "Convertidas a WebP: {count}.",
     "In WebP umgewandelt: {count}.",
+  ],
+  qualityGrayscale: [
+    "En noir et blanc\u00a0: {count}. Le score ne compte pas la perte des couleurs.",
+    "In black and white: {count}. The score does not count the loss of colors.",
+    "In bianco e nero: {count}. Il punteggio non conta la perdita dei colori.",
+    "En blanco y negro: {count}. La puntuación no cuenta la pérdida de colores.",
+    "In Schwarz-Weiß: {count}. Der Wert berücksichtigt den Farbverlust nicht.",
   ],
   qualityFallback: [
     "Réencodées en meilleure qualité pour rester fidèles\u00a0: {count}.",

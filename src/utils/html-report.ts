@@ -116,6 +116,7 @@ export function formatSizeChange(reductionPercent: number): string {
 function renderImageQuality(quality: PipelineReport["imageQuality"]): string {
   if (!quality) return "";
   const e = escapeHtml;
+  const grayscale = quality.images.some((image) => image.grayscale);
   let retained = Infinity;
   let rejected = Infinity;
   for (const image of quality.images) {
@@ -135,7 +136,7 @@ function renderImageQuality(quality: PipelineReport["imageQuality"]): string {
         `<tr><td>${e(image.path)}${image.convertedTo ? `<br>→ ${e(image.convertedTo)}` : ""}</td><td>${e(IMAGE_OPERATIONS[image.operation])}</td><td>${image.ssim.toFixed(3)}</td><td>${e(IMAGE_OUTCOMES[image.outcome])}</td></tr>`
     )
     .join("");
-  return `<h2>Image quality</h2><p>Lossy image encodes must reach SSIM ${quality.minSsim} against the source (1 = identical; intended resizing is not counted). ${scores.length ? scores.join(" ") : "No lossy image encode was kept or rejected."} SSIM is a structural measure, not a guarantee of how an image looks in every reader.</p>${rows ? `<div class="table"><table><thead><tr><th>Image</th><th>Operation</th><th>SSIM</th><th>Result</th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}`;
+  return `<h2>Image quality</h2><p>Lossy image encodes must reach SSIM ${quality.minSsim} against the source (1 = identical; intended resizing${grayscale ? " and the requested loss of colors are" : " is"} not counted). ${scores.length ? scores.join(" ") : "No lossy image encode was kept or rejected."} SSIM is a structural measure, not a guarantee of how an image looks in every reader.</p>${rows ? `<div class="table"><table><thead><tr><th>Image</th><th>Operation</th><th>SSIM</th><th>Result</th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}`;
 }
 
 export function renderHtmlReport(report: PipelineReport): string {

@@ -134,8 +134,9 @@ docker compose run --rm optimizer \
 The local browser interface supports one or several EPUBs, three presets, progress,
 cancellation, strict EPUBCheck validation, and EPUB/HTML/JSON downloads. It can also
 analyze a book without changing it, with optimization hints and accessibility checks,
-aim for a maximum file size, and optionally convert images to WebP. It offers
-French, English, Italian, Spanish and German, with light, dark and system themes.
+aim for a maximum file size, and optionally convert images to WebP or to black and
+white. It offers French, English, Italian, Spanish and German, with light, dark and
+system themes.
 Language and theme choices are remembered by your browser; they do not change the
 book's language.
 
@@ -173,6 +174,7 @@ See [the local interface guide](docs/LOCAL-UI.md) for requirements, limits and s
 - **Optional cover preservation** via `--preserve-cover`: the declared cover image stays byte for byte identical, checked in the final EPUB. See [Preserve the Cover](docs/CLI.md#preserve-the-cover).
 - **Optional maximum size** via `--target-size`: images get smaller step by step until the book fits, and you get the lightest version when it cannot. See [Target Size](docs/CLI.md#target-size).
 - **Optional WebP conversion** via `--convert-webp` for EPUB 3 books: much smaller images, transparency preserved, for reading systems that support WebP. See [WebP Conversion](docs/CLI.md#webp-conversion).
+- **Optional black-and-white images** via `--grayscale`: smaller images for e-readers without color. See [Black-and-White Images](docs/CLI.md#black-and-white-images).
 - JavaScript minification (reduces script size; license comments such as `/*! … */` are kept, and a script is left unchanged when minification would not shrink it)
 - **Optional font subsetting** via `--fonts`, using the included HarfBuzz WebAssembly engine with conservative content and font checks
 - **SVG optimization** (minifies SVG files using SVGO)
@@ -384,6 +386,7 @@ Compose, file permissions and troubleshooting.
 | PNG-to-JPEG conversion                          | Yes        | No         | Yes      |
 | Raster image resize/re-encode                   | Yes        | No         | Yes      |
 | WebP conversion (`--convert-webp`)              | Opt-in     | Refused    | Opt-in   |
+| Black-and-white images (`--grayscale`)          | Opt-in     | Refused    | Opt-in   |
 | Default maximum image dimension                 | 1600 px    | Disabled   | 1600 px  |
 | Lazy loading                                    | No         | No         | Yes      |
 | XHTML repairs                                   | No         | No         | Yes      |

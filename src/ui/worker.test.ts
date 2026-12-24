@@ -265,18 +265,25 @@ it("summarizes image fidelity from valid guard records only", async () => {
       images: [
         { path: "<b>.png", operation: "to-webp", ssim: 0.93, outcome: "accepted" },
         { path: "b.png", operation: "to-webp", ssim: 1, outcome: "fallback" },
-        { path: "c.jpg", operation: "recompress", ssim: 0.9, outcome: "accepted" },
-        { path: "d.jpg", operation: "recompress", ssim: 0.4, outcome: "kept-original" },
+        { path: "c.jpg", operation: "recompress", ssim: 0.9, outcome: "accepted", grayscale: true },
+        {
+          path: "d.jpg",
+          operation: "recompress",
+          ssim: 0.4,
+          outcome: "kept-original",
+          grayscale: true,
+        },
         { path: "e.jpg", operation: "recompress", ssim: 7, outcome: "accepted" },
         { path: "f.jpg", operation: "recompress", ssim: 0.9, outcome: "<script>" },
         null,
       ],
     })
-  ).toEqual({ checked: 4, lowestSsim: 0.9, toWebp: 2, fallback: 1, keptOriginal: 1 });
+  ).toEqual({ checked: 4, lowestSsim: 0.9, toWebp: 2, grayscale: 1, fallback: 1, keptOriginal: 1 });
   expect(summarizeImageQuality({ images: [{ ssim: 0.5, outcome: "kept-original" }] })).toEqual({
     checked: 1,
     lowestSsim: null,
     toWebp: 0,
+    grayscale: 0,
     fallback: 0,
     keptOriginal: 1,
   });
@@ -295,6 +302,7 @@ it("summarizes image fidelity from valid guard records only", async () => {
     checked: 1,
     lowestSsim: 0.95,
     toWebp: 0,
+    grayscale: 0,
     fallback: 0,
     keptOriginal: 0,
   });
@@ -346,6 +354,8 @@ it("passes WebP conversion to the optimizer only when asked, never to the doctor
   expect(await args({ webp: true })).toContain("--convert-webp");
   expect(await args({})).not.toContain("--convert-webp");
   expect(await args({ webp: true, mode: "inspect" })).not.toContain("--convert-webp");
+  expect(await args({ grayscale: true })).toContain("--grayscale");
+  expect(await args({ grayscale: true, mode: "validate" })).not.toContain("--grayscale");
 });
 
 it("passes the cover and PNG options to the optimizer only when asked", async () => {

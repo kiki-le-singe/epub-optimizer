@@ -20,6 +20,8 @@ export interface UiImageQuality {
   lowestSsim: number | null;
   /** Images converted to WebP. */
   toWebp: number;
+  /** Images written in black and white. */
+  grayscale: number;
   /** Images re-encoded at higher quality after falling below the threshold. */
   fallback: number;
   /** Images left byte-for-byte unchanged because no encode was faithful enough. */
@@ -71,6 +73,7 @@ export function summarizeImageQuality(imageQuality: unknown): UiImageQuality | u
     checked: 0,
     lowestSsim: null,
     toWebp: 0,
+    grayscale: 0,
     fallback: 0,
     keptOriginal: 0,
   };
@@ -85,6 +88,7 @@ export function summarizeImageQuality(imageQuality: unknown): UiImageQuality | u
     }
     if (outcome === "fallback") summary.fallback++;
     if (operation === "to-webp") summary.toWebp++;
+    if (record.grayscale === true) summary.grayscale++;
     summary.lowestSsim = Math.min(summary.lowestSsim ?? 1, ssim);
   }
   return summary.checked > 0 ? summary : undefined;

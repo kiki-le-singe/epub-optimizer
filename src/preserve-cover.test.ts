@@ -172,6 +172,17 @@ describe("--preserve-cover", () => {
     }
   );
 
+  it("keeps the colors of a preserved cover when other images become black and white", async () => {
+    const root = await tempRoot();
+    const book = await makeBook(root, { declaration: "epub3" });
+    await optimizeEPUB(args(root, book.input, { preserveCover: true, grayscale: true }));
+    const output = await entries(path.join(root, "output.epub"));
+    expect(sha(output.get(book.coverEntry)!)).toBe(sha(book.coverBytes));
+    const other = output.get("OPS/images/other.jpg") ?? output.get("OPS/images/other.png")!;
+    const { channels } = await sharp(other).stats();
+    expect(channels.every((channel) => channel.mean === channels[0]!.mean)).toBe(true);
+  });
+
   it("changes the same cover without the option", async () => {
     const root = await tempRoot();
     const book = await makeBook(root, { declaration: "epub3" });

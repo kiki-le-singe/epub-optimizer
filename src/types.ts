@@ -68,6 +68,8 @@ export interface Args {
   /** Opt-in conversion of PNG/JPEG images to WebP (EPUB 3 only). */
   "convert-webp"?: boolean;
   convertWebp?: boolean;
+  /** Opt-in: make images black and white when that is smaller. */
+  grayscale?: boolean;
   /** Opt-in: compress PNG pixel data again without changing it (lossless preset only). */
   "recompress-png"?: boolean;
   recompressPng?: boolean;
