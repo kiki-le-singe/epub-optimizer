@@ -14,6 +14,7 @@ import { ImageComparison } from "./ImageComparison.js";
 import { AdaptationNote } from "./AdaptationNote.js";
 import { ImageQualityNote } from "./ImageQualityNote.js";
 import { Metrics } from "./Metrics.js";
+import { TargetNote } from "./TargetNote.js";
 
 export function ResultCard({
   job,
@@ -100,6 +101,7 @@ export function ResultCard({
               <ShieldCheck className="mr-2 inline size-3.5 text-primary-text" aria-hidden="true" />
               {t("validation")}
             </p>
+            <TargetNote summary={job.summary} language={language} t={t} />
             {job.summary.adaptations && (
               <AdaptationNote adaptations={job.summary.adaptations} t={t} />
             )}

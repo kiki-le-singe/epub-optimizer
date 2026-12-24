@@ -10,6 +10,7 @@ import {
   readUiValidation,
   runUiWorker,
   summarizeImageQuality,
+  summarizeTarget,
 } from "./worker.js";
 
 const roots: string[] = [];
@@ -298,6 +299,29 @@ it("summarizes image fidelity from valid guard records only", async () => {
     keptOriginal: 0,
   });
 });
+it("summarizes the outcome of a requested maximum size", async () => {
+  const attempts = [{ maxImageDim: 1600, outputBytes: 9 }];
+  const usual = { bytes: 25_000_000, reached: true, maxImageDim: 1600, attempts };
+  // The image limit is mentioned only when images had to be reduced further.
+  expect(summarizeTarget(usual)).toEqual({ bytes: 25_000_000, reached: true });
+  expect(summarizeTarget({ ...usual, reached: false, maxImageDim: 800 })).toEqual({
+    bytes: 25_000_000,
+    reached: false,
+    imageLimit: 800,
+  });
+  for (const invalid of [undefined, {}, { bytes: "25", reached: true }, { bytes: 25 }])
+    expect(summarizeTarget(invalid)).toBeUndefined();
+
+  const { dir, report } = await fixture();
+  await fs.writeFile(
+    path.join(dir, "report.json"),
+    JSON.stringify({ ...report, targetSize: usual })
+  );
+  expect((await readUiReport(dir, 0)).summary?.target).toEqual({
+    bytes: 25_000_000,
+    reached: true,
+  });
+});
 it("passes WebP conversion to the optimizer only when asked, never to the doctor", async () => {
   const args = async (options: { webp?: boolean; mode?: "inspect" }) => {
     const { dir } = await fixture();
@@ -325,6 +349,7 @@ it("passes the cover and PNG options to the optimizer only when asked", async ()
     cover?: boolean;
     png?: boolean;
     imageSize?: 0 | 1200;
+    targetSize?: 25;
     mode?: "inspect" | "validate";
   }) => {
     const { dir } = await fixture();
@@ -353,6 +378,10 @@ it("passes the cover and PNG options to the optimizer only when asked", async ()
   }
   expect(await args({})).not.toContain("--max-image-dim");
   expect(await args({ imageSize: 1200, mode: "inspect" })).not.toContain("--max-image-dim");
+  const limited = await args({ targetSize: 25 });
+  expect(limited[limited.indexOf("--target-size") + 1]).toBe("25");
+  expect(await args({})).not.toContain("--target-size");
+  expect(await args({ targetSize: 25, mode: "inspect" })).not.toContain("--target-size");
   expect(await args({ cover: true, mode: "inspect" })).not.toContain("--preserve-cover");
   expect(await args({ cover: true, mode: "validate" })).toEqual([
     "--validate-only",

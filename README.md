@@ -6,6 +6,10 @@
 
 A Node.js utility to optimize EPUB files by compressing HTML, CSS, images and recompressing the archive. This tool can significantly reduce EPUB file sizes while maintaining compatibility with e-readers and ensuring EPUB specification compliance.
 
+Use it from the command line or from a [local interface](#local-graphical-interface) in your browser:
+
+![EPUB Optimizer local interface: drop your EPUBs and choose a preset](assets/epub-optimizer-ui.png)
+
 ## Why Use EPUB Optimizer?
 
 - ✅ **Can dramatically reduce file size** - The original author workflow often produces files 70-90% smaller
@@ -76,14 +80,14 @@ process. Memory depends mainly on image dimensions and
 
 ```bash
 docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD:/epub-files" \
-  boopykiki/epub-optimizer:3.29.0 \
+  boopykiki/epub-optimizer:3.30.0 \
   -i YourBook.epub -o YourBook-optimized.epub --strict --clean
 ```
 
 This command uses a macOS/Linux shell and runs with your host UID/GID so the output folder stays writable.
 The image ships Node.js, Java, and EPUBCheck pre-installed and supports amd64 and arm64 (Apple Silicon).
 It is published on [Docker Hub](https://hub.docker.com/r/boopykiki/epub-optimizer)
-and GHCR (`ghcr.io/kiki-le-singe/epub-optimizer:3.29.0`). Both registries serve the
+and GHCR (`ghcr.io/kiki-le-singe/epub-optimizer:3.30.0`). Both registries serve the
 same tested release digest. No npm, Java or EPUBCheck installation is needed on
 the host when using Docker. For a background drop folder, see [Docker / NAS setup](docs/NAS.md).
 
@@ -130,7 +134,7 @@ docker compose run --rm optimizer \
 The local browser interface supports one or several EPUBs, three presets, progress,
 cancellation, strict EPUBCheck validation, and EPUB/HTML/JSON downloads. It can also
 analyze a book without changing it, with optimization hints and accessibility checks,
-and optionally convert images to WebP. It offers
+aim for a maximum file size, and optionally convert images to WebP. It offers
 French, English, Italian, Spanish and German, with light, dark and system themes.
 Language and theme choices are remembered by your browser; they do not change the
 book's language.
@@ -146,6 +150,14 @@ docker compose -f compose.ui.yaml up -d --build
 
 Open <http://127.0.0.1:8787>, choose one or several EPUBs, select a preset and download
 the results.
+
+Without Docker, start it from the folder where the npm package is installed:
+
+```bash
+npx --no-install epub-optimizer-ui
+```
+
+From version 3.31.0, this opens the interface in your browser.
 See [the local interface guide](docs/LOCAL-UI.md) for requirements, limits and shutdown.
 
 ## Features
@@ -159,6 +171,7 @@ See [the local interface guide](docs/LOCAL-UI.md) for requirements, limits and s
 - PNG to JPEG conversion for non-transparent images (significantly reduces file size)
 - **Validation only** via `--validate-only`: check a book with EPUBCheck without optimizing or writing anything. See [Validate Only](docs/CLI.md#validate-only).
 - **Optional cover preservation** via `--preserve-cover`: the declared cover image stays byte for byte identical, checked in the final EPUB. See [Preserve the Cover](docs/CLI.md#preserve-the-cover).
+- **Optional maximum size** via `--target-size`: images get smaller step by step until the book fits, and you get the lightest version when it cannot. See [Target Size](docs/CLI.md#target-size).
 - **Optional WebP conversion** via `--convert-webp` for EPUB 3 books: much smaller images, transparency preserved, for reading systems that support WebP. See [WebP Conversion](docs/CLI.md#webp-conversion).
 - JavaScript minification (reduces script size; license comments such as `/*! … */` are kept, and a script is left unchanged when minification would not shrink it)
 - **Optional font subsetting** via `--fonts`, using the included HarfBuzz WebAssembly engine with conservative content and font checks

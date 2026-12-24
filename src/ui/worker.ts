@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { StringDecoder } from "node:string_decoder";
 import type { Preset } from "../types.js";
-import type { ImageSize } from "./limits.js";
+import type { ImageSize, TargetSize } from "./limits.js";
+import type { TargetSizeReport } from "../utils/target-size.js";
 import type { UiKey } from "./translations.js";
 import { listImagePairs, type UiImagePair } from "./images.js";
 import { ADAPTATIONS, type Adaptation } from "../utils/diagnostics.js";
@@ -33,6 +34,30 @@ export interface UiSummary {
   images?: UiImageQuality;
   /** What was left alone to protect a special book. */
   adaptations?: Adaptation[];
+  target?: UiTarget;
+}
+
+/** Outcome of a requested maximum size. */
+export interface UiTarget {
+  /** Requested size in bytes. */
+  bytes: number;
+  reached: boolean;
+  /** Longest image side in pixels, when images had to be reduced below the usual limit. */
+  imageLimit?: number;
+}
+
+/** Reads the outcome of a requested maximum size; undefined without a usable one. */
+export function summarizeTarget(targetSize: unknown): UiTarget | undefined {
+  const target = targetSize as Partial<TargetSizeReport> | undefined;
+  if (!Number.isSafeInteger(target?.bytes) || typeof target?.reached !== "boolean")
+    return undefined;
+  const limit = target.maxImageDim;
+  const reduced = Number.isSafeInteger(limit) && limit !== target.attempts?.[0]?.maxImageDim;
+  return {
+    bytes: target.bytes!,
+    reached: target.reached,
+    ...(reduced ? { imageLimit: limit } : {}),
+  };
 }
 
 /** Counts guard outcomes from a pipeline report; undefined when the guard recorded nothing usable. */
@@ -293,6 +318,7 @@ export async function readUiReport(directory: string, exitCode: number | null): 
         adaptations: ADAPTATIONS.filter(
           (code) => Array.isArray(report.adaptations) && report.adaptations.includes(code)
         ),
+        target: summarizeTarget(report.targetSize),
       },
       // A comparison is a convenience: an unreadable archive must not fail a validated result.
       comparisons: await listImagePairs(
@@ -320,6 +346,8 @@ export function runUiWorker(options: {
   png?: boolean;
   /** Longest image side instead of the preset's limit; optimize mode only. */
   imageSize?: ImageSize;
+  /** Best-effort maximum size of the book in megabytes; optimize mode only. */
+  targetSize?: TargetSize;
   onStage: (name: string) => void;
   pipelinePath?: string;
   timeoutMs?: number;
@@ -375,6 +403,9 @@ export function runUiWorker(options: {
             ...(options.imageSize === undefined
               ? []
               : ["--max-image-dim", String(options.imageSize)]),
+            ...(options.targetSize === undefined
+              ? []
+              : ["--target-size", String(options.targetSize)]),
           ],
     {
       cwd: options.directory,
