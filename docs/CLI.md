@@ -376,7 +376,8 @@ epub-optimizer book.epub --target-size 25
   and JPEG and PNG quality settings stay the same.
 - The target is a best effort. When even 800 pixels is not enough, the lightest version is
   still written, the command succeeds, and a message says that the target was not reached.
-  To go further, consider [`--convert-webp`](#webp-conversion).
+  From version 3.32.0, the message also says when [`--convert-webp`](#webp-conversion) may
+  reduce the book further. It is never turned on for you: older e-readers may not display WebP.
 - Only images get smaller: a book made mostly of text, audio or fonts may stay above the
   target. Page images of fixed-layout books keep their dimensions, and so does the cover with
   `--preserve-cover`.

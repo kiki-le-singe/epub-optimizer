@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -474,6 +474,125 @@ it("passes the maximum book size when optimizing only", async () => {
     expect(work().targetSize).toBe(targetSize);
     await request(`/api/jobs/${job.id}/cancel`, { method: "POST" });
   }
+});
+describe("WebP retry of a book above its maximum size", () => {
+  const reports = { json: true, html: true };
+  const summary = (outputBytes: number, webpSuggested?: true) => ({
+    inputBytes: 100,
+    outputBytes,
+    reductionPercent: 100 - outputBytes,
+    errors: 0,
+    warnings: 0,
+    target: { bytes: 10, reached: false, webpSuggested },
+  });
+  /** A finished book of 50 bytes that WebP images could make lighter. */
+  const missed = async (maxKeptBytes?: number) => {
+    const ui = await setup(1024, maxKeptBytes);
+    const job = await (await ui.upload("a.epub", "epub bytes", "author", "&target=5")).json();
+    const end = async (content: string, result: Partial<UiResult> = {}) => {
+      const { directory } = ui.work();
+      await fs.writeFile(path.join(directory, "optimized.epub"), content);
+      await fs.writeFile(path.join(directory, "report.json"), JSON.stringify(content));
+      ui.finish({ success: true, reports, ...result });
+      await vi.waitFor(async () => expect((await ui.latest()).state).toBe("success"));
+    };
+    const first = ui.work().directory;
+    await end("without WebP", { summary: summary(50, true) });
+    const post = (action: string) =>
+      ui.request(`/api/jobs/${job.id}/${action}`, { method: "POST" });
+    const text = async (name: string) => (await ui.request(`/api/jobs/${job.id}/${name}`)).text();
+    return { ...ui, job, end, first, post, text };
+  };
+
+  it("replaces the result with a lighter version made from the original book", async () => {
+    const { job, latest, post, text, work, worker, request, first, end } = await missed();
+    expect(await latest()).toMatchObject({ webp: false, webpRetry: "available" });
+    expect((await request(`/api/jobs/${job.id}/webp`)).status).toBe(405);
+
+    const answer = await post("webp");
+    expect(answer.status).toBe(202);
+    expect(await answer.json()).toMatchObject({
+      id: job.id,
+      state: "running",
+      webp: false,
+      webpRetry: "running",
+    });
+    // Same choices as the first time, with WebP.
+    expect(work()).toMatchObject({ preset: "author", targetSize: 5, webp: true });
+    expect(work().directory).not.toBe(first);
+    expect(await fs.readFile(path.join(work().directory, "input.epub"), "utf8")).toBe("epub bytes");
+    // One book at a time, and no half-finished file.
+    expect((await post("webp")).status).toBe(409);
+    expect((await request(`/api/jobs/${job.id}/download`)).status).toBe(409);
+    expect(worker).toHaveBeenCalledTimes(2);
+
+    await end("with WebP", { summary: summary(20) });
+    const done = await latest();
+    expect(done).toMatchObject({ id: job.id, webp: true, summary: { outputBytes: 20 } });
+    expect(done).not.toHaveProperty("webpRetry");
+    expect(await text("download")).toBe("with WebP");
+    await expect(fs.stat(first)).rejects.toMatchObject({ code: "ENOENT" });
+    expect((await post("webp")).status).toBe(409);
+  });
+
+  it.each([
+    ["as heavy", { summary: summary(50) }, "heavier"],
+    ["invalid", { success: false, errorCode: "processingFailed" as const }, "failed"],
+  ])("keeps the first result when the new version is %s", async (_name, result, webpRetry) => {
+    const { latest, post, text, work, first, end, upload } = await missed();
+    await post("webp");
+    const second = work().directory;
+    await end("with WebP", result);
+    expect(await latest()).toMatchObject({ webp: false, webpRetry, summary: { outputBytes: 50 } });
+    expect((await latest()).error).toBeUndefined();
+    expect(await text("download")).toBe("without WebP");
+    expect(await text("json")).toBe('"without WebP"');
+    // The original is back for the image comparison, and nothing is left of the retry.
+    expect(await fs.readFile(path.join(first, "input.epub"), "utf8")).toBe("epub bytes");
+    await expect(fs.stat(second)).rejects.toMatchObject({ code: "ENOENT" });
+    expect((await post("webp")).status).toBe(409);
+    await vi.waitFor(async () => expect((await upload("next.epub")).status).toBe(202));
+  });
+
+  it("brings the first result back when cancelled, and can be started again", async () => {
+    const { post, text, stop, work, end, latest, first } = await missed();
+    await post("webp");
+    const second = work().directory;
+    const cancelled = await post("cancel");
+    expect(cancelled.status).toBe(200);
+    expect(await cancelled.json()).toMatchObject({ state: "success", webpRetry: "available" });
+    expect(stop).toHaveBeenCalledOnce();
+    expect(await text("download")).toBe("without WebP");
+    await expect(fs.stat(second)).rejects.toMatchObject({ code: "ENOENT" });
+    expect((await fs.readdir(first)).sort()).toEqual([
+      "input.epub",
+      "optimized.epub",
+      "report.json",
+    ]);
+    expect((await post("webp")).status).toBe(202);
+    await end("with WebP", { summary: summary(20) });
+    expect((await latest()).webp).toBe(true);
+  });
+
+  it("is not offered once the original was removed, nor without a suggestion", async () => {
+    const { upload, series, post, end, job } = await missed(80);
+    // 36 bytes are held, and a book of 42 bytes leaves room for 34: the original goes.
+    expect((await upload("b.epub", "x".repeat(42), "balanced", "&keep=1")).status).toBe(202);
+    await end("b", { summary: summary(50) });
+    const [a, b] = await series();
+    expect(a).toMatchObject({ id: job.id, state: "success" });
+    expect(a).not.toHaveProperty("webpRetry");
+    expect(b).not.toHaveProperty("webpRetry");
+    expect((await post("webp")).status).toBe(409);
+  });
+
+  it("stops with the server and leaves no file", async () => {
+    const { app, post, stop } = await missed();
+    await post("webp");
+    await app.close();
+    expect(stop).toHaveBeenCalledOnce();
+    await expect(fs.stat(app.directory)).rejects.toMatchObject({ code: "ENOENT" });
+  });
 });
 it("passes PNG recompression with the lossless preset only", async () => {
   const { request, work } = await setup();

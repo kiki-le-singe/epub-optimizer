@@ -16,6 +16,8 @@ export interface Job {
   png?: boolean;
   imageSize?: ImageSize;
   targetSize?: TargetSize;
+  /** A WebP version of a book above its maximum size: offered, being built, or not kept. */
+  webpRetry?: "available" | "running" | "heavier" | "failed";
   state: "uploading" | "running" | "cancelling" | "success" | "failed" | "cancelled";
   stage: string;
   summary?: UiSummary;

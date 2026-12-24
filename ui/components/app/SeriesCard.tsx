@@ -14,6 +14,7 @@ export function SeriesCard({
   jobs,
   waiting,
   uploading,
+  running,
   busy,
   stopping,
   stop,
@@ -27,6 +28,8 @@ export function SeriesCard({
   /** While `uploading`, the first waiting file is the one being copied. */
   waiting: File[];
   uploading: boolean;
+  /** The waiting files are still going to be processed. */
+  running: boolean;
   busy: boolean;
   stopping: boolean;
   stop: () => void;
@@ -115,7 +118,9 @@ export function SeriesCard({
             <li key={`${index}-${file.name}`} className="px-3.5 py-3">
               <span className="block text-xs font-semibold break-all">{file.name}</span>
               <span className="mt-0.5 block text-[11px] text-muted-foreground">
-                {t(uploading && index === 0 ? "uploading" : busy ? "bookWaiting" : "bookSkipped")}
+                {t(
+                  uploading && index === 0 ? "uploading" : running ? "bookWaiting" : "bookSkipped"
+                )}
               </span>
             </li>
           ))}

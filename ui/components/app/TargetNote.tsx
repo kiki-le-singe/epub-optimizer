@@ -6,10 +6,13 @@ import type { Translate } from "../../lib/i18n.js";
 /** Says whether the requested maximum size was respected, and what it took. */
 export function TargetNote({
   summary,
+  canBeLighter,
   language,
   t,
 }: {
   summary: NonNullable<Job["summary"]>;
+  /** A lighter version, with WebP images, is offered next to this note. */
+  canBeLighter: boolean;
   language: UiLanguage;
   t: Translate;
 }): ReactNode {
@@ -23,7 +26,8 @@ export function TargetNote({
     <p id="target" className="mt-3 text-[11px] text-muted-foreground">
       {target.reached
         ? t("targetReached", { limit })
-        : t("targetMissed", { limit, size: megabytes(outputBytes) })}
+        : t("targetMissed", { limit, size: megabytes(outputBytes) }) +
+          (canBeLighter ? "" : " " + t("targetLightest"))}
       {target.imageLimit && " " + t("targetImages", { pixels: target.imageLimit })}
     </p>
   );

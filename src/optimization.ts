@@ -10,6 +10,7 @@ import path from "node:path";
 import { snapshotResources, compareResources, writeHtmlReport } from "./utils/html-report.js";
 import type { ResourceSnapshot } from "./utils/html-report.js";
 import { processEpubContent, type ContentProcessingOptions } from "./processors/epub-processor.js";
+import { webpSourceBytes } from "./processors/webp-converter.js";
 import { reportFileSizeComparison } from "./utils/file-size.js";
 import type { Args } from "./types.js";
 import { runFixes } from "./scripts/fix/index.js";
@@ -122,11 +123,16 @@ async function buildWithinTarget(
       bytes <= targetBytes ? undefined : await nextImageLimit(args.temp, run.maxImageDim);
   }
   Object.assign(report, kept!.report);
+  const reached = kept!.bytes <= targetBytes;
+  // Suggest WebP only when these images are a noticeable part of the book.
+  const webpSuggested =
+    !reached && !args.convertWebp && (await webpSourceBytes(args.temp)) >= kept!.bytes / 10;
   report.targetSize = {
     bytes: targetBytes,
-    reached: kept!.bytes <= targetBytes,
+    reached,
     maxImageDim: kept!.maxImageDim,
     attempts,
+    ...(webpSuggested ? { webpSuggested } : {}),
   };
   return kept!.built;
 }
