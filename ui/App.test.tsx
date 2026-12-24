@@ -469,6 +469,36 @@ it("follows any book of a series that is tried again with WebP", async () => {
     "1 MiB → 512 KiB (−50 %)",
   ]);
 });
+it("stops a WebP retry when asked to before the server has answered", async () => {
+  const user = userEvent.setup();
+  const book: Job = { ...missed, id: "a", name: "a.epub" };
+  const running: Job = { ...book, webpRetry: "running", state: "running", summary: undefined };
+  let current = book;
+  let answer!: () => void;
+  requestMock.mockImplementation(async (_token, url) => {
+    if (url === "/api/jobs/a/webp") {
+      await new Promise<void>((resolve) => (answer = resolve));
+      current = running;
+    }
+    if (url === "/api/jobs/a/cancel") current = book;
+    return url === "/api/jobs" ? [current, { ...success, id: "b", name: "b.epub" }] : current;
+  });
+  show();
+  await user.click(await screen.findByRole("button", { name: /a\.epub/ }));
+  await user.click(await retryButton());
+  await user.click(await screen.findByRole("button", { name: "Stop the series" }));
+  answer();
+  await waitFor(() =>
+    expect(requestMock).toHaveBeenCalledWith("private-session", "/api/jobs/a/cancel", {
+      method: "POST",
+    })
+  );
+  // The first result is back, and the retry can be started again.
+  await user.click(await retryButton());
+  answer();
+  await screen.findByRole("heading", { name: "Optimizing your book" });
+  expect(requestMock.mock.calls.filter(([, url]) => url.endsWith("/cancel"))).toHaveLength(1);
+});
 it("shows the image size of the book being processed after a reload", async () => {
   serve({ ...success, state: "running", summary: undefined, imageSize: 0 });
   show();

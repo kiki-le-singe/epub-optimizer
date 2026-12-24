@@ -152,18 +152,22 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
   const post = async (job: Job, action: "cancel" | "webp") => {
     const changed = await request<Job>(token, `/api/jobs/${job.id}/${action}`, { method: "POST" });
     setJobs((list) => list.map((item) => (item.id === changed.id ? changed : item)));
+    return changed;
   };
   const cancel = (job: Job) => post(job, "cancel");
   /** Optimizes a finished book again with WebP images; the server keeps the lighter version. */
   const retryWebp = async (job: Job) => {
     if (busy || submitting.current) return;
     submitting.current = true;
+    stopped.current = false;
     const version = ++epoch.current;
     setRetrying(true);
     setError(null);
     setPinned(job.id);
     try {
-      await post(job, "webp");
+      const started = await post(job, "webp");
+      // The user may have asked to stop before the server answered.
+      if (stopped.current && started.state === "running") await cancel(started);
       await follow(version);
     } catch (value) {
       showError(value);
