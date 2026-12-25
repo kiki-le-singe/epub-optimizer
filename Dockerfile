@@ -32,7 +32,7 @@ RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
 # ============================================================
 # Stage 5: epubcheck — download EPUBCheck (cached separately)
 # ============================================================
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS epubcheck
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS epubcheck
 RUN apt-get update \
  && apt-get install -y --no-install-recommends curl unzip ca-certificates \
  && rm -rf /var/lib/apt/lists/*
@@ -51,7 +51,7 @@ RUN bash ./install-epubcheck.sh /opt/epubcheck
 #     --class-path "epubcheck/lib/*" epubcheck/epubcheck.jar epubcheck/lib/*.jar
 # plus java.logging, java.naming, java.xml, jdk.charsets (non-UTF-8 documents)
 # and jdk.crypto.ec. Recheck them when EPUBCheck is updated.
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS jre
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS jre
 # Debian 13 packages OpenJDK 21 (the project requires Java 17 or newer).
 ARG JAVA_PACKAGE=openjdk-21-jdk-headless
 RUN apt-get update \
