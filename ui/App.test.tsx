@@ -102,7 +102,14 @@ it("uploads the selected preset once, shows real progress, then exposes validate
     "lossless",
     expect.any(Function),
     "optimize",
-    { webp: false, cover: false, png: false, imageSize: undefined, targetSize: undefined },
+    {
+      webp: false,
+      grayscale: false,
+      cover: false,
+      png: false,
+      imageSize: undefined,
+      targetSize: undefined,
+    },
     false
   );
   expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("42");
@@ -173,7 +180,14 @@ it("analyzes without optimizing and explains the diagnosis in the selected langu
     "balanced",
     expect.any(Function),
     "inspect",
-    { webp: false, cover: false, png: false, imageSize: undefined, targetSize: undefined },
+    {
+      webp: false,
+      grayscale: false,
+      cover: false,
+      png: false,
+      imageSize: undefined,
+      targetSize: undefined,
+    },
     false
   );
   expect(await screen.findByRole("heading", { name: "Analysis complete" })).toBeTruthy();
@@ -262,7 +276,14 @@ it("offers PNG recompression with lossless images only", async () => {
     "lossless",
     expect.any(Function),
     "optimize",
-    { webp: false, cover: false, png: true, imageSize: undefined, targetSize: undefined },
+    {
+      webp: false,
+      grayscale: false,
+      cover: false,
+      png: true,
+      imageSize: undefined,
+      targetSize: undefined,
+    },
     false
   );
   // The choice is not sent with a preset that would refuse it.
@@ -274,7 +295,14 @@ it("offers PNG recompression with lossless images only", async () => {
     "balanced",
     expect.any(Function),
     "optimize",
-    { webp: false, cover: false, png: false, imageSize: undefined, targetSize: undefined },
+    {
+      webp: false,
+      grayscale: false,
+      cover: false,
+      png: false,
+      imageSize: undefined,
+      targetSize: undefined,
+    },
     false
   );
 });
@@ -357,6 +385,148 @@ it("offers a maximum book size except with lossless images, and says whether it 
   await start();
   expect(sent()).toBeUndefined();
 });
+/** A finished book above its maximum size, which WebP images could make lighter. */
+const missed: Job = {
+  ...success,
+  targetSize: 5,
+  webpRetry: "available",
+  summary: {
+    ...success.summary!,
+    outputBytes: 9_000_000,
+    target: { bytes: 5_000_000, reached: false, webpSuggested: true },
+  },
+};
+/** Answers like the local server while a book is tried again with WebP. */
+const serveRetry = (job: Job, others: Job[] = []) => {
+  const running: Job = { ...job, webpRetry: "running", state: "running", summary: undefined };
+  let current = job;
+  requestMock.mockImplementation(async (_token, url) => {
+    if (url === `/api/jobs/${job.id}/webp`) current = running;
+    if (url === `/api/jobs/${job.id}/cancel`) current = job;
+    return url === "/api/jobs" ? [current, ...others] : current;
+  });
+  return (outcome: Job) => {
+    current = outcome;
+  };
+};
+const retryButton = async () => {
+  const button = await screen.findByRole("button", { name: "Try again with WebP" });
+  await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+  return button;
+};
+const retryNote = () => document.getElementById("webp-retry")?.textContent;
+it("tries a book above its maximum size again with WebP, without changing the options", async () => {
+  const user = userEvent.setup();
+  const end = serveRetry(missed);
+  show();
+  const button = await retryButton();
+  // The compatibility warning comes before the choice.
+  expect(retryNote()).toContain("Older e-readers may not display them");
+  expect(document.getElementById("target")!.textContent).not.toContain("lightest version possible");
+  await user.click(button);
+  expect(requestMock).toHaveBeenCalledWith("private-session", "/api/jobs/fixture-job/webp", {
+    method: "POST",
+  });
+  await screen.findByRole("button", { name: "Cancel" });
+  expect(retryNote()).toBeUndefined();
+  expect(screen.queryByRole("link", { name: /Download/ })).toBeNull();
+  end({
+    ...missed,
+    webp: true,
+    webpRetry: undefined,
+    summary: { ...missed.summary!, outputBytes: 3_000_000, target: { bytes: 5e6, reached: true } },
+  });
+  await screen.findByRole("link", { name: /Download/ });
+  expect(document.getElementById("target")!.textContent).toContain("Within the maximum size");
+  expect(retryNote()).toBeUndefined();
+  // The next books keep the user's choices.
+  expect((screen.getByRole("checkbox", { name: /WebP/ }) as HTMLInputElement).checked).toBe(false);
+  expect((screen.getByRole("combobox", { name: "Maximum size" }) as HTMLSelectElement).value).toBe(
+    ""
+  );
+  expect(uploadMock).not.toHaveBeenCalled();
+});
+it("says why a WebP version was not kept, and restores the offer after a cancellation", async () => {
+  const user = userEvent.setup();
+  const end = serveRetry(missed);
+  show();
+  await user.click(await retryButton());
+  await user.click(await screen.findByRole("button", { name: "Cancel" }));
+  await user.click(await retryButton());
+  await screen.findByRole("button", { name: "Cancel" });
+  end({ ...missed, webpRetry: "heavier" });
+  await waitFor(() =>
+    expect(retryNote()).toBe("The WebP version was not lighter: this version was kept.")
+  );
+  expect(document.getElementById("target")!.textContent).toContain("lightest version possible");
+  expect(screen.getByRole("link", { name: /Download/ })).toBeTruthy();
+  cleanup();
+  serve({ ...missed, webpRetry: "failed" });
+  show();
+  await waitFor(() =>
+    expect(retryNote()).toBe("The WebP version could not be made: this version was kept.")
+  );
+});
+it("shows the earlier result again when a WebP retry is refused", async () => {
+  const user = userEvent.setup();
+  requestMock.mockImplementation(async (_token, url) => {
+    if (url.endsWith("/webp")) throw new ApiError("technical fallback", "seriesFull");
+    return [missed];
+  });
+  show();
+  await user.click(await retryButton());
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("series is full"));
+  await retryButton();
+  expect(screen.getByRole("link", { name: /Download/ })).toBeTruthy();
+});
+it("follows any book of a series that is tried again with WebP", async () => {
+  const user = userEvent.setup();
+  const end = serveRetry({ ...missed, id: "a", name: "a.epub" }, [
+    { ...success, id: "b", name: "b.epub" },
+  ]);
+  show();
+  await user.click(await screen.findByRole("button", { name: /a\.epub/ }));
+  await user.click(await retryButton());
+  await screen.findByRole("button", { name: "Stop the series" });
+  expect(rows().map((row) => row[0])).toEqual(["a.epub", "b.epub"]);
+  expect(document.getElementById("download-all")).toBeNull();
+  end({ ...success, id: "a", name: "a.epub", webp: true });
+  await waitFor(() => expect(document.getElementById("download-all")).toBeTruthy());
+  expect(rows().map((row) => row[1])).toEqual([
+    "1 MiB → 512 KiB (−50 %)",
+    "1 MiB → 512 KiB (−50 %)",
+  ]);
+});
+it("stops a WebP retry when asked to before the server has answered", async () => {
+  const user = userEvent.setup();
+  const book: Job = { ...missed, id: "a", name: "a.epub" };
+  const running: Job = { ...book, webpRetry: "running", state: "running", summary: undefined };
+  let current = book;
+  let answer!: () => void;
+  requestMock.mockImplementation(async (_token, url) => {
+    if (url === "/api/jobs/a/webp") {
+      await new Promise<void>((resolve) => (answer = resolve));
+      current = running;
+    }
+    if (url === "/api/jobs/a/cancel") current = book;
+    return url === "/api/jobs" ? [current, { ...success, id: "b", name: "b.epub" }] : current;
+  });
+  show();
+  await user.click(await screen.findByRole("button", { name: /a\.epub/ }));
+  await user.click(await retryButton());
+  await user.click(await screen.findByRole("button", { name: "Stop the series" }));
+  answer();
+  await waitFor(() =>
+    expect(requestMock).toHaveBeenCalledWith("private-session", "/api/jobs/a/cancel", {
+      method: "POST",
+    })
+  );
+  // The first result is back, and the retry can be started again.
+  await user.click(await retryButton());
+  answer();
+  await screen.findByRole("heading", { name: "Optimizing your book" });
+  expect(requestMock.mock.calls.filter(([, url]) => url.endsWith("/cancel"))).toHaveLength(1);
+});
 it("shows the image size of the book being processed after a reload", async () => {
   serve({ ...success, state: "running", summary: undefined, imageSize: 0 });
   show();
@@ -387,7 +557,14 @@ it("offers WebP conversion except with lossless images, and reports image fideli
     webp: true,
     summary: {
       ...success.summary!,
-      images: { checked: 13, lowestSsim: 0.9159, toWebp: 12, fallback: 2, keptOriginal: 1 },
+      images: {
+        checked: 13,
+        lowestSsim: 0.9159,
+        toWebp: 12,
+        grayscale: 0,
+        fallback: 2,
+        keptOriginal: 1,
+      },
     },
   };
   uploadMock.mockResolvedValue(done);
@@ -399,7 +576,14 @@ it("offers WebP conversion except with lossless images, and reports image fideli
     "balanced",
     expect.any(Function),
     "optimize",
-    { webp: true, cover: false, png: false, imageSize: undefined, targetSize: undefined },
+    {
+      webp: true,
+      grayscale: false,
+      cover: false,
+      png: false,
+      imageSize: undefined,
+      targetSize: undefined,
+    },
     false
   );
   expect(
@@ -408,6 +592,44 @@ it("offers WebP conversion except with lossless images, and reports image fideli
   expect(screen.getByText("Converted to WebP: 12.")).toBeTruthy();
   expect(screen.getByText("Re-encoded at higher quality to stay faithful: 2.")).toBeTruthy();
   expect(screen.getByText("Kept unchanged because no result was faithful enough: 1.")).toBeTruthy();
+});
+it("offers black-and-white images except with lossless images, and says what changed", async () => {
+  const user = userEvent.setup();
+  show();
+  await choose(user);
+  const name = "Black-and-white images";
+  const sent = () => uploadMock.mock.lastCall![5]!.grayscale;
+  await user.click(screen.getByRole("checkbox", { name }));
+  expect(screen.getByText(/Colors are lost, on phones and tablets too\./)).toBeTruthy();
+  const done: Job = {
+    ...success,
+    grayscale: true,
+    summary: {
+      ...success.summary!,
+      images: {
+        checked: 13,
+        lowestSsim: 0.9,
+        toWebp: 0,
+        grayscale: 13,
+        fallback: 0,
+        keptOriginal: 0,
+      },
+    },
+  };
+  uploadMock.mockResolvedValue(done);
+  serve(done);
+  await user.click(screen.getByRole("button", { name: "Optimize my EPUB" }));
+  expect(sent()).toBe(true);
+  expect(
+    await screen.findByText("In black and white: 13. The score does not count the loss of colors.")
+  ).toBeTruthy();
+  // The choice is hidden and not sent with lossless images, then comes back.
+  await user.click(screen.getByRole("radio", { name: /Lossless/ }));
+  expect(screen.queryByRole("checkbox", { name })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Optimize my EPUB" }));
+  expect(sent()).toBe(false);
+  await user.click(screen.getByRole("radio", { name: /Balanced/ }));
+  expect((screen.getByRole("checkbox", { name }) as HTMLInputElement).checked).toBe(true);
 });
 it("says what was left unchanged in a special book", async () => {
   const user = userEvent.setup();
@@ -655,7 +877,14 @@ it("keeps the cover unchanged on request and checks a book with EPUBCheck only",
     "lossless",
     expect.any(Function),
     "optimize",
-    { webp: false, cover: true, png: false, imageSize: undefined, targetSize: undefined },
+    {
+      webp: false,
+      grayscale: false,
+      cover: true,
+      png: false,
+      imageSize: undefined,
+      targetSize: undefined,
+    },
     false
   );
   await screen.findByRole("link", { name: /Download/ });
@@ -678,7 +907,14 @@ it("keeps the cover unchanged on request and checks a book with EPUBCheck only",
     "lossless",
     expect.any(Function),
     "validate",
-    { webp: false, cover: true, png: false, imageSize: undefined, targetSize: undefined },
+    {
+      webp: false,
+      grayscale: false,
+      cover: true,
+      png: false,
+      imageSize: undefined,
+      targetSize: undefined,
+    },
     false
   );
   expect(await screen.findByRole("heading", { name: "Valid book" })).toBeTruthy();

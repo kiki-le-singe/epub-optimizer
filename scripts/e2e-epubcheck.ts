@@ -10,6 +10,7 @@ import { createFontFixture } from "./font-fixtures.ts";
 import { saveDiagnostics } from "./ci-diagnostics.ts";
 // @ts-expect-error Native Node TypeScript requires the source extension.
 import { createAnimatedPng, createTransparentPng } from "./image-fixtures.ts";
+import type { ImageQualityRecord } from "../src/utils/image-quality-record.js";
 import { spawn, spawnSync } from "node:child_process";
 import { createReadStream } from "node:fs";
 import fs from "fs-extra";
@@ -842,6 +843,7 @@ interface E2ERunResult {
       after?: { images?: number; contentDocuments?: number };
       integrity?: { valid?: boolean; issues?: string[] };
     };
+    imageQuality?: { images: ImageQualityRecord[] };
   };
 }
 
@@ -1783,6 +1785,32 @@ async function main(): Promise<void> {
     )
       throw new Error("WebP conversion E2E: expected WebP resources and an unconverted cover.");
     assertStepStatus(balanced.report, "Convert images to WebP", "skipped");
+
+    // Single-channel images are valid resources; every re-encoded one must have lost its colors.
+    const grayscale = await runPnpmWorkflowCase(runDir, inputEpub, "grayscale", "optimize", true, [
+      "--strict",
+      "--clean",
+      "--grayscale",
+    ]);
+    const grayRecords = (grayscale.report.imageQuality?.images ?? []).filter(
+      (image) => image.outcome !== "kept-original"
+    );
+    const grayArchive = await unzipper.Open.file(grayscale.outputEpub);
+    if (grayRecords.length === 0) throw new Error("Grayscale E2E: expected changed images.");
+    for (const image of grayRecords) {
+      const name = image.convertedTo ?? image.path;
+      const bytes = await grayArchive.files.find((entry) => entry.path === name)!.buffer();
+      const { data, info } = await sharp(bytes)
+        .flatten({ background: "#ffffff" })
+        .toColourspace("srgb")
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      const colored =
+        info.channels === 3 &&
+        data.some((value, index) => Math.abs(value - data[index - (index % 3)]!) > 3);
+      if (colored || image.grayscale !== true)
+        throw new Error(`Grayscale E2E: expected ${name} in black and white.`);
+    }
 
     const repair = await runPnpmWorkflowCase(runDir, inputEpub, "repair", "optimize:repair", true, [
       "--clean",

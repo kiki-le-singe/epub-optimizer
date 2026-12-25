@@ -6,12 +6,7 @@ import { Button } from "../ui/button.js";
 import { Label } from "../ui/label.js";
 import { NativeSelect, NativeSelectOption } from "../ui/native-select.js";
 import { RadioGroup, RadioGroupItem } from "../ui/radio-group.js";
-import {
-  IMAGE_SIZES,
-  TARGET_SIZES,
-  type ImageSize,
-  type TargetSize,
-} from "../../../src/ui/limits.js";
+import { IMAGE_SIZES, isAllowed, TARGET_SIZES, type UiOptions } from "../../../src/ui/options.js";
 import type { Mode, Preset } from "../../lib/api.js";
 import type { Translate } from "../../lib/i18n.js";
 import { cn } from "../../lib/utils.js";
@@ -128,16 +123,8 @@ function OptionSelect<T extends number>({
 export function OptionsPanel({
   preset,
   setPreset,
-  webp,
-  setWebp,
-  cover,
-  setCover,
-  png,
-  setPng,
-  imageSize,
-  setImageSize,
-  targetSize,
-  setTargetSize,
+  options,
+  setOptions,
   busy,
   books,
   start,
@@ -145,22 +132,16 @@ export function OptionsPanel({
 }: {
   preset: Preset;
   setPreset: (preset: Preset) => void;
-  webp: boolean;
-  setWebp: (webp: boolean) => void;
-  cover: boolean;
-  setCover: (cover: boolean) => void;
-  png: boolean;
-  setPng: (png: boolean) => void;
-  imageSize: ImageSize | undefined;
-  setImageSize: (imageSize: ImageSize | undefined) => void;
-  targetSize: TargetSize | undefined;
-  setTargetSize: (targetSize: TargetSize | undefined) => void;
+  options: UiOptions;
+  setOptions: (options: UiOptions) => void;
   busy: boolean;
   /** Number of selected books; the options apply to all of them. */
   books: number;
   start: (mode: Mode) => void;
   t: Translate;
 }): ReactNode {
+  const allowed = (name: keyof UiOptions) => isAllowed(name, preset);
+  const change = (changed: Partial<UiOptions>) => setOptions({ ...options, ...changed });
   return (
     <section className="border-t p-6 sm:p-8 md:border-t-0 md:border-l">
       <PanelHeading number="02">{t("yourPreset")}</PanelHeading>
@@ -198,65 +179,75 @@ export function OptionsPanel({
           </Label>
         ))}
       </RadioGroup>
-      {preset !== "lossless" && (
-        <>
-          <OptionSelect
-            id="image-size"
-            label={t("imageSizeOption")}
-            description={t("imageSizeDescription")}
-            choices={IMAGE_SIZES}
-            choiceLabel={(value) =>
-              t(
-                value === undefined
-                  ? "imageSizeStandard"
-                  : value
-                    ? "imageSizeSmall"
-                    : "imageSizeOriginal"
-              )
-            }
-            value={imageSize}
-            disabled={busy}
-            onChange={setImageSize}
-          />
-          <OptionSelect
-            id="target-size"
-            label={t("targetSizeOption")}
-            description={t("targetSizeDescription")}
-            choices={TARGET_SIZES}
-            choiceLabel={(value) =>
-              value === undefined ? t("targetSizeNone") : t("targetSizeValue", { size: value })
-            }
-            value={targetSize}
-            disabled={busy}
-            onChange={setTargetSize}
-          />
-        </>
+      {allowed("imageSize") && (
+        <OptionSelect
+          id="image-size"
+          label={t("imageSizeOption")}
+          description={t("imageSizeDescription")}
+          choices={IMAGE_SIZES}
+          choiceLabel={(value) =>
+            t(
+              value === undefined
+                ? "imageSizeStandard"
+                : value
+                  ? "imageSizeSmall"
+                  : "imageSizeOriginal"
+            )
+          }
+          value={options.imageSize}
+          disabled={busy}
+          onChange={(imageSize) => change({ imageSize })}
+        />
+      )}
+      {allowed("targetSize") && (
+        <OptionSelect
+          id="target-size"
+          label={t("targetSizeOption")}
+          description={t("targetSizeDescription")}
+          choices={TARGET_SIZES}
+          choiceLabel={(value) =>
+            value === undefined ? t("targetSizeNone") : t("targetSizeValue", { size: value })
+          }
+          value={options.targetSize}
+          disabled={busy}
+          onChange={(targetSize) => change({ targetSize })}
+        />
       )}
       <OptionCheckbox
         id="webp"
         label={t("webpOption")}
-        description={t(preset === "lossless" ? "webpUnavailable" : "webpDescription")}
-        checked={webp && preset !== "lossless"}
-        disabled={busy || preset === "lossless"}
-        onChange={setWebp}
+        description={t(allowed("webp") ? "webpDescription" : "webpUnavailable")}
+        checked={options.webp && allowed("webp")}
+        disabled={busy || !allowed("webp")}
+        onChange={(webp) => change({ webp })}
       />
-      {preset === "lossless" && (
+      {allowed("grayscale") && (
+        <OptionCheckbox
+          id="grayscale"
+          label={t("grayscaleOption")}
+          description={t("grayscaleDescription")}
+          checked={options.grayscale}
+          disabled={busy}
+          onChange={(grayscale) => change({ grayscale })}
+        />
+      )}
+      {allowed("png") && (
         <OptionCheckbox
           id="png"
           label={t("pngOption")}
           description={t("pngDescription")}
-          checked={png}
+          checked={options.png}
           disabled={busy}
-          onChange={setPng}
+          onChange={(png) => change({ png })}
         />
       )}
       <OptionCheckbox
         id="cover"
         label={t("coverOption")}
         description={t("coverDescription")}
-        checked={cover}
+        checked={options.cover}
         disabled={busy}
-        onChange={setCover}
+        onChange={(cover) => change({ cover })}
       />
       {preset === "author" && (
         <Alert className="mt-3 border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200">

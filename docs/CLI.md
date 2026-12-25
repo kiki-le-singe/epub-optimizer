@@ -81,6 +81,7 @@ Options:
   --author-config   JSON overrides for the author workflow's summary, cover, and CSS class mapping
   --convert-png     Convert large opaque PNG files to JPEG when safe
   --convert-webp    Convert PNG and JPEG images to WebP when smaller (EPUB 3 only) [boolean] [default: false]
+  --grayscale       Make images black and white when smaller, for e-readers without color [boolean] [default: false]
   --preserve-cover  Keep the declared cover image byte for byte (no resizing, re-encoding or conversion) [boolean] [default: false]
   --png-background  Opt in to flattening eligible transparent PNGs onto #RRGGBB before JPEG conversion
   --no-convert-png  Disable PNG-to-JPEG conversion
@@ -339,7 +340,8 @@ with the source:
 
 - The source is first resized to the encode's dimensions, so an intended
   `--max-image-dim` downscale is not counted as loss. Flattening onto an explicit
-  `--png-background` is also part of the reference.
+  `--png-background` is also part of the reference. With
+  [`--grayscale`](#black-and-white-images), both images are compared in black and white.
 - The score is the lowest per-channel SSIM (1 = identical). Transparent images are
   compared on white and on black. Animated images compare their first frame.
 - An encode below `--min-image-ssim` (default `0.85`) is redone at a higher-fidelity
@@ -376,7 +378,8 @@ epub-optimizer book.epub --target-size 25
   and JPEG and PNG quality settings stay the same.
 - The target is a best effort. When even 800 pixels is not enough, the lightest version is
   still written, the command succeeds, and a message says that the target was not reached.
-  To go further, consider [`--convert-webp`](#webp-conversion).
+  From version 3.32.0, the message also says when [`--convert-webp`](#webp-conversion) may
+  reduce the book further. It is never turned on for you: older e-readers may not display WebP.
 - Only images get smaller: a book made mostly of text, audio or fonts may stay above the
   target. Page images of fixed-layout books keep their dimensions, and so does the cover with
   `--preserve-cover`.
@@ -490,6 +493,37 @@ general figure.
 
 A `type="image/png"` hint on a `<source>` element or in a CSS `image-set()` is not
 rewritten; the image still loads, but remove such hints if your book uses them.
+
+## Black-and-White Images
+
+`--grayscale`, available from version 3.32.0, makes images black and white, for
+e-readers whose screen has no color. It is **off by default** because the colors are
+lost for good, on phones, tablets and computers too: keep the original book.
+
+```bash
+pnpm optimize -i YourBook.epub -o YourBook-optimized.epub --grayscale
+```
+
+- It applies to JPEG, PNG, WebP, AVIF and GIF images, within the usual encode: images are
+  not compressed twice. Transparency and animation frames are kept.
+- An image keeps its colors when black and white would not be smaller. Images under 10 KB,
+  animated PNGs, SVG drawings, and text or background colors are not changed.
+- The cover becomes black and white too. Add `--preserve-cover` to keep it as it is.
+- The [image quality guard](#image-quality-guard) compares both images in black and white:
+  the score does not count the loss of colors. Two colors of the same brightness can look
+  alike, as they do on the e-reader: check charts and maps.
+- It works with `--target-size` and `--convert-webp`, but not with the lossless preset.
+
+Results on the 60 MB example book (`balanced`, single local runs on macOS ARM64 with
+Node 24):
+
+| Images          | Usual formats | With `--convert-webp` |
+| --------------- | ------------- | --------------------- |
+| Color           | 8.69 MB       | 1.96 MB               |
+| Black and white | 5.64 MB       | 1.78 MB               |
+
+This is one book, made mostly of PNG images. If your e-reader displays WebP,
+`--convert-webp` saves more and keeps the colors: try it first.
 
 ## Optional Author Workflow Configuration
 

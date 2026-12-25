@@ -5,7 +5,7 @@ import pLimit from "p-limit";
 import { reportInfo, reportWarning } from "../utils/diagnostics.js";
 import { getContentPath, getOPFPath, parseOPF } from "../utils/epub-utils.js";
 import { DEFAULT_FILE_CONCURRENCY } from "../utils/files.js";
-import { DEFAULT_MIN_IMAGE_SSIM, imageSsim } from "../utils/image-quality.js";
+import { DEFAULT_MIN_IMAGE_SSIM, imageSsim, toGrayscale } from "../utils/image-quality.js";
 import type { ImageQualityRecord } from "../utils/image-quality-record.js";
 import { findDeclaredCovers } from "../utils/epub-cover.js";
 import { isAnimatedPng } from "../utils/png-animation.js";
@@ -25,6 +25,8 @@ export interface WebpConversionOptions {
   concurrency?: number;
   /** Max width/height in px, chained into the same encode. */
   maxDim?: number;
+  /** Encode in black and white. */
+  grayscale?: boolean;
   /** Minimum SSIM for a converted image; 0 disables the guard. Default 0.85. */
   minSsim?: number;
   onQuality?: (record: ImageQualityRecord) => void;
@@ -39,7 +41,8 @@ async function convertOne(
   sourceFile: string,
   targetFile: string,
   contentDir: string,
-  options: Required<Pick<WebpConversionOptions, "quality" | "minSsim">> & { maxDim?: number },
+  options: Required<Pick<WebpConversionOptions, "quality" | "minSsim">> &
+    Pick<WebpConversionOptions, "maxDim" | "grayscale">,
   reject: (sourceFile: string, ssim: number) => void
 ): Promise<Conversion | null> {
   const name = path.basename(sourceFile);
@@ -63,6 +66,7 @@ async function convertOne(
             withoutEnlargement: true,
           })
         : reference();
+    const encoded = () => (options.grayscale ? toGrayscale(resized()) : resized());
     // The fallback is pixel-exact for PNG and near-transparent for JPEG.
     const attempts = [
       { quality: options.quality },
@@ -71,10 +75,11 @@ async function convertOne(
     let rejected: number | undefined;
 
     for (const [index, attempt] of attempts.entries()) {
-      await resized().webp(attempt).toFile(targetFile);
+      await encoded().webp(attempt).toFile(targetFile);
       const newSize = (await fs.stat(targetFile)).size;
       if (newSize >= originalSize) break;
-      const ssim = options.minSsim > 0 ? await imageSsim(reference, targetFile) : undefined;
+      const ssim =
+        options.minSsim > 0 ? await imageSsim(reference, targetFile, options.grayscale) : undefined;
       if (ssim === undefined || ssim >= options.minSsim) {
         reportInfo(
           `Converted ${name} to WebP: ${formatBytes(originalSize)} → ${formatBytes(newSize)}`
@@ -113,6 +118,37 @@ async function convertOne(
 }
 
 /**
+ * PNG and JPEG images that a WebP conversion may replace. Cover images stay in their original
+ * format: stores and library views often require it.
+ */
+async function findSources(
+  epubDir: string,
+  skip?: ReadonlySet<string>
+): Promise<{ version: string; allowed: boolean; contentDir: string; sources: string[] }> {
+  const opfPath = await getOPFPath(epubDir);
+  const version = (await parseOPF(opfPath))("package").first().attr("version") ?? "";
+  const contentDir = await getContentPath(epubDir);
+  const allowed = version.trim().startsWith("3");
+  if (!allowed || !(await fs.pathExists(contentDir)))
+    return { version, allowed, contentDir, sources: [] };
+  const covers = new Set((await findDeclaredCovers(epubDir, opfPath)).map((cover) => cover.file));
+  const sources = (await collectFiles(contentDir, (file) => SOURCE_RE.test(file)))
+    .filter((file) => !covers.has(file) && !skip?.has(file))
+    .sort();
+  return { version, allowed, contentDir, sources };
+}
+
+/** Total size of the images that a WebP conversion of an extracted book would try to reduce. */
+export async function webpSourceBytes(epubDir: string): Promise<number> {
+  let total = 0;
+  for (const file of (await findSources(epubDir)).sources) {
+    const { size } = await fs.stat(file);
+    if (size >= MIN_SOURCE_BYTES) total += size;
+  }
+  return total;
+}
+
+/**
  * Convert PNG and JPEG images to WebP when that is smaller, then update their
  * references and OPF manifest items as one transaction per image.
  *
@@ -126,22 +162,13 @@ export async function convertToWebp(
   options: WebpConversionOptions = {}
 ): Promise<Set<string>> {
   try {
-    const opfPath = await getOPFPath(epubDir);
-    const version = (await parseOPF(opfPath))("package").first().attr("version") ?? "";
-    if (!version.trim().startsWith("3")) {
+    const { version, allowed, contentDir, sources } = await findSources(epubDir, options.skip);
+    if (!allowed) {
       reportInfo(
         `Skipping WebP conversion: WebP requires EPUB 3 (package version ${version || "unknown"})`
       );
       return new Set();
     }
-    const contentDir = await getContentPath(epubDir);
-    if (!(await fs.pathExists(contentDir))) return new Set();
-
-    // Cover images stay in their original format: stores and library views often require it.
-    const covers = new Set((await findDeclaredCovers(epubDir, opfPath)).map((cover) => cover.file));
-    const sources = (await collectFiles(contentDir, (file) => SOURCE_RE.test(file)))
-      .filter((file) => !covers.has(file) && !options.skip?.has(file))
-      .sort();
     const targetOf = (file: string) => file.replace(SOURCE_RE, ".webp");
     const targetCounts = new Map<string, number>();
     for (const file of sources) {
@@ -154,13 +181,16 @@ export async function convertToWebp(
       quality: options.quality ?? 80,
       minSsim: options.minSsim ?? DEFAULT_MIN_IMAGE_SSIM,
       maxDim: options.maxDim,
+      grayscale: options.grayscale,
     };
+    const colors = options.grayscale ? { grayscale: true as const } : {};
     const reject = (sourceFile: string, ssim: number) =>
       options.onQuality?.({
         path: toRootRel(sourceFile),
         operation: "to-webp",
         ssim,
         outcome: "kept-original",
+        ...colors,
       });
     const limit = pLimit(options.concurrency ?? DEFAULT_FILE_CONCURRENCY);
     const results = await Promise.all(
@@ -200,6 +230,7 @@ export async function convertToWebp(
           convertedTo: toRootRel(conversion.targetFile),
           ssim: conversion.ssim,
           outcome: conversion.fallback ? "fallback" : "accepted",
+          ...colors,
         });
     const saved = committed.reduce((sum, c) => sum + (c.originalSize - c.newSize), 0);
     reportInfo(`Converted ${committed.length} image(s) to WebP, saving ${formatBytes(saved)}`);

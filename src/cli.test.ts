@@ -151,6 +151,17 @@ describe("CLI options", () => {
     );
   });
 
+  it("keeps black-and-white images opt-in, from the command line or a settings file", async () => {
+    process.argv = ["node", "epub-optimizer"];
+    expect((await parseArguments()).grayscale).toBe(false);
+    process.argv = ["node", "epub-optimizer", "--grayscale", "--convert-webp"];
+    expect(await parseArguments()).toMatchObject({ grayscale: true, convertWebp: true });
+    process.argv = ["node", "epub-optimizer", "--grayscale", "--preset", "lossless"];
+    await expect(parseArguments()).rejects.toThrow(
+      "--grayscale cannot be combined with the lossless preset."
+    );
+  });
+
   it("offers PNG recompression with the lossless preset only", async () => {
     process.argv = ["node", "epub-optimizer", "--preset", "lossless"];
     expect((await parseArguments()).recompressPng).toBe(false);
@@ -323,6 +334,7 @@ describe("--validate-only", () => {
     [["-o", "out.epub"], "--output"],
     [["--preset", "author"], "--preset"],
     [["--convert-webp"], "--convert-webp"],
+    [["--grayscale"], "--grayscale"],
     [["--no-convert-png"], "--convert-png"],
     [["--temp=work"], "--temp"],
     [["--doctor"], "--doctor"],
