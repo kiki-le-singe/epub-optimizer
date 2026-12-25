@@ -1,7 +1,7 @@
 # ============================================================
 # Stage 1: base — pinned Node LTS + pnpm via Corepack
 # ============================================================
-FROM node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS base
+FROM node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS base
 ENV CI=true
 RUN corepack enable
 WORKDIR /app
@@ -72,7 +72,7 @@ RUN jlink \
 # ============================================================
 # Stage 7: runtime — slim final image (no build tooling)
 # ============================================================
-FROM node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS runtime
+FROM node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS runtime
 
 LABEL org.opencontainers.image.title="epub-optimizer" \
       org.opencontainers.image.description="Optimize EPUB files by compressing HTML, CSS, images and recompressing the archive" \
