@@ -12,11 +12,14 @@ import { resolvePngBackground } from "../utils/pipeline-options.js";
 import {
   DEFAULT_MIN_IMAGE_SSIM,
   imageSsim,
+  toGrayscale,
   type ImageQualityRecord,
 } from "../utils/image-quality.js";
 
-/** Quality guard settings for PNG-to-JPEG conversion. */
+/** Quality guard and color settings for PNG-to-JPEG conversion. */
 export interface ConversionQuality {
+  /** Write black-and-white JPEG files. */
+  grayscale?: boolean;
   /** Minimum SSIM for a converted JPEG; 0 disables the guard. Default 0.85. */
   minSsim?: number;
   /** Receives the measured quality of each conversion that was kept or rejected. */
@@ -64,7 +67,11 @@ async function maybeConvertOne(
   quality: number,
   maxDim?: number,
   background?: string,
-  guard: { minSsim: number; reject: (sourceFile: string, ssim: number) => void } = {
+  guard: {
+    minSsim: number;
+    reject: (sourceFile: string, ssim: number) => void;
+    grayscale?: boolean;
+  } = {
     minSsim: 0,
     reject: () => {},
   }
@@ -111,6 +118,7 @@ async function maybeConvertOne(
         withoutEnlargement: true,
       });
     }
+    if (guard.grayscale) pipeline = toGrayscale(pipeline);
     await pipeline.clone().jpeg({ quality, mozjpeg: true }).toFile(targetFile);
     let newSize = (await fs.stat(targetFile)).size;
 
@@ -130,12 +138,15 @@ async function maybeConvertOne(
           ? image.flatten({ background })
           : image;
       };
-      ssim = await imageSsim(reference, targetFile);
+      ssim = await imageSsim(reference, targetFile, guard.grayscale);
       if (ssim < guard.minSsim) {
         const rejected = ssim;
         await pipeline.clone().jpeg({ quality: 92, mozjpeg: true }).toFile(targetFile);
         newSize = (await fs.stat(targetFile)).size;
-        ssim = newSize < originalSize ? await imageSsim(reference, targetFile) : rejected;
+        ssim =
+          newSize < originalSize
+            ? await imageSsim(reference, targetFile, guard.grayscale)
+            : rejected;
         if (newSize >= originalSize || ssim < guard.minSsim) {
           reportInfo(
             `Keeping PNG ${path.basename(sourceFile)}: JPEG conversion fell below SSIM ${guard.minSsim} (${Math.max(rejected, ssim).toFixed(3)})`
@@ -777,7 +788,9 @@ async function convertPngToJpeg(
 ): Promise<Set<string>> {
   const pngBackground = resolvePngBackground({ pngBackground: background });
   const toRootRel = (file: string) => toPosixPath(path.relative(epubDir, file));
+  const colors = qualityGuard.grayscale ? { grayscale: true as const } : {};
   const guard = {
+    ...colors,
     minSsim: qualityGuard.minSsim ?? DEFAULT_MIN_IMAGE_SSIM,
     reject: (sourceFile: string, ssim: number) =>
       qualityGuard.onQuality?.({
@@ -785,6 +798,7 @@ async function convertPngToJpeg(
         operation: "png-to-jpeg",
         ssim,
         outcome: "kept-original",
+        ...colors,
       }),
   };
   try {
@@ -834,6 +848,7 @@ async function convertPngToJpeg(
           convertedTo: toRootRel(conversion.targetFile),
           ssim: conversion.ssim,
           outcome: conversion.fallback ? "fallback" : "accepted",
+          ...colors,
         });
     if (committedConversions.length === 0) {
       reportInfo("No PNG files were committed to JPEG conversion");

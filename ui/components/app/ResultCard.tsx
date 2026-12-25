@@ -15,6 +15,7 @@ import { AdaptationNote } from "./AdaptationNote.js";
 import { ImageQualityNote } from "./ImageQualityNote.js";
 import { Metrics } from "./Metrics.js";
 import { TargetNote } from "./TargetNote.js";
+import { WebpRetry } from "./WebpRetry.js";
 
 export function ResultCard({
   job,
@@ -24,6 +25,8 @@ export function ResultCard({
   busy,
   cancelling,
   cancel,
+  retryWebp,
+  locked,
   language,
   size,
   t,
@@ -36,6 +39,9 @@ export function ResultCard({
   cancelling: boolean;
   /** Absent when the job belongs to a series, which has its own stop button. */
   cancel?: () => void;
+  retryWebp: (job: Job) => void;
+  /** A book is being processed, maybe not this one. */
+  locked: boolean;
   language: UiLanguage;
   size: (bytes: number) => string;
   t: Translate;
@@ -101,7 +107,22 @@ export function ResultCard({
               <ShieldCheck className="mr-2 inline size-3.5 text-primary-text" aria-hidden="true" />
               {t("validation")}
             </p>
-            <TargetNote summary={job.summary} language={language} t={t} />
+            <TargetNote
+              summary={job.summary}
+              canBeLighter={job.webpRetry === "available"}
+              language={language}
+              t={t}
+            />
+            {job.webpRetry && (
+              <WebpRetry
+                state={job.webpRetry}
+                disabled={locked}
+                retry={() => {
+                  retryWebp(job);
+                }}
+                t={t}
+              />
+            )}
             {job.summary.adaptations && (
               <AdaptationNote adaptations={job.summary.adaptations} t={t} />
             )}

@@ -52,10 +52,25 @@ mailbox limit of 25 MB, choose 15 MB. The choice is hidden with the Lossless ima
 is available from version 3.31.0 and matches
 [`--target-size`](CLI.md#target-size) on the command line.
 
+**Try again with WebP** appears under the result when a book stays above its maximum size
+and WebP images could make it lighter. The book is optimized again from the original, with
+the same options and WebP images, which older e-readers may not display. The new version
+replaces the first one only when it is valid and lighter; if it fails or you cancel it, the
+first result stays. The options chosen for the next books do not change. The button is not
+shown for EPUB 2 books, which cannot use WebP, nor once the server has removed the uploaded
+copy to make room for a long series. It is available from version 3.32.0.
+
 **Convert images to WebP** is an optional checkbox, off by default. It gives much
 smaller files for EPUB 3 books, but older e-readers may not display WebP images:
 test the result on the readers you target. It is not available with the Lossless
 images preset. See [WebP Conversion](CLI.md#webp-conversion).
+
+**Black-and-white images** is an optional checkbox, off by default, for e-readers without
+color. The file is lighter, but the colors are lost on every device, cover included unless
+**Keep the cover unchanged** is checked. An image that would not get lighter keeps its colors.
+If your e-reader displays WebP images, try that option first: it usually saves more. The
+choice is hidden with the Lossless images preset. It is available from version 3.32.0. See
+[Black-and-White Images](CLI.md#black-and-white-images).
 
 **Compress PNG images better** appears with the Lossless images preset. No pixel
 changes, so the saving is moderate; a heavily illustrated book can take about a
