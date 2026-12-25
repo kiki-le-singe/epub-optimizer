@@ -176,6 +176,12 @@ async function parseArguments(): Promise<Args> {
       type: "boolean",
       default: false,
     })
+    .option("grayscale", {
+      describe:
+        "Make images black and white when smaller, for e-readers without color (colors are lost)",
+      type: "boolean",
+      default: false,
+    })
     .option("recompress-png", {
       describe:
         "Compress PNG images again without changing any pixel; slower (lossless preset only)",

@@ -30,7 +30,11 @@ afterEach(async () => {
 });
 
 /** One page with a detailed photograph-like image. */
-async function makeBook({ side = 2000, fixedLayout = false } = {}): Promise<string> {
+async function makeBook({
+  side = 2000,
+  fixedLayout = false,
+  version = "3.0",
+} = {}): Promise<string> {
   const book = path.join(root, "book");
   const page = (body: string) =>
     `<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>T</title></head><body>${body}</body></html>`;
@@ -38,7 +42,7 @@ async function makeBook({ side = 2000, fixedLayout = false } = {}): Promise<stri
     mimetype: "application/epub+zip",
     "META-INF/container.xml":
       '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OPS/package.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
-    "OPS/package.opf": `<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:test:target</dc:identifier><dc:title>T</dc:title><dc:language>en</dc:language>${fixedLayout ? '<meta property="rendition:layout">pre-paginated</meta>' : ""}</metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="page" href="page.xhtml" media-type="application/xhtml+xml"/><item id="photo" href="photo.jpg" media-type="image/jpeg"/></manifest><spine><itemref idref="page"/></spine></package>`,
+    "OPS/package.opf": `<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="${version}" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:test:target</dc:identifier><dc:title>T</dc:title><dc:language>en</dc:language>${fixedLayout ? '<meta property="rendition:layout">pre-paginated</meta>' : ""}</metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="page" href="page.xhtml" media-type="application/xhtml+xml"/><item id="photo" href="photo.jpg" media-type="image/jpeg"/></manifest><spine><itemref idref="page"/></spine></package>`,
     "OPS/nav.xhtml": page(
       '<nav epub:type="toc"><ol><li><a href="page.xhtml">Page</a></li></ol></nav>'
     ),
@@ -94,8 +98,8 @@ async function optimize(
   await runOptimization(args, { afterExtract, onReport: (value) => (report = value) });
   const photo = (await unzipper.Open.file(output)).files.find(({ path }) =>
     path.endsWith("photo.jpg")
-  )!;
-  const { width } = await sharp(await photo.buffer()).metadata();
+  );
+  const { width } = photo ? await sharp(await photo.buffer()).metadata() : {};
   return { report: report!, bytes: (await fs.stat(output)).size, width };
 }
 /** Megabytes that `bytes` just fits. */
@@ -167,6 +171,32 @@ it.each([
   expect(result.width).toBe(width);
   expect(result.report.targetSize).toMatchObject({ reached: false });
   expect(result.report.targetSize!.attempts).toHaveLength(1);
+});
+
+it("suggests WebP when it was not used and images weigh enough", async () => {
+  const input = await makeBook({ side: 700 });
+  const missed = { targetSize: 0.001, strict: false };
+  const suggested = await optimize(input, missed);
+  expect(suggested.report.targetSize).toMatchObject({ reached: false, webpSuggested: true });
+  // The suggestion holds: the same book is lighter with WebP images.
+  const converted = await optimize(input, { ...missed, convertWebp: true });
+  expect(converted.bytes).toBeLessThan(suggested.bytes);
+  expect(converted.report.targetSize).not.toHaveProperty("webpSuggested");
+  expect((await optimize(input, { targetSize: 25 })).report.targetSize).not.toHaveProperty(
+    "webpSuggested"
+  );
+  // Here, images are a small part of the book.
+  const heavy = await optimize(input, missed, (dir) =>
+    fs.writeFile(path.join(dir, "OPS/extra.bin"), randomBytes(2_000_000))
+  );
+  expect(heavy.report.targetSize).not.toHaveProperty("webpSuggested");
+});
+
+it("does not suggest WebP for EPUB 2, which cannot use it", async () => {
+  const input = await makeBook({ side: 700, version: "2.0" });
+  const { report } = await optimize(input, { targetSize: 0.001, strict: false });
+  expect(report.targetSize).toMatchObject({ reached: false });
+  expect(report.targetSize).not.toHaveProperty("webpSuggested");
 });
 
 it("keeps an earlier version when the next one is heavier", async () => {

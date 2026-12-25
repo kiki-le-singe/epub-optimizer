@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { StringDecoder } from "node:string_decoder";
 import type { Preset } from "../types.js";
-import type { ImageSize, TargetSize } from "./limits.js";
+import { optionArguments, type UiOptions } from "./options.js";
 import type { TargetSizeReport } from "../utils/target-size.js";
 import type { UiKey } from "./translations.js";
 import { listImagePairs, type UiImagePair } from "./images.js";
@@ -20,6 +20,8 @@ export interface UiImageQuality {
   lowestSsim: number | null;
   /** Images converted to WebP. */
   toWebp: number;
+  /** Images written in black and white. */
+  grayscale: number;
   /** Images re-encoded at higher quality after falling below the threshold. */
   fallback: number;
   /** Images left byte-for-byte unchanged because no encode was faithful enough. */
@@ -44,6 +46,8 @@ export interface UiTarget {
   reached: boolean;
   /** Longest image side in pixels, when images had to be reduced below the usual limit. */
   imageLimit?: number;
+  /** WebP images, not used here, could make the book lighter. */
+  webpSuggested?: true;
 }
 
 /** Reads the outcome of a requested maximum size; undefined without a usable one. */
@@ -57,6 +61,7 @@ export function summarizeTarget(targetSize: unknown): UiTarget | undefined {
     bytes: target.bytes!,
     reached: target.reached,
     ...(reduced ? { imageLimit: limit } : {}),
+    ...(!target.reached && target.webpSuggested === true ? { webpSuggested: true } : {}),
   };
 }
 
@@ -68,6 +73,7 @@ export function summarizeImageQuality(imageQuality: unknown): UiImageQuality | u
     checked: 0,
     lowestSsim: null,
     toWebp: 0,
+    grayscale: 0,
     fallback: 0,
     keptOriginal: 0,
   };
@@ -82,6 +88,7 @@ export function summarizeImageQuality(imageQuality: unknown): UiImageQuality | u
     }
     if (outcome === "fallback") summary.fallback++;
     if (operation === "to-webp") summary.toWebp++;
+    if (record.grayscale === true) summary.grayscale++;
     summary.lowestSsim = Math.min(summary.lowestSsim ?? 1, ssim);
   }
   return summary.checked > 0 ? summary : undefined;
@@ -332,27 +339,22 @@ export async function readUiReport(directory: string, exitCode: number | null): 
   }
 }
 
-/** Isolate the existing CLI and its Java/font children from the HTTP event loop. */
-export function runUiWorker(options: {
-  directory: string;
-  preset: Preset;
-  /** "inspect" runs the read-only doctor instead of optimizing. */
-  mode?: UiMode;
-  /** Opt-in WebP conversion; optimize mode only. */
-  webp?: boolean;
-  /** Keep the declared cover byte for byte; optimize mode only. */
-  cover?: boolean;
-  /** Recompress PNG images without changing pixels; lossless preset, optimize mode only. */
-  png?: boolean;
-  /** Longest image side instead of the preset's limit; optimize mode only. */
-  imageSize?: ImageSize;
-  /** Best-effort maximum size of the book in megabytes; optimize mode only. */
-  targetSize?: TargetSize;
-  onStage: (name: string) => void;
-  pipelinePath?: string;
-  timeoutMs?: number;
-  killGraceMs?: number;
-}): UiWorker {
+/**
+ * Isolate the existing CLI and its Java/font children from the HTTP event loop.
+ * The image options apply to the optimize mode only.
+ */
+export function runUiWorker(
+  options: {
+    directory: string;
+    preset: Preset;
+    /** "inspect" runs the read-only doctor instead of optimizing. */
+    mode?: UiMode;
+    onStage: (name: string) => void;
+    pipelinePath?: string;
+    timeoutMs?: number;
+    killGraceMs?: number;
+  } & Partial<UiOptions>
+): UiWorker {
   const env: NodeJS.ProcessEnv = {};
   for (const key of [
     "PATH",
@@ -397,15 +399,7 @@ export function runUiWorker(options: {
             "report.json",
             "--report-html",
             "report.html",
-            ...(options.webp ? ["--convert-webp"] : []),
-            ...(options.cover ? ["--preserve-cover"] : []),
-            ...(options.png ? ["--recompress-png"] : []),
-            ...(options.imageSize === undefined
-              ? []
-              : ["--max-image-dim", String(options.imageSize)]),
-            ...(options.targetSize === undefined
-              ? []
-              : ["--target-size", String(options.targetSize)]),
+            ...optionArguments(options),
           ],
     {
       cwd: options.directory,
