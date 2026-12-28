@@ -800,6 +800,20 @@ const rows = {
     "Modo desconocido.",
     "Unbekannter Modus.",
   ],
+  settingsKept: [
+    "Vos réglages sont gardés pour la prochaine fois.",
+    "Your settings are kept for next time.",
+    "Le tue impostazioni restano salvate per la prossima volta.",
+    "Tus ajustes se guardan para la próxima vez.",
+    "Deine Einstellungen bleiben für das nächste Mal gespeichert.",
+  ],
+  settingsReset: [
+    "Tout remettre par défaut",
+    "Reset to defaults",
+    "Ripristina i valori predefiniti",
+    "Restablecer los valores predeterminados",
+    "Auf Standard zurücksetzen",
+  ],
   imageSizeOption: [
     "Taille des images",
     "Image size",

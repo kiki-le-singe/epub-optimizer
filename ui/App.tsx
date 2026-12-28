@@ -10,8 +10,16 @@ import { OptionsPanel } from "./components/app/OptionsPanel.js";
 import { Footer, Hero } from "./components/app/PageText.js";
 import { ResultCard } from "./components/app/ResultCard.js";
 import { SeriesCard } from "./components/app/SeriesCard.js";
-import { applyTheme, initialLanguage, initialTheme, preferences } from "./lib/preferences.js";
-import { ApiError, request, upload, type Job, type Mode, type Preset } from "./lib/api.js";
+import {
+  applyTheme,
+  DEFAULT_PRESET,
+  initialLanguage,
+  initialSettings,
+  initialTheme,
+  preferences,
+  saveSettings,
+} from "./lib/preferences.js";
+import { ApiError, request, upload, type Job, type Mode } from "./lib/api.js";
 import { createTranslator, formatSize } from "./lib/i18n.js";
 import { isActive } from "./lib/job.js";
 import type { UiKey } from "../src/ui/translations.js";
@@ -26,8 +34,9 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
   const [language, setLanguage] = useState(initialLanguage);
   const [theme, setTheme] = useState(initialTheme);
   const [files, setFiles] = useState<File[]>([]);
-  const [preset, setPreset] = useState<Preset>("balanced");
-  const [options, setOptions] = useState(NO_OPTIONS);
+  const [saved] = useState(initialSettings);
+  const [preset, setPreset] = useState(saved.preset);
+  const [options, setOptions] = useState(saved.options);
   // The server keeps the jobs of the series; files not uploaded yet wait in this page.
   const [jobs, setJobs] = useState<Job[]>([]);
   const [waiting, setWaiting] = useState<File[]>([]);
@@ -73,6 +82,8 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
   }, [theme]);
+
+  useEffect(() => saveSettings(preset, options), [preset, options]);
 
   useEffect(() => {
     const prevent = (event: DragEvent) => event.preventDefault();
@@ -270,6 +281,10 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
                 setPreset={setPreset}
                 options={options}
                 setOptions={setOptions}
+                reset={() => {
+                  setPreset(DEFAULT_PRESET);
+                  setOptions(NO_OPTIONS);
+                }}
                 busy={busy}
                 books={files.length}
                 start={(mode) => {

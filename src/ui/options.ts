@@ -73,6 +73,15 @@ export function pickOptions(source: Partial<UiOptions>): UiOptions {
   return { webp, grayscale, cover, png, imageSize, targetSize };
 }
 
+/** Options kept by a browser, maybe for another version: what is unknown today is dropped. */
+export function restoreOptions(saved: Partial<Record<keyof UiOptions, unknown>>): UiOptions {
+  const options = { ...NO_OPTIONS };
+  for (const name of switchNames) options[name] = saved[name] === true;
+  options.imageSize = IMAGE_SIZES.find((value) => value === saved.imageSize);
+  options.targetSize = TARGET_SIZES.find((value) => value === saved.targetSize);
+  return options;
+}
+
 /** Leaves out the options that a preset does not support. */
 export function allowedOptions(options: UiOptions, preset: Preset): UiOptions {
   const allowed = { ...options };
