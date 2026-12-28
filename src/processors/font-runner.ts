@@ -46,7 +46,11 @@ export async function runFontWorker(
   return new Promise((resolve, reject) => {
     const child = fork(url, [], {
       execArgv: ["--experimental-strip-types", "--max-old-space-size=128"],
-      env: { NODE_ENV: "production" },
+      env: {
+        NODE_ENV: "production",
+        // In the desktop application, this program starts as Node.js only on request.
+        ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: "1" } : {}),
+      },
       stdio: ["ignore", "ignore", "ignore", "ipc"],
       serialization: "advanced",
     });

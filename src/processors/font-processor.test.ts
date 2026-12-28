@@ -149,6 +149,24 @@ describe("font child resource boundaries", () => {
     await fs.writeFile(file, source);
     return pathToFileURL(file);
   }
+  it("starts as Node.js inside the desktop application", async () => {
+    const workerUrl = await worker(
+      'process.on("message",()=>process.send({reason:process.env.ELECTRON_RUN_AS_NODE??"none"},()=>process.disconnect()));'
+    );
+    const mode = async () =>
+      (await runFontWorker(Buffer.from("font"), "abc", { workerUrl })).reason;
+    expect(await mode()).toBe("none");
+    const versions = Object.getOwnPropertyDescriptor(process, "versions")!;
+    Object.defineProperty(process, "versions", {
+      ...versions,
+      value: { ...process.versions, electron: "45.8.2" },
+    });
+    try {
+      expect(await mode()).toBe("1");
+    } finally {
+      Object.defineProperty(process, "versions", versions);
+    }
+  });
   it("kills a stalled worker on timeout", async () => {
     const workerUrl = await worker('process.on("message",()=>setInterval(()=>{},1000));');
     await expect(

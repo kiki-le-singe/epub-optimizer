@@ -10,6 +10,8 @@ import { fileURLToPath } from "node:url";
 // @ts-expect-error Native Node TypeScript requires the source extension.
 import { createEpub, createFixtureEpubStructure } from "../scripts/e2e-epubcheck.ts";
 // @ts-expect-error Native Node TypeScript requires the source extension.
+import { createFontFixture } from "../scripts/font-fixtures.ts";
+// @ts-expect-error Native Node TypeScript requires the source extension.
 import { installerName } from "./updates.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -22,6 +24,7 @@ const temporary = path.join(root, "tmp");
 const profile = path.join(root, "profile");
 const book = path.join(root, "Livre d’essai.epub");
 const secondBook = path.join(root, "Deuxième livre.epub");
+const fontBook = path.join(root, "Polices.epub");
 const savedBook = path.join(root, "saved.epub");
 const log = path.join(root, "application.log");
 
@@ -232,6 +235,42 @@ async function checkBook(): Promise<void> {
   console.log("✓ asks before losing a result, and no longer once it is saved");
 }
 
+/** The settings of the command line work with the tools packed in the application. */
+async function checkAdvancedSettings(): Promise<void> {
+  const app = await start();
+  await openFromFinder(app, [fontBook], "Polices.epub");
+  for (const id of ["fonts", "repair"])
+    await app.page.run(`document.getElementById(${JSON.stringify(id)}).click()`);
+  await click(app, "Optimiser mon EPUB");
+  const job = await waitFor(async () => {
+    const current = await lastJob(app);
+    return current && current.state !== "running" && current;
+  }, "the book with fonts was not processed");
+  assert.equal(job.state, "success");
+  const report = await app.page.run<{
+    steps: Array<{ name: string; status: string }>;
+    resources: Array<{ path: string; beforeBytes: number; afterBytes: number }>;
+  }>(
+    `fetch("/api/jobs").then((answer) => answer.json())
+      .then((jobs) => fetch("/api/jobs/" + jobs.at(-1).id + "/json"))
+      .then((answer) => answer.json())`
+  );
+  const repair = report.steps.find(({ name }) => name === "Repair XHTML");
+  assert.equal(repair?.status, "success");
+  const font = report.resources.find((resource) => resource.path.endsWith("fixture.ttf"));
+  assert.ok(font && font.afterBytes < font.beforeBytes, "The font was not made lighter.");
+  // The page learns the end of the book a moment after the server.
+  await waitFor(
+    () => app.page.run<boolean>(`document.getElementById("reset")?.disabled === false`),
+    "the settings cannot be reset"
+  );
+  await click(app, "Tout remettre par défaut");
+  await app.main.run(`globalThis.answer = 0; undefined`);
+  await quit(app);
+  await expectClosed(app);
+  console.log("✓ applies the advanced settings, fonts included");
+}
+
 /** Between two analyses, only the page knows that a book is still waiting. */
 async function checkSeries(): Promise<void> {
   const app = await start();
@@ -306,8 +345,12 @@ try {
   await createFixtureEpubStructure(structure);
   await createEpub(book, structure);
   await fs.copyFile(book, secondBook);
+  const fonts = path.join(root, "fonts");
+  await createFontFixture(fonts);
+  await createEpub(fontBook, fonts);
   await checkFirstVisit();
   await checkBook();
+  await checkAdvancedSettings();
   await checkSeries();
   await checkUpdates();
   await checkInterruption();
@@ -322,7 +365,8 @@ try {
   });
   for (const id of stdout.split("\n").filter(Boolean)) {
     try {
-      process.kill(Number(id));
+      // After a failure, a polite request would make the application ask its question again.
+      process.kill(Number(id), "SIGKILL");
     } catch {
       // Already closed.
     }
