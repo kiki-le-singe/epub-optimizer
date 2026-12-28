@@ -427,6 +427,8 @@ export function runUiWorker(
     "LC_ALL",
   ])
     if (process.env[key] !== undefined) env[key] = process.env[key];
+  // Inside the desktop application, its own executable also runs the command line.
+  if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = "1";
   Object.assign(env, {
     HOME: options.directory,
     TMPDIR: options.directory,

@@ -1,0 +1,13 @@
+{
+  "name": "epub-optimizer-desktop",
+  "private": true,
+  "type": "module",
+  "description": "Trial desktop application around the local interface of EPUB Optimizer",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "electronVersion": "45.8.2",
+  "devDependencies": {
+    "@electron/packager": "20.3.1"
+  }
+}

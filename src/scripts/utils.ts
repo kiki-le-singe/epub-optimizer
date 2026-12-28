@@ -2,7 +2,6 @@ import path from "node:path";
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import yargs from "yargs/yargs";
-import { hideBin } from "yargs/helpers";
 import config from "../utils/config.js";
 import type { AuthorWorkflowConfig } from "../utils/author-workflow-config.js";
 
@@ -60,7 +59,7 @@ export interface CommandArgs {
  * @returns Parsed args object
  */
 export function parseArgs(includeInputOption = true, includeOutputOption = true): CommandArgs {
-  const parser = yargs(hideBin(process.argv));
+  const parser = yargs(process.argv.slice(2));
 
   if (includeInputOption) {
     parser.option("input", {
