@@ -166,6 +166,10 @@ the machine crashed, first confirm no watcher is running, then remove that stale
 before restarting. An output or completion record altered externally is refused;
 choose a fresh output directory to rerun it safely.
 
+From version 3.34.0, the watcher ignores the `._` companion files that macOS writes beside books on
+external drives. The exported `runWatch(args, { signal, onBook })` API also calls `onBook` when each
+book starts and ends, with its file name, state, results directory, sizes and error.
+
 ### Watch lock recovery
 
 On Linux with `/usr/bin/flock` and a mount that retains descriptor locks, the watcher
@@ -177,7 +181,8 @@ or PID guessing is used. **Do not delete or replace the guard file.**
 
 Legacy/unknown records, changed guard identity, unsafe targets and lock errors are
 refused. macOS, Windows and Linux without the utility retain the previous exclusive
-file behavior and require manual recovery after a crash. The watcher probes lock
+file behavior and require manual recovery after a crash. The
+[macOS application](DESKTOP.md#watch-a-folder) offers this recovery with **Free the folder**. The watcher probes lock
 retention at startup; shared mounts that do not retain descriptor locks also use
 this conservative fallback. For those cases, stop the
 service, confirm no watcher uses the output, then remove the stale record before
@@ -202,7 +207,8 @@ A saved plan is created exclusively: an existing file is never overwritten.
 only; `candidateBytes` is their proposed removal size. These are apparent file
 bytes, not total filesystem usage or guaranteed reclaimed space. Unknown entries,
 failed runs, unexpected files, symlinks, hard links and altered outputs are listed
-as protected rather than deleted. Revisions are grouped by original absolute path
+as protected rather than deleted. From version 3.34.0, the `.DS_Store` and `._` files that macOS adds
+to a revision no longer protect it, and are deleted with it. Revisions are grouped by original absolute path
 and ordered by completion-record modification time. Originals are never read or
 removed by maintenance.
 

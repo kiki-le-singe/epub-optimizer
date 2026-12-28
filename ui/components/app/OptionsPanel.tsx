@@ -19,6 +19,7 @@ import type { Translate } from "../../lib/i18n.js";
 import { DEFAULT_PRESET } from "../../lib/preferences.js";
 import { cn } from "../../lib/utils.js";
 import { AdvancedOptions } from "./AdvancedOptions.js";
+import type { FolderChoices } from "./FolderSettings.js";
 import { OptionCheckbox, OptionNumberChoice } from "./OptionControls.js";
 import { PanelHeading } from "./PanelHeading.js";
 
@@ -50,8 +51,8 @@ export function OptionsPanel({
   busy: boolean;
   /** Number of selected books; the options apply to all of them. */
   books: number;
-  /** A whole folder is selected: it can only be optimized. */
-  folder: boolean;
+  /** What to do with the selected folder: it can only be optimized. */
+  folder: FolderChoices["task"] | null;
   start: (mode: Mode) => void;
   language: UiLanguage;
   t: Translate;
@@ -212,7 +213,11 @@ export function OptionsPanel({
         disabled={busy || !(books || folder)}
         type="submit"
       >
-        {folder ? t("folderStart") : books > 1 ? t("startSeveral", { count: books }) : t("start")}
+        {folder
+          ? t(folder === "watch" ? "watchStart" : "folderStart")
+          : books > 1
+            ? t("startSeveral", { count: books })
+            : t("start")}
         <ArrowRight aria-hidden="true" />
       </Button>
       <p className="mt-2 text-center text-[10px] text-muted-foreground">

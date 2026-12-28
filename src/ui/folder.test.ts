@@ -1,8 +1,10 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
+import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { FolderRuns, type FolderHost, type FolderView } from "./folder.js";
+import { FolderRuns, type FolderHost } from "./folder.js";
+import type { FolderView } from "./folder-types.js";
 import { JobStore } from "./jobs.js";
 import { NO_OPTIONS } from "./options.js";
 import { startLocalUi } from "./server.js";
@@ -19,11 +21,26 @@ afterEach(async () => {
   for (const root of roots.splice(0)) await fs.rm(root, { recursive: true, force: true });
 });
 
-/** Stands for the command line: keeps its arguments and obeys the name of the book. */
+/** Stands for the command line: keeps its arguments and obeys the name or content of the book. */
 const PIPELINE = `
 const fs = require("node:fs"), path = require("node:path");
 const args = process.argv.slice(2), after = (flag) => args[args.indexOf(flag) + 1];
-const output = after("-o"), stem = path.basename(after("-i"), path.extname(after("-i")));
+if (args.includes("--storage")) {
+  const preview = path.join(__dirname, "preview.json");
+  if (fs.existsSync(preview)) fs.copyFileSync(preview, after("--storage-plan"));
+  else if (fs.existsSync(path.join(__dirname, "endless"))) setInterval(() => {}, 1000);
+  else process.exitCode = 1;
+  return;
+}
+if (args.includes("--apply-storage-plan")) {
+  const { directory, candidates } = JSON.parse(fs.readFileSync(after("--apply-storage-plan"), "utf8"));
+  if (fs.existsSync(path.join(directory, ".epub-watch.lock"))) process.exitCode = 1;
+  else for (const { job } of candidates) fs.rmSync(path.join(directory, job), { recursive: true });
+  return;
+}
+const output = after("-o"), content = fs.readFileSync(after("-i"), "utf8");
+// The watcher gives every private copy the same name: the content of the book can decide too.
+const stem = content === "book" ? path.basename(after("-i"), path.extname(after("-i"))) : content;
 fs.writeFileSync(path.join(__dirname, stem + ".args.json"), JSON.stringify({ args, cwd: process.cwd() }));
 const report = (content) => {
   fs.mkdirSync(path.dirname(after("--report-json")), { recursive: true });
@@ -298,9 +315,11 @@ it("refuses unusable folders", async () => {
     const { status, body } = await post(kind);
     return status === 200 ? body.output : body.code;
   };
-  expect(await answer("input", other)).toBe("folderEmpty");
+  // An empty folder can be watched, but there is nothing to optimize now.
   await fs.mkdir(path.join(other, "unpacked.epub"));
-  expect(await answer("input", other)).toBe("folderEmpty");
+  expect(await answer("input", other)).toBe(path.join(other, "optimized"));
+  expect((await post(START)).body.code).toBe("folderEmpty");
+  expect(await answer("input", input)).toBe(output);
   expect(await answer("input", path.join(root, "missing"))).toBe("folderRefused");
   expect(await answer("output", input)).toBe("folderRefused");
   // A cancelled dialog changes nothing.
@@ -348,6 +367,43 @@ it("applies the time limit to each book, without stopping the others", async () 
   await store.removeAll();
 });
 
+it("applies the time limit to a watched book too", async () => {
+  const { input, root } = await setup();
+  await fs.writeFile(path.join(input, "slow.epub"), "stalled");
+  const store = await JobStore.create({ tempParent: root, maxUpload: 1024 });
+  const runs = new FolderRuns(
+    { choose: async () => input, reveal: async () => {} },
+    store,
+    path.join(root, "pipeline.cjs")
+  );
+  await runs.choose("input");
+  // Only the limit of the process: the watcher keeps its own clock.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const until = async (condition: () => boolean | Promise<boolean>) => {
+    while (!(await condition())) await new Promise((resolve) => setImmediate(resolve));
+  };
+  const results = path.join(root, "books-optimized");
+  try {
+    const options = { ...NO_OPTIONS, minutes: 2 };
+    await runs.watch({ preset: "balanced", options, settle: 1 });
+    // The process has started once its unfinished file exists.
+    await until(async () =>
+      (await fs.readdir(results, { recursive: true }).catch(() => [])).some((name) =>
+        path.basename(name).startsWith(".stalled")
+      )
+    );
+    vi.advanceTimersByTime(120_000);
+    await until(() => runs.view()!.watch!.books[0]!.state !== "running");
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(runs.view()!.watch!.books).toMatchObject([
+    { name: "slow.epub", state: "failed", errorCode: "timeout" },
+  ]);
+  await runs.close();
+  await store.removeAll();
+}, 20_000);
+
 it("keeps the folder while its run is being prepared", async () => {
   const { input, output, root } = await setup(["a.epub"]);
   const store = await JobStore.create({ tempParent: root, maxUpload: 1024 });
@@ -386,3 +442,201 @@ it("closes while a dialog is open, and during a run", async () => {
   await running.app.close();
   expect(await fs.readdir(running.output)).toEqual([]);
 });
+
+/** Reads the page's view until the watch or the cleanup reaches a state. */
+const reaches = (
+  view: () => Promise<FolderView>,
+  task: "watch" | "storage",
+  state: string,
+  books = 0
+) =>
+  vi.waitFor(
+    async () => {
+      const folder = await view();
+      expect(folder[task]?.state).toBe(state);
+      expect(
+        folder[task]!.books.filter((book) => !("state" in book && book.state === "running"))
+      ).toHaveLength(books);
+      return folder[task]!;
+    },
+    { timeout: 15_000, interval: 50 }
+  );
+const WATCH = "watch?preset=balanced&settle=1&jpg=80";
+
+it("watches a folder, even empty, and shows the results of each book", async () => {
+  const { root, input, output, post, view, received, reveal, choose, request } = await setup();
+  const results = path.join(root, "books-optimized");
+  expect((await post("input")).body).toMatchObject({ books: [], watchOutput: results });
+  expect((await post(START)).body.code).toBe("folderEmpty");
+  for (const wrong of ["settle=0", "settle=3601", "settle=1.5", "settle=x", "mode=inspect"])
+    expect((await post("watch?preset=balanced&" + wrong)).status, wrong).toBe(400);
+  // The watcher refuses results inside the watched folder.
+  await fs.mkdir(output);
+  for (const refused of [input, output, root]) {
+    choose.mockResolvedValueOnce(refused);
+    expect((await post("watch-output")).body.code, refused).toBe("watchOutputRefused");
+  }
+
+  expect((await post(WATCH)).body.watch).toEqual({ state: "running", books: [], total: 0 });
+  // One task at a time.
+  for (const action of ["input", "watch-output", "forget", "versions", "unlock", WATCH])
+    expect((await post(action)).status, action).toBe(409);
+  for (const name of ["a.epub", "bad.epub", "._a.epub"])
+    await fs.writeFile(path.join(input, name), name === "bad.epub" ? "bad" : "book");
+  const watch = await reaches(view, "watch", "running", 2);
+  expect(watch).toMatchObject({
+    total: 2,
+    books: [
+      { name: "bad.epub", state: "failed", error: "Not a book: temp" },
+      { name: "a.epub", bytes: 4, state: "success", outputBytes: 3 },
+    ],
+  });
+  expect(JSON.stringify(watch)).not.toContain(root);
+  const { args } = await received("input");
+  expect(args).toEqual(expect.arrayContaining(["--strict", "--jpg-quality", "80"]));
+
+  const bookDirectory = path.dirname(args[args.indexOf("-o") + 1]!);
+  expect(path.dirname(bookDirectory)).toBe(results);
+  expect((await post("watch/reveal")).status).toBe(200);
+  expect(reveal).toHaveBeenLastCalledWith(results);
+  expect((await post("watch/reveal?book=" + encodeURIComponent("a.epub"))).status).toBe(200);
+  expect(path.basename(reveal.mock.lastCall![0])).toMatch(/^a-[a-f0-9]{16}-/);
+  expect((await post("watch/reveal?book=../a.epub")).status).toBe(404);
+  expect((await request("/api/folder/watch/reveal")).status).toBe(405);
+
+  expect((await post("cancel")).body.watch.state).toBe("stopped");
+  expect(await fs.readdir(results)).not.toContain(".epub-watch.lock");
+  // The next watch recognizes a finished book, and tries a failed one again.
+  await post(WATCH);
+  expect((await reaches(view, "watch", "running", 2)).books).toMatchObject([
+    { name: "bad.epub", state: "failed" },
+    { name: "a.epub", state: "known" },
+  ]);
+}, 30_000);
+
+it("stops a watch in the middle of a book, which starts again next time", async () => {
+  const { root, input, app, post, view } = await setup(["a.epub"]);
+  const pipeline = path.join(root, "pipeline.cjs");
+  const stub = await fs.readFile(pipeline, "utf8");
+  await fs.writeFile(pipeline, stub.replace('stem === "stalled"', "true"));
+  await post("input");
+  await post(WATCH);
+  await vi.waitFor(async () => expect((await view()).watch!.books).toHaveLength(1), {
+    timeout: 10_000,
+  });
+  expect((await view()).watch!.books[0]).toMatchObject({ name: "a.epub", state: "running" });
+  expect((await post("cancel")).body.watch).toEqual({ state: "stopped", books: [], total: 0 });
+  const results = path.join(root, "books-optimized");
+  expect((await fs.readdir(results)).filter((name) => name.startsWith("a-"))).toEqual([]);
+
+  await fs.writeFile(pipeline, stub);
+  await post(WATCH);
+  await reaches(view, "watch", "running", 1);
+  // Closing the application frees the folder.
+  await app.close();
+  expect(await fs.readdir(results)).not.toContain(".epub-watch.lock");
+  expect(await fs.readdir(input)).toEqual(["a.epub"]);
+}, 30_000);
+
+it("frees a folder left by a killed watcher, never one in use", async () => {
+  const { root, post, view } = await setup();
+  await post("input");
+  expect((await post("unlock")).status).toBe(404);
+  const results = path.join(root, "books-optimized");
+  const lock = path.join(results, ".epub-watch.lock");
+  await fs.mkdir(results);
+  const other = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+  onTestFinished(() => void other.kill());
+  await fs.writeFile(lock, JSON.stringify({ pid: other.pid }));
+  await post(WATCH);
+  expect(await reaches(view, "watch", "failed")).toMatchObject({
+    locked: true,
+    errorCode: "watchLocked",
+  });
+  expect((await post("unlock")).body.code).toBe("watchInUse");
+  expect(await fs.readFile(lock, "utf8")).toContain(String(other.pid));
+
+  await fs.writeFile(lock, "");
+  const freed = await post("unlock");
+  expect([freed.status, freed.body.watch]).toEqual([200, undefined]);
+  await expect(fs.access(lock)).rejects.toThrow();
+  await post(WATCH);
+  await reaches(view, "watch", "running");
+  // The books folder goes away, like an unplugged drive.
+  await fs.rm(path.join(root, "books"), { recursive: true });
+  expect(await reaches(view, "watch", "failed")).toMatchObject({
+    locked: false,
+    errorCode: "watchFailed",
+    error: expect.stringContaining("ENOENT"),
+  });
+}, 30_000);
+
+it("shows the old versions before it deletes them", async () => {
+  const { root, app, post, view } = await setup(["a.epub"]);
+  await post("input");
+  const results = path.join(root, "books-optimized");
+  // Nothing was ever watched.
+  expect((await post("versions?keep=1")).body.storage).toMatchObject({
+    state: "ready",
+    versions: 0,
+  });
+  for (const keep of ["0", "1.5", "1001", "x"])
+    expect((await post("versions?keep=" + keep)).status, keep).toBe(400);
+  expect((await post("versions/remove")).body.code).toBe("storageStale");
+
+  await fs.mkdir(results);
+  expect((await post("versions?keep=1")).body.storage.state).toBe("searching");
+  expect(await reaches(view, "storage", "failed")).toMatchObject({ errorCode: "storageFailed" });
+  const jobs = ["one", "two", "three"];
+  for (const job of jobs) await fs.mkdir(path.join(results, job));
+  const books = { one: "/private/a.epub", two: "/private/a.epub", three: "/other/a.epub" };
+  const candidates = Object.entries(books).map(([job, input], bytes) => ({ job, input, bytes }));
+  const plan = {
+    directory: results,
+    candidates,
+    candidateBytes: 3,
+    protected: [{ name: "notes" }, { name: ".hidden" }],
+  };
+  await fs.writeFile(path.join(root, "preview.json"), JSON.stringify(plan));
+  const search = async () => {
+    await post("versions?keep=1");
+    return reaches(view, "storage", "ready", 2);
+  };
+  const found = await search();
+  expect(found).toMatchObject({ keep: 1, versions: 3, bytes: 3, untouched: 1 });
+  // Books with the same name in two folders stay apart, without showing where they are.
+  expect(found.books).toEqual([
+    { name: "a.epub", versions: 1, bytes: 2 },
+    { name: "a.epub", versions: 2, bytes: 1 },
+  ]);
+  expect((await fs.readdir(results)).sort()).toEqual([...jobs].sort());
+
+  const lock = path.join(results, ".epub-watch.lock");
+  await fs.writeFile(lock, "");
+  await post("versions/remove");
+  expect(await reaches(view, "storage", "failed", 2)).toMatchObject({
+    locked: true,
+    errorCode: "watchLocked",
+  });
+  expect((await post("unlock")).body.storage).toBeUndefined();
+
+  await search();
+  expect((await post("versions/remove")).body.storage.state).toBe("removing");
+  // A removal always goes to its end.
+  expect((await post("cancel")).status).toBe(409);
+  expect(await reaches(view, "storage", "ready")).toMatchObject({
+    versions: 0,
+    removed: { versions: 3, bytes: 3 },
+  });
+  expect(await fs.readdir(results)).toEqual([]);
+  expect(await fs.readdir(app.directory)).toEqual([]);
+
+  // A long search can be stopped.
+  await fs.rm(path.join(root, "preview.json"));
+  await fs.writeFile(path.join(root, "endless"), "");
+  await post("versions");
+  expect((await post("cancel")).body.storage).toMatchObject({
+    state: "failed",
+    errorCode: "cancelled",
+  });
+}, 30_000);

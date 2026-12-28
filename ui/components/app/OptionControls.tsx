@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { isValidNumber, NUMBERS, type NumberName } from "../../../src/ui/options.js";
+import { isInRange, NUMBERS, type NumberName, type NumberRange } from "../../../src/ui/options.js";
 import { Label } from "../ui/label.js";
 import { NativeSelect, NativeSelectOption } from "../ui/native-select.js";
 import { cn } from "../../lib/utils.js";
@@ -96,7 +96,7 @@ export function OptionField({
  */
 export function NumberInput({
   id,
-  name,
+  range,
   value,
   placeholder,
   label,
@@ -105,7 +105,7 @@ export function NumberInput({
   onChange,
 }: {
   id: string;
-  name: NumberName;
+  range: NumberRange;
   value: number | undefined;
   /** Value used when the field is empty; without it, the field cannot be left empty. */
   placeholder?: number;
@@ -120,14 +120,13 @@ export function NumberInput({
   useEffect(() => setDraft(String(value ?? "")), [value]);
   const read = (text: string): number | undefined | "invalid" => {
     if (!text) return placeholder === undefined ? "invalid" : undefined;
-    return isValidNumber(name, Number(text)) ? Number(text) : "invalid";
+    return isInRange(range, Number(text)) ? Number(text) : "invalid";
   };
-  const { decimals } = NUMBERS[name];
   return (
     <input
       id={id}
       type="number"
-      inputMode={decimals ? "decimal" : "numeric"}
+      inputMode={range.decimals ? "decimal" : "numeric"}
       step="any"
       className="h-8 w-28 rounded-md border bg-background px-2.5 text-xs invalid:border-destructive disabled:cursor-not-allowed"
       aria-label={label}
@@ -207,7 +206,7 @@ export function OptionNumberChoice({
       {showsField && (
         <NumberInput
           id={id + "-value"}
-          name={name}
+          range={NUMBERS[name]}
           label={label}
           value={value}
           invalid={invalid}

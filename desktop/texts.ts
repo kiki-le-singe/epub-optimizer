@@ -18,7 +18,8 @@ const en = {
   minimize: "Minimize",
   close: "Close",
   leaveTitle: "Quit EPUB Optimizer?",
-  leaveDetail: "Books in progress and unsaved results will be lost.",
+  leaveDetail:
+    "Books in progress and unsaved results will be lost. A folder being watched will no longer be.",
   leave: "Quit",
   stay: "Stay",
   newVersion: "Version {version} is available",
@@ -58,7 +59,8 @@ const texts: Record<UiLanguage, DesktopTexts> = {
     minimize: "Réduire",
     close: "Fermer",
     leaveTitle: "Quitter EPUB Optimizer ?",
-    leaveDetail: "Les livres en cours et les résultats non enregistrés seront perdus.",
+    leaveDetail:
+      "Les livres en cours et les résultats non enregistrés seront perdus. Un dossier surveillé ne le sera plus.",
     leave: "Quitter",
     stay: "Rester",
     newVersion: "La version {version} est disponible",
@@ -93,7 +95,8 @@ const texts: Record<UiLanguage, DesktopTexts> = {
     minimize: "Contrai",
     close: "Chiudi",
     leaveTitle: "Uscire da EPUB Optimizer?",
-    leaveDetail: "I libri in corso e i risultati non salvati andranno persi.",
+    leaveDetail:
+      "I libri in corso e i risultati non salvati andranno persi. Una cartella sorvegliata non lo sarà più.",
     leave: "Esci",
     stay: "Resta",
     newVersion: "È disponibile la versione {version}",
@@ -128,7 +131,8 @@ const texts: Record<UiLanguage, DesktopTexts> = {
     minimize: "Minimizar",
     close: "Cerrar",
     leaveTitle: "¿Salir de EPUB Optimizer?",
-    leaveDetail: "Se perderán los libros en curso y los resultados no guardados.",
+    leaveDetail:
+      "Se perderán los libros en curso y los resultados no guardados. Una carpeta vigilada dejará de estarlo.",
     leave: "Salir",
     stay: "Quedarse",
     newVersion: "La versión {version} está disponible",
@@ -163,7 +167,8 @@ const texts: Record<UiLanguage, DesktopTexts> = {
     minimize: "Im Dock ablegen",
     close: "Schließen",
     leaveTitle: "EPUB Optimizer beenden?",
-    leaveDetail: "Laufende Bücher und nicht gesicherte Ergebnisse gehen verloren.",
+    leaveDetail:
+      "Laufende Bücher und nicht gesicherte Ergebnisse gehen verloren. Ein überwachter Ordner wird nicht weiter überwacht.",
     leave: "Beenden",
     stay: "Bleiben",
     newVersion: "Version {version} ist verfügbar",

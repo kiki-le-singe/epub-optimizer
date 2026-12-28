@@ -4,7 +4,7 @@ import { cleanup, render, screen, waitFor, within, fireEvent } from "@testing-li
 import userEvent from "@testing-library/user-event";
 import { App } from "./App.js";
 import { ApiError, request, upload, type Job } from "./lib/api.js";
-import type { FolderView } from "./lib/folder.js";
+import type { FolderView } from "../src/ui/folder-types.js";
 import { NO_OPTIONS } from "../src/ui/options.js";
 
 vi.mock("./lib/api.js", async (importOriginal) => ({
@@ -1182,6 +1182,7 @@ it("optimizes a whole folder, asks before replacing results and details every bo
   const chosen: FolderView = {
     input: "~/Books",
     output: "~/Books/optimized",
+    watchOutput: "~/Books-optimized",
     replaces: true,
     state: "ready",
     books: [
@@ -1283,11 +1284,143 @@ it("optimizes a whole folder, asks before replacing results and details every bo
   expect(actions.at(-1)).toBe("forget");
   expect(screen.getByText("book.epub")).toBeTruthy();
 });
+it("watches a folder, stops on request and frees a folder left by another watch", async () => {
+  const user = userEvent.setup();
+  const empty: FolderView = {
+    ...{ input: "~/Inbox", output: "~/Inbox/optimized", watchOutput: "~/Inbox-optimized" },
+    ...{ replaces: false, state: "ready", books: [] },
+  };
+  let folder: FolderView | null = null;
+  const actions: string[] = [];
+  requestMock.mockImplementation(async (_token, url) => {
+    if (url === "/api/jobs") return [];
+    const action = url.slice("/api/folder/".length);
+    if (action) actions.push(action);
+    if (action === "input") folder = empty;
+    else if (action === "watch-output") folder = { ...empty, watchOutput: "~/Results" };
+    else if (action === "unlock") folder = { ...folder!, watch: undefined };
+    else if (action === "cancel")
+      folder = { ...folder!, watch: { ...folder!.watch!, state: "stopping" } };
+    else if (action.startsWith("watch?"))
+      folder = { ...folder!, watch: { state: "running", books: [], total: 0 } };
+    return folder;
+  });
+  render(<App token="private-session" maxUpload={1024 ** 2} folders />);
+  await user.click(screen.getByRole("button", { name: "Choose a folder" }));
+  // An empty folder can only be watched.
+  const watch = await screen.findByRole<HTMLButtonElement>("radio", { name: /^Watch/ });
+  await waitFor(() => expect(watch.getAttribute("aria-checked")).toBe("true"));
+  expect(screen.getByText("~/Inbox-optimized")).toBeTruthy();
+  expect(screen.queryByLabelText("Books processed at the same time")).toBeNull();
+  await user.click(screen.getByRole("radio", { name: /^Optimize once/ }));
+  expect(screen.getByText("~/Inbox/optimized")).toBeTruthy();
+  await user.click(screen.getByRole("radio", { name: /^Watch/ }));
+  await user.click(screen.getByRole("button", { name: "Change" }));
+  expect(await screen.findByText("~/Results")).toBeTruthy();
+
+  const settle = screen.getByLabelText<HTMLInputElement>(/^Wait before processing a book/);
+  await user.clear(settle);
+  await user.type(settle, "10");
+  await user.click(screen.getByRole("button", { name: "Start watching" }));
+  expect(actions.at(-1)).toMatch(/^watch\?preset=balanced&settle=10/);
+  const card = within(document.getElementById("watch")!);
+  expect(card.getByText("The folder is being watched")).toBeTruthy();
+  const closing = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(closing);
+  expect(closing.defaultPrevented).toBe(true);
+
+  const books: FolderView["books"] = [
+    { name: "new & old.epub", bytes: 2048, state: "success", outputBytes: 1024 },
+    { name: "seen.epub", bytes: 2048, state: "known" },
+    { name: "bad.epub", bytes: 2048, state: "failed", error: "Not a book" },
+  ];
+  folder = { ...folder!, watch: { state: "running", books, total: 3 } };
+  expect(await card.findByText("2 KiB → 1 KiB (−50 %)", {}, { timeout: 3000 })).toBeTruthy();
+  expect(card.getByText("Already optimized earlier")).toBeTruthy();
+  expect(card.getByText("Not a book")).toBeTruthy();
+  expect(card.getByText("Books seen since the start: 3")).toBeTruthy();
+  expect(card.queryByRole("button", { name: "Open the results of bad.epub" })).toBeNull();
+  await user.click(card.getByRole("button", { name: "Open the results of new & old.epub" }));
+  expect(actions.at(-1)).toBe("watch/reveal?book=new%20%26%20old.epub");
+  await user.click(card.getByRole("button", { name: "Open the results folder" }));
+  expect(actions.at(-1)).toBe("watch/reveal");
+  await user.click(card.getByRole("button", { name: "Stop" }));
+  expect(actions.at(-1)).toBe("cancel");
+  folder = { ...folder, watch: { state: "stopped", books, total: 3 } };
+  expect(await card.findByText("Watching has stopped", {}, { timeout: 3000 })).toBeTruthy();
+
+  folder = {
+    ...folder,
+    watch: { state: "failed", books: [], total: 0, locked: true, errorCode: "watchLocked" },
+  };
+  await user.click(card.getByRole("button", { name: "Open the results folder" }));
+  await user.click(await card.findByRole("button", { name: "Free the folder" }));
+  expect(actions.at(-1)).toBe("unlock");
+  await waitFor(() => expect(document.getElementById("watch")).toBeNull());
+});
+it("lists the old versions of the watched books before it deletes them", async () => {
+  const user = userEvent.setup();
+  const nothing = { books: [], versions: 0, bytes: 0, untouched: 0 };
+  let folder: FolderView = {
+    ...{ input: "~/Inbox", output: "~/Inbox/optimized", watchOutput: "~/Inbox-optimized" },
+    ...{ replaces: false, state: "ready", books: [{ name: "a.epub", bytes: 9, state: "waiting" }] },
+    // A page opened again shows the last search.
+    storage: { state: "ready", keep: 2, ...nothing },
+  };
+  const actions: string[] = [];
+  requestMock.mockImplementation(async (_token, url) => {
+    if (url === "/api/jobs") return [];
+    const action = url.slice("/api/folder/".length);
+    if (action) actions.push(action);
+    if (action.startsWith("versions?"))
+      folder = { ...folder, storage: { state: "searching", keep: 1, ...nothing } };
+    else if (action === "versions/remove")
+      folder = { ...folder, storage: { ...folder.storage!, state: "removing" } };
+    return folder;
+  });
+  render(<App token="private-session" maxUpload={1024 ** 2} folders />);
+  expect(await screen.findByText("No old version to delete")).toBeTruthy();
+  const keep = await screen.findByLabelText<HTMLInputElement>("Versions to keep per book");
+  await user.clear(keep);
+  await user.type(keep, "1");
+  await user.click(screen.getByRole("button", { name: "Find old versions" }));
+  expect(actions).toEqual(["versions?keep=1"]);
+  const card = within(document.getElementById("storage")!);
+  expect(card.getByText("Checking the results…")).toBeTruthy();
+  expect(card.getByRole("button", { name: "Stop" })).toBeTruthy();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Start watching" }).disabled).toBe(
+    true
+  );
+
+  folder = {
+    ...folder,
+    storage: {
+      ...{ state: "ready", keep: 1, versions: 3, bytes: 3072, untouched: 2 },
+      books: [
+        { name: "a.epub", versions: 2, bytes: 2048 },
+        { name: "a.epub", versions: 1, bytes: 1024 },
+      ],
+    },
+  };
+  expect(await card.findByText("Old versions found: 3", {}, { timeout: 3000 })).toBeTruthy();
+  expect(card.getByText("To delete: 2 · 2 KiB")).toBeTruthy();
+  expect(card.getByText(/unknown: 2\.$/)).toBeTruthy();
+  await user.click(card.getByRole("button", { name: "Delete permanently (3 KiB)" }));
+  expect(actions.at(-1)).toBe("versions/remove");
+  expect(card.getByText("Deleting…")).toBeTruthy();
+  expect(card.queryByRole("button")).toBeNull();
+  const removed = { versions: 3, bytes: 3072 };
+  folder = { ...folder, storage: { state: "ready", keep: 1, ...nothing, removed } };
+  expect(
+    await card.findByText("Versions deleted: 3. Space freed: 3 KiB.", {}, { timeout: 3000 })
+  ).toBeTruthy();
+});
 it("finds a finished folder again after a reload, and keeps the book when the dialog is cancelled", async () => {
   const user = userEvent.setup();
   let folder: FolderView | null = {
     input: "~/Books",
     output: "~/Books/optimized",
+    watchOutput: "~/Books-optimized",
     replaces: true,
     state: "cancelled",
     books: [

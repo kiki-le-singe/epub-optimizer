@@ -61,16 +61,18 @@ adds a few things:
   on the book, then **Open With**. Several books can be dropped together. They are selected, and
   you start the optimization. If a book is being processed, they wait for it to finish.
   Double-clicking a book still opens your usual reading application.
-- **Optimize a whole folder** with **Choose a folder**, as explained [below](#a-whole-folder).
+- **Optimize a whole folder** with **Choose a folder**, as explained [below](#a-whole-folder), or
+  [watch it](#watch-a-folder) to optimize each book that you add.
 - **Save the result** where you want: the Downloads folder is suggested.
 - **Open larger books**: up to 2 GiB each, instead of 256 MiB in a browser.
 - **Close the window** to quit. The application asks first if a book or a folder is still being
-  processed or if an optimized book was not saved, because closing removes them.
+  processed or if an optimized book was not saved, because closing removes them. It also asks if a
+  folder is being watched, because closing stops the watch.
 
 ### A whole folder
 
-**Choose a folder** opens the usual macOS dialog. The application then processes every EPUB placed
-directly in this folder, without a limit on their number; it does not read the subfolders. Your
+**Choose a folder** opens the usual macOS dialog. With **Optimize once**, the application then
+processes every EPUB placed directly in this folder, without a limit on their number; it does not read the subfolders. Your
 original books never change.
 
 - **Results folder**: the optimized books are written there as soon as each one is ready, so there is
@@ -88,6 +90,41 @@ original books never change.
   was being replaced stays in place.
 
 The results are those of [`--batch` on the command line](WATCH.md#batch-optimization).
+
+### Watch a folder
+
+Choose a folder, even an empty one, then **Watch** and **Start watching**. The application optimizes
+the books already there, then each EPUB that you add, one at a time, until you click **Stop**. Your
+original books never change.
+
+- The watch works while the application is open and the Mac is awake. It does not start again by
+  itself: after a restart, choose the folder again. Books already optimized with the same settings
+  are recognized and not processed twice.
+- **Results folder**: it must be outside the watched folder. The application suggests a new folder
+  beside it, named after it with `-optimized`. Each book gets its own folder there, which **Open**
+  shows; the page `index.html` lists all the books with their reports.
+- **Wait before processing a book** is the time without any change before a book is processed, so
+  that a copy can finish: 3 seconds, or up to 3600 for a slow network.
+- A changed book, or other settings, create a new version beside the old one.
+- A book that fails is tried again when it changes or at the next watch. **Stop** interrupts the
+  current book, which starts again at the next watch.
+- Only one program can watch into a results folder. If the application was cut off abruptly, for
+  example by a power failure, the folder stays reserved: **Free the folder** releases it. Do it only
+  if no other program, on this computer or another one, watches into this folder.
+
+The results are those of [`--watch` on the command line](WATCH.md#watched-folder). Both can use the
+same folders, one after the other, but the command line then makes its own version of each book.
+
+### Clean up the old versions
+
+Under **Watch**, **Clean up** finds the old versions of the watched books in the results folder.
+Choose how many versions to keep for each book, then **Find old versions**. The application lists what
+it would delete and how much space this frees. Nothing is deleted until you click
+**Delete permanently**, and a deletion cannot be undone.
+
+Original books, failed runs, and any file that the application does not recognize or that has changed
+stay in place. The rules are those of
+[`--storage` on the command line](WATCH.md#storage-inventory-and-controlled-purge).
 
 ## New versions
 

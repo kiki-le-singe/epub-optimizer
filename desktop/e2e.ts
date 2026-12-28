@@ -28,6 +28,8 @@ const fontBook = path.join(root, "Polices.epub");
 const savedBook = path.join(root, "saved.epub");
 const folder = path.join(root, "Mes livres");
 const shelf = path.join(root, "Résultats");
+const inbox = path.join(root, "À traiter");
+const watched = path.join(root, "À traiter-optimized");
 const log = path.join(root, "application.log");
 
 async function waitFor<T>(
@@ -332,24 +334,39 @@ async function checkUpdates(): Promise<void> {
 interface Folder {
   state: string;
   output: string;
-  books: Array<{ name: string; state: string; bytes: number; outputBytes?: number }>;
+  books: FolderBook[];
+  watch?: { state: string; books: FolderBook[]; locked?: boolean };
+  storage?: { state: string; versions: number; removed?: { versions: number } };
+}
+interface FolderBook {
+  name: string;
+  state: string;
+  bytes: number;
+  outputBytes?: number;
+}
+const currentFolder = (app: Running): Promise<Folder | null> =>
+  app.page.run(`fetch("/api/folder").then((answer) => answer.json())`);
+/** Answers the folder dialog of the system, which a test cannot click. */
+async function chooseFolder(
+  app: Running,
+  label: string,
+  directory: string,
+  shown: string
+): Promise<void> {
+  await app.main.run(`chosen.push(${JSON.stringify(directory)}); undefined`);
+  await click(app, label);
+  await waitFor(
+    () => app.page.run<boolean>(`document.body.innerText.includes(${JSON.stringify(shown)})`),
+    `the folder was not chosen: ${shown}`
+  );
 }
 
 /** The same work as "--batch" on the command line, with the folder dialogs of the system. */
 async function checkFolder(): Promise<void> {
   const app = await start();
-  const current = (): Promise<Folder | null> =>
-    app.page.run(`fetch("/api/folder").then((answer) => answer.json())`);
-  const choose = async (label: string, directory: string, shown: string): Promise<void> => {
-    await app.main.run(`chosen.push(${JSON.stringify(directory)}); undefined`);
-    await click(app, label);
-    await waitFor(
-      () => app.page.run<boolean>(`document.body.innerText.includes(${JSON.stringify(shown)})`),
-      `the folder was not chosen: ${shown}`
-    );
-  };
-  await choose("Choisir un dossier", folder, "3 EPUB ·");
-  await choose("Changer", shelf, "Résultats");
+  const current = () => currentFolder(app);
+  await chooseFolder(app, "Choisir un dossier", folder, "3 EPUB ·");
+  await chooseFolder(app, "Changer", shelf, "Résultats");
   await click(app, "Optimiser tout le dossier");
   const done = await waitFor(async () => {
     const now = await current();
@@ -402,6 +419,98 @@ async function checkFolder(): Promise<void> {
   console.log("✓ stops cleanly in the middle of a folder, and keeps the earlier results");
 }
 
+/** The same work as "--watch", then as "--storage", on the command line. */
+async function checkWatch(): Promise<void> {
+  const app = await start();
+  await fs.mkdir(inbox);
+  // A watcher that was killed leaves its lock: only the user can say that nothing uses it.
+  await fs.mkdir(watched);
+  const { pid } = spawnSync("/usr/bin/true");
+  await fs.writeFile(path.join(watched, ".epub-watch.lock"), JSON.stringify({ pid }));
+  await chooseFolder(app, "Choisir un dossier", inbox, "0 EPUB ·");
+  await click(app, "Commencer la surveillance");
+  await waitFor(async () => (await currentFolder(app))?.watch?.locked, "the lock was ignored");
+  await waitFor(
+    () => app.page.run<boolean>(`!!document.getElementById("unlock")`),
+    "nothing offers to free the folder"
+  );
+  await click(app, "Libérer le dossier");
+  await waitFor(async () => !(await currentFolder(app))?.watch, "the folder was not freed");
+
+  const watchUntil = async (states: string[]): Promise<void> => {
+    await waitFor(async () => {
+      const watch = (await currentFolder(app))?.watch;
+      const seen = watch?.books.map(({ name, state }) => `${name} ${state}`).sort();
+      return watch?.state === "running" && seen?.join() === states.join();
+    }, `the watched folder did not reach: ${states.join()}`);
+  };
+  const stop = async (): Promise<void> => {
+    await click(app, "Arrêter");
+    await waitFor(
+      () =>
+        app.page.run<boolean>(`document.body.innerText.includes("La surveillance est arrêtée")`),
+      "the watch did not stop"
+    );
+  };
+  const versions = async (): Promise<string[]> =>
+    (await fs.readdir(watched)).filter((name) => /-[a-f0-9]{64}-/.test(name));
+  await click(app, "Commencer la surveillance");
+  await watchUntil([]);
+  await fs.copyFile(book, path.join(inbox, "Un.epub"));
+  await fs.writeFile(path.join(inbox, "Abîmé.epub"), "not a book");
+  await watchUntil(["Abîmé.epub failed", "Un.epub success"]);
+  await click(app, "Ouvrir le dossier des résultats");
+  assert.equal(
+    await waitFor(() => app.main.run<string | undefined>("revealed.at(-1)"), "not shown"),
+    watched
+  );
+  await stop();
+  await fs.access(path.join(watched, "index.html"));
+  assert.ok(!(await fs.readdir(watched)).includes(".epub-watch.lock"), "The lock was left.");
+  console.log("✓ watches a folder and optimizes the books added to it");
+
+  // A changed book gets a second version; the cleanup then keeps the latest one.
+  await fs.copyFile(fontBook, path.join(inbox, "Un.epub"));
+  await click(app, "Commencer la surveillance");
+  await watchUntil(["Abîmé.epub failed", "Un.epub success"]);
+  await stop();
+  assert.equal((await versions()).filter((name) => name.startsWith("Un-")).length, 2);
+  await app.page.run(
+    `(() => {
+      const input = document.getElementById("storage-keep");
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "1");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`
+  );
+  await click(app, "Chercher les anciennes versions");
+  await waitFor(
+    async () => (await currentFolder(app))?.storage?.versions === 1,
+    "the old version was not found"
+  );
+  assert.equal((await versions()).length, 3, "Something was deleted by the search.");
+  await waitFor(
+    () => app.page.run<boolean>(`!!document.getElementById("storage-remove")`),
+    "nothing offers to delete the old version"
+  );
+  await app.page.run(`document.getElementById("storage-remove").click()`);
+  await waitFor(
+    async () => (await currentFolder(app))?.storage?.removed?.versions === 1,
+    "the old version was not deleted"
+  );
+  // Until the page shows the end, closing would ask a question.
+  await waitFor(
+    () => app.page.run<boolean>(`document.body.innerText.includes("Versions supprimées : 1")`),
+    "the end of the cleanup is not shown"
+  );
+  const kept = await versions();
+  // The failed book stays: its report explains why.
+  assert.deepEqual(kept.map((name) => name.split("-")[0]).sort(), ["Ab_m_", "Un"]);
+  assert.deepEqual((await fs.readdir(inbox)).sort(), ["Abîmé.epub", "Un.epub"]);
+  await quit(app);
+  await expectClosed(app);
+  console.log("✓ deletes the old versions of a watched book, and nothing else");
+}
+
 /** A book that is being processed must not leave Java or files behind. */
 async function checkInterruption(): Promise<void> {
   const app = await start();
@@ -439,6 +548,7 @@ try {
   await checkBook();
   await checkAdvancedSettings();
   await checkFolder();
+  await checkWatch();
   await checkSeries();
   await checkUpdates();
   await checkInterruption();

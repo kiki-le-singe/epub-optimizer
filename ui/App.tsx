@@ -8,10 +8,12 @@ import { AppHeader } from "./components/app/AppHeader.js";
 import { BookPanel } from "./components/app/BookPanel.js";
 import { OptionsPanel } from "./components/app/OptionsPanel.js";
 import { FolderCard } from "./components/app/FolderCard.js";
-import { FolderSettings } from "./components/app/FolderSettings.js";
+import { FOLDER_CHOICES, FolderSettings } from "./components/app/FolderSettings.js";
 import { Footer, Hero } from "./components/app/PageText.js";
 import { ResultCard } from "./components/app/ResultCard.js";
 import { SeriesCard } from "./components/app/SeriesCard.js";
+import { StorageCard } from "./components/app/StorageCard.js";
+import { WatchCard } from "./components/app/WatchCard.js";
 import {
   applyTheme,
   DEFAULT_PRESET,
@@ -81,7 +83,7 @@ export function App({
     );
   const folders = useFolder(token, foldersAvailable, showError);
   const { folder } = folders;
-  const [folderChoices, setFolderChoices] = useState({ jobs: 1, replace: false });
+  const [folderChoices, setFolderChoices] = useState(FOLDER_CHOICES);
   const busy = running || retrying || active !== null || folders.busy;
 
   useEffect(() => {
@@ -99,6 +101,12 @@ export function App({
   }, [theme]);
 
   useEffect(() => saveSettings(preset, options), [preset, options]);
+
+  // A reloaded page finds a watched folder again.
+  const watched = !!(folder?.watch ?? folder?.storage);
+  useEffect(() => {
+    if (watched) setFolderChoices((choices) => ({ ...choices, task: "watch" }));
+  }, [watched]);
 
   useEffect(() => {
     const prevent = (event: DragEvent) => event.preventDefault();
@@ -198,14 +206,21 @@ export function App({
   };
   const chooseFolder = async () => {
     setError(null);
-    setFolderChoices((choices) => ({ ...choices, replace: false }));
-    if (await folders.choose("input")) setFiles([]);
+    const chosen = await folders.choose("input");
+    if (!chosen) return;
+    setFiles([]);
+    // Nothing to process now: the user probably wants to add the books later.
+    const usual = chosen.books.length ? "once" : "watch";
+    const task = chosen.input === folder?.input ? folderChoices.task : usual;
+    setFolderChoices((choices) => ({ ...choices, task, replace: false }));
   };
   const startFolder = async () => {
     if (busy || submitting.current) return;
     submitting.current = true;
     setError(null);
-    await folders.start(preset, allowedOptions(options, preset), folderChoices);
+    const allowed = allowedOptions(options, preset);
+    if (folderChoices.task === "watch") await folders.watch(preset, allowed, folderChoices.settle);
+    else await folders.start(preset, allowed, folderChoices);
     // The next run asks again before it replaces these results.
     setFolderChoices((choices) => ({ ...choices, replace: false }));
     submitting.current = false;
@@ -330,7 +345,7 @@ export function App({
                 }}
                 busy={busy}
                 books={files.length}
-                folder={folder !== null}
+                folder={folder && folderChoices.task}
                 start={(mode) => {
                   void start(mode);
                 }}
@@ -349,6 +364,18 @@ export function App({
         )}
         {folder && folder.state !== "ready" && (
           <FolderCard folder={folder} controls={folders} language={language} size={size} t={t} />
+        )}
+        {folder?.watch && (
+          <WatchCard
+            watch={folder.watch}
+            controls={folders}
+            language={language}
+            size={size}
+            t={t}
+          />
+        )}
+        {folder?.storage && (
+          <StorageCard storage={folder.storage} controls={folders} size={size} t={t} />
         )}
         {series && (
           <SeriesCard
