@@ -163,6 +163,12 @@ back to English. Light and dark themes each offer green (Neon-inspired) and blue
 accents. System follows the operating system with green accents. Both choices are saved in this browser's local storage when
 available. Changing language does not restart processing or translate the book.
 
+From version 3.33.0, the preset and the options are saved the same way, and selected again
+the next time you open the interface. When they differ from the defaults, a line above
+**Optimize my EPUB** says so, with **Reset to defaults** next to it. Nothing about your
+books is saved. The settings belong to one browser and one address: another browser, or
+another port, starts from the defaults.
+
 Interface messages are translated. Technical diagnostics produced by the engine
 and downloaded reports retain their original language.
 

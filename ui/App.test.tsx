@@ -284,6 +284,54 @@ it("says when an analyzed book cannot be optimized and when nothing was found", 
   ).toBeTruthy();
   expect(screen.queryByText("Nothing to report.")).toBeNull();
 });
+it("keeps the preset and the options for the next visit, until they are reset", async () => {
+  const user = userEvent.setup();
+  const box = (name: string) => screen.getByRole<HTMLInputElement>("checkbox", { name });
+  const reset = () => screen.queryByRole("button", { name: "Reset to defaults" });
+  const first = show();
+  expect(reset()).toBeNull();
+  await user.click(screen.getByRole("radio", { name: /Author workflow/ }));
+  await user.click(box("Black-and-white images"));
+  await user.selectOptions(screen.getByLabelText("Maximum size"), "10");
+  first.unmount();
+
+  const second = show();
+  expect(screen.getByRole("radio", { name: /Author workflow/ }).ariaChecked).toBe("true");
+  expect(box("Black-and-white images").checked).toBe(true);
+  expect(screen.getByLabelText<HTMLSelectElement>("Maximum size").value).toBe("10");
+  const file = await choose(user);
+  uploadMock.mockResolvedValue(success);
+  serve(success);
+  await user.click(screen.getByRole("button", { name: "Optimize my EPUB" }));
+  expect(uploadMock).toHaveBeenLastCalledWith(
+    "private-session",
+    file,
+    "author",
+    expect.any(Function),
+    "optimize",
+    expect.objectContaining({ grayscale: true, webp: false, targetSize: 10 }),
+    false
+  );
+  expect(localStorage.getItem("epub-optimizer-settings")).not.toContain("book");
+  await user.click(reset()!);
+  expect(reset()).toBeNull();
+  expect(document.activeElement?.id).toBe("preset-balanced");
+  second.unmount();
+
+  show();
+  expect(screen.getByRole("radio", { name: /Balanced/ }).ariaChecked).toBe("true");
+  expect(box("Black-and-white images").checked).toBe(false);
+  expect(reset()).toBeNull();
+});
+it.each(["not JSON", "null", "[]", '{"preset":"<b>","webp":"yes","imageSize":7}'])(
+  "starts from the defaults when the kept settings are unusable: %s",
+  (saved) => {
+    localStorage.setItem("epub-optimizer-settings", saved);
+    show();
+    expect(screen.getByRole("radio", { name: /Balanced/ }).ariaChecked).toBe("true");
+    expect(screen.queryByRole("button", { name: "Reset to defaults" })).toBeNull();
+  }
+);
 it("offers PNG recompression with lossless images only", async () => {
   const user = userEvent.setup();
   show();

@@ -6,6 +6,7 @@ import {
   optionsQuery,
   pickOptions,
   readOptions,
+  restoreOptions,
   type UiOptions,
 } from "./options.js";
 
@@ -22,6 +23,22 @@ const read = (text: string, preset: "balanced" | "lossless" = "balanced", optimi
   readOptions(new URLSearchParams(text), preset, optimizing);
 
 describe("options of the local interface", () => {
+  it("restores kept options, without the values this version does not know", () => {
+    for (const options of [lossy, lossless])
+      expect(restoreOptions(JSON.parse(JSON.stringify(options)))).toEqual(options);
+    expect(restoreOptions({})).toEqual(NO_OPTIONS);
+    expect(
+      restoreOptions({
+        webp: "true",
+        grayscale: 1,
+        cover: true,
+        png: null,
+        imageSize: 1234,
+        targetSize: "25",
+        ...{ removed: true },
+      })
+    ).toEqual({ ...NO_OPTIONS, cover: true });
+  });
   it("sends to the server exactly what the page chose", () => {
     expect(optionsQuery(lossy)).toBe("&webp=1&grayscale=1&cover=1&size=0&target=25");
     expect(read(optionsQuery(lossy))).toEqual(lossy);

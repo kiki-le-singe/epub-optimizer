@@ -137,8 +137,8 @@ analyze a book without changing it (what takes up space, optimization hints and 
 aim for a maximum file size, and optionally convert images to WebP or to black and
 white. It offers French, English, Italian, Spanish and German, with light, dark and
 system themes.
-Language and theme choices are remembered by your browser; they do not change the
-book's language.
+Your browser remembers the language, the theme, the preset and the options; the language
+choice does not change the book's language.
 
 This interface is included from version 3.17.0. Published npm packages and Docker
 images for **3.16.1 and earlier do not include it**.

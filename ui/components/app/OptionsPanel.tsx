@@ -6,9 +6,17 @@ import { Button } from "../ui/button.js";
 import { Label } from "../ui/label.js";
 import { NativeSelect, NativeSelectOption } from "../ui/native-select.js";
 import { RadioGroup, RadioGroupItem } from "../ui/radio-group.js";
-import { IMAGE_SIZES, isAllowed, TARGET_SIZES, type UiOptions } from "../../../src/ui/options.js";
+import {
+  allowedOptions,
+  IMAGE_SIZES,
+  isAllowed,
+  optionsQuery,
+  TARGET_SIZES,
+  type UiOptions,
+} from "../../../src/ui/options.js";
 import type { Mode, Preset } from "../../lib/api.js";
 import type { Translate } from "../../lib/i18n.js";
+import { DEFAULT_PRESET } from "../../lib/preferences.js";
 import { cn } from "../../lib/utils.js";
 import { PanelHeading } from "./PanelHeading.js";
 
@@ -125,6 +133,7 @@ export function OptionsPanel({
   setPreset,
   options,
   setOptions,
+  reset,
   busy,
   books,
   start,
@@ -134,6 +143,8 @@ export function OptionsPanel({
   setPreset: (preset: Preset) => void;
   options: UiOptions;
   setOptions: (options: UiOptions) => void;
+  /** Goes back to the default preset and options. */
+  reset: () => void;
   busy: boolean;
   /** Number of selected books; the options apply to all of them. */
   books: number;
@@ -142,6 +153,8 @@ export function OptionsPanel({
 }): ReactNode {
   const allowed = (name: keyof UiOptions) => isAllowed(name, preset);
   const change = (changed: Partial<UiOptions>) => setOptions({ ...options, ...changed });
+  // Only what the panel shows: an option hidden by the preset has no effect.
+  const customized = preset !== DEFAULT_PRESET || optionsQuery(allowedOptions(options, preset));
   return (
     <section className="border-t p-6 sm:p-8 md:border-t-0 md:border-l">
       <PanelHeading number="02">{t("yourPreset")}</PanelHeading>
@@ -253,6 +266,24 @@ export function OptionsPanel({
         <Alert className="mt-3 border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200">
           <AlertDescription className="text-xs">{t("authorNote")}</AlertDescription>
         </Alert>
+      )}
+      {customized && (
+        <p className="mt-4 text-[11px] leading-relaxed text-muted-foreground">
+          {t("settingsKept")}{" "}
+          <button
+            id="reset"
+            type="button"
+            className="text-foreground underline underline-offset-4 disabled:opacity-60"
+            disabled={busy}
+            onClick={() => {
+              reset();
+              // This button goes away: keep the keyboard focus in the panel.
+              document.getElementById("preset-" + DEFAULT_PRESET)?.focus({ preventScroll: true });
+            }}
+          >
+            {t("settingsReset")}
+          </button>
+        </p>
       )}
       <Button
         id="start"
