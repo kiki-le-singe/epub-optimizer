@@ -24,6 +24,28 @@ For a complete diagnosis, `analysisComplete` is true and `optimization.blocked` 
 
 Image reporting distinguishes `images.totalBytes` (uncompressed manifest image file bytes) from `images.compressedBytes` (the compressed ZIP payload of unique image resources). `images.archivePercent` uses compressed image bytes divided by the EPUB archive size, including ZIP overhead. Multiple manifest references to the same resource count once in the compressed share. When inspecting only an extracted directory without ZIP metadata, `compressedBytes` and `archivePercent` are `null`; uncompressed bytes are never presented as a percentage of compressed archive size.
 
+### Book Weight
+
+From version 3.33.0, a complete diagnosis shows where the bytes of the archive go, in
+the console and in the `weight` object of the JSON report:
+
+| Field           | Meaning                                                                                                                                                                                                |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `categories`    | `{ category, files, compressedBytes, bytes }` for each kind of file in the book, heaviest first. Categories are `images`, `fonts`, `media` (audio and video), `text`, `styles`, `scripts` and `other`. |
+| `overheadBytes` | Archive bytes that belong to no file: ZIP headers and directory. Added to the `compressedBytes` of all categories, it gives `archiveBytes`.                                                            |
+| `largest`       | The ten heaviest files as `{ path, category, compressedBytes, bytes }`. `path` is the path inside the archive.                                                                                         |
+
+Sizes are compared once compressed (`compressedBytes`), since that is what the file on
+disk contains; `bytes` is the size after extraction. The category comes from the media
+type declared in the manifest, or from the file extension when that type says nothing.
+Files that the manifest does not declare are counted too. `weight` is `null` when the
+archive sizes are unavailable or inconsistent.
+
+Two hints use these figures, from 20% of the archive: `media-heavy`, because audio and
+video are never changed, and `font-heavy`, because fonts are only reduced with the
+experimental [`--fonts`](CLI.md#font-subsetting) option. The second one is left out for
+books with protected fonts, which are always preserved.
+
 ### Accessibility Checks
 
 A complete diagnosis also includes an `accessibility` object and a console section.

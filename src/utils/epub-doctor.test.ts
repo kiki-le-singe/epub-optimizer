@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import fs from "fs-extra";
+import { randomBytes } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import sharp from "sharp";
@@ -84,6 +85,7 @@ describe("EPUB doctor", () => {
     if (!report.analysisComplete) throw new Error("Expected a complete diagnosis");
     expect(report.optimization.blocked).toBe(false);
     expect(report.images.archivePercent).toBeNull();
+    expect(report.weight).toBeNull();
     expect(report.opf).toMatchObject({
       path: "OPS/content.opf",
       version: "3.0",
@@ -364,7 +366,52 @@ describe("EPUB doctor", () => {
     expect(report.images.compressedBytes).toBe(imageBytes);
     expect(report.images.archivePercent).toBeCloseTo((imageBytes / report.archiveBytes) * 100);
     expect(report.images.archivePercent).toBeLessThanOrEqual(100);
+    const weight = report.weight!;
+    expect(weight.categories.find(({ category }) => category === "images")).toMatchObject({
+      files: 3,
+      compressedBytes: imageBytes,
+    });
+    expect(
+      weight.categories.reduce((sum, entry) => sum + entry.compressedBytes, weight.overheadBytes)
+    ).toBe(report.archiveBytes);
+    expect(weight.largest[0]?.path).toMatch(/^OPS\/images\/[ab]\/photo\.png$/);
     expect(await fs.readFile(archive)).toEqual(inputBefore);
+  });
+
+  it("says when fonts, audio or video weigh a lot, except for protected fonts", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const root = await createExtractedFixture();
+    const opf = path.join(root, "OPS/content.opf");
+    await fs.writeFile(
+      opf,
+      (await fs.readFile(opf, "utf8")).replace(
+        "</manifest>",
+        '<item id="font" href="body.bin" media-type="font/ttf"/><item id="sound" href="intro.mp3" media-type="audio/mpeg"/></manifest>'
+      )
+    );
+    await fs.writeFile(path.join(root, "OPS/body.bin"), randomBytes(400_000));
+    await fs.writeFile(path.join(root, "OPS/intro.mp3"), randomBytes(300_000));
+    const archiveDir = await fs.mkdtemp(path.join(os.tmpdir(), "epub-doctor-heavy-"));
+    tempDirs.push(archiveDir);
+    const codes = async (name: string) => {
+      const archive = path.join(archiveDir, name);
+      await compressEPUB(archive, root);
+      return (await runDoctor({ input: archive })).risks.map((risk) => risk.code);
+    };
+    expect(await codes("plain.epub")).toEqual(
+      expect.arrayContaining(["media-heavy", "font-heavy"])
+    );
+    const printed = log.mock.calls.flat().join("\n");
+    expect(printed).toMatch(/- Fonts: 391 KB \(\d+\.\d%\), 1 file\(s\)/);
+    expect(printed).toContain("Heaviest files:\n- OPS/body.bin: 391 KB");
+
+    await fs.writeFile(
+      path.join(root, "META-INF/encryption.xml"),
+      '<encryption><EncryptionMethod Algorithm="http://www.idpf.org/2008/embedding"/><CipherReference URI="OPS/body.bin"/></encryption>'
+    );
+    const protectedCodes = await codes("protected.epub");
+    expect(protectedCodes).toContain("media-heavy");
+    expect(protectedCodes).not.toContain("font-heavy");
   });
 
   it("writes a structured blocked diagnosis even when the OPF contains an internal DTD", async () => {

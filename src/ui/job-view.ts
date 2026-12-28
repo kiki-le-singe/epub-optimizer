@@ -4,7 +4,7 @@ import type { UiOptions } from "./options.js";
 import type { UiKey } from "./translations.js";
 import type { UiDiagnosis, UiMode, UiSummary, UiValidation } from "./worker.js";
 
-/** What the page knows about a book: no path, and no name taken from inside the book. */
+/** What the page knows about a book: no path, and no text from the book but a few file names. */
 export interface JobView extends Partial<UiOptions> {
   id: string;
   name: string;

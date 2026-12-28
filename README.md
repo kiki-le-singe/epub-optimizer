@@ -80,14 +80,14 @@ process. Memory depends mainly on image dimensions and
 
 ```bash
 docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD:/epub-files" \
-  boopykiki/epub-optimizer:3.31.0 \
+  boopykiki/epub-optimizer:3.32.0 \
   -i YourBook.epub -o YourBook-optimized.epub --strict --clean
 ```
 
 This command uses a macOS/Linux shell and runs with your host UID/GID so the output folder stays writable.
 The image ships Node.js, Java, and EPUBCheck pre-installed and supports amd64 and arm64 (Apple Silicon).
 It is published on [Docker Hub](https://hub.docker.com/r/boopykiki/epub-optimizer)
-and GHCR (`ghcr.io/kiki-le-singe/epub-optimizer:3.31.0`). Both registries serve the
+and GHCR (`ghcr.io/kiki-le-singe/epub-optimizer:3.32.0`). Both registries serve the
 same tested release digest. No npm, Java or EPUBCheck installation is needed on
 the host when using Docker. For a background drop folder, see [Docker / NAS setup](docs/NAS.md).
 
@@ -133,12 +133,12 @@ docker compose run --rm optimizer \
 
 The local browser interface supports one or several EPUBs, three presets, progress,
 cancellation, strict EPUBCheck validation, and EPUB/HTML/JSON downloads. It can also
-analyze a book without changing it, with optimization hints and accessibility checks,
+analyze a book without changing it (what takes up space, optimization hints and accessibility checks),
 aim for a maximum file size, and optionally convert images to WebP or to black and
 white. It offers French, English, Italian, Spanish and German, with light, dark and
 system themes.
-Language and theme choices are remembered by your browser; they do not change the
-book's language.
+Your browser remembers the language, the theme, the preset and the options; the language
+choice does not change the book's language.
 
 This interface is included from version 3.17.0. Published npm packages and Docker
 images for **3.16.1 and earlier do not include it**.
@@ -192,6 +192,7 @@ See [the local interface guide](docs/LOCAL-UI.md) for requirements, limits and s
 - **Balanced, lossless, and author presets**
 - Strict failure mode, per-step profiling, and JSON run reports
 - Non-destructive doctor/inspect mode for OPF, navigation, internal reference, image weight, and optimization-risk summaries
+- **What takes up space in a book**: doctor mode and the local interface show the share of images, fonts, audio and video, text and other files, and name the heaviest files. See [Book Weight](docs/REPORTS.md#book-weight).
 - **Accessibility checks in doctor mode**: missing image text alternatives, document languages, EPUB Accessibility metadata and page navigation. See [Accessibility Checks](docs/REPORTS.md#accessibility-checks).
 - Archive extraction limits, zip-slip and symlink rejection, and safe OPF/manifest/navigation path resolution
 - **Graceful handling of special EPUBs**: detects `META-INF/encryption.xml` and refuses DRM-encrypted books instead of silently corrupting them, while still optimizing books whose only encrypted resources are fonts (the fonts are left byte-for-byte intact)
