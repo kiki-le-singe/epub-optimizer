@@ -31,6 +31,9 @@ const en = {
   checkFailed: "The new versions could not be checked",
   checkFailedDetail: "Check your internet connection, then try again.",
   startFailed: "EPUB Optimizer could not start",
+  chooseBooks: "Choose the folder that contains your books",
+  chooseResults: "Choose where the optimized books go",
+  choose: "Choose",
 };
 
 export type DesktopTexts = typeof en;
@@ -68,6 +71,9 @@ const texts: Record<UiLanguage, DesktopTexts> = {
     checkFailed: "Impossible de rechercher une nouvelle version",
     checkFailedDetail: "Vérifiez votre connexion internet, puis réessayez.",
     startFailed: "EPUB Optimizer n’a pas pu démarrer",
+    chooseBooks: "Choisissez le dossier qui contient vos livres",
+    chooseResults: "Choisissez où ranger les livres optimisés",
+    choose: "Choisir",
   },
   it: {
     about: "Informazioni su EPUB Optimizer",
@@ -100,6 +106,9 @@ const texts: Record<UiLanguage, DesktopTexts> = {
     checkFailed: "Impossibile cercare una nuova versione",
     checkFailedDetail: "Controlla la connessione a internet, poi riprova.",
     startFailed: "Impossibile avviare EPUB Optimizer",
+    chooseBooks: "Scegli la cartella che contiene i tuoi libri",
+    chooseResults: "Scegli dove mettere i libri ottimizzati",
+    choose: "Scegli",
   },
   es: {
     about: "Acerca de EPUB Optimizer",
@@ -132,6 +141,9 @@ const texts: Record<UiLanguage, DesktopTexts> = {
     checkFailed: "No se ha podido buscar una versión nueva",
     checkFailedDetail: "Compruebe la conexión a internet y vuelva a intentarlo.",
     startFailed: "No se ha podido iniciar EPUB Optimizer",
+    chooseBooks: "Elige la carpeta que contiene tus libros",
+    chooseResults: "Elige dónde guardar los libros optimizados",
+    choose: "Elegir",
   },
   de: {
     about: "Über EPUB Optimizer",
@@ -164,6 +176,9 @@ const texts: Record<UiLanguage, DesktopTexts> = {
     checkFailed: "Die Suche nach einer neuen Version ist fehlgeschlagen",
     checkFailedDetail: "Prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut.",
     startFailed: "EPUB Optimizer konnte nicht gestartet werden",
+    chooseBooks: "Wähle den Ordner mit deinen Büchern",
+    chooseResults: "Wähle, wohin die optimierten Bücher kommen",
+    choose: "Auswählen",
   },
 };
 

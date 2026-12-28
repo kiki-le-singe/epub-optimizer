@@ -28,7 +28,9 @@ Outputs are named `<original-stem>-optimized.epub`. Per-book JSON reports are al
 
 The entire path plan is checked before processing: input/output/report aliases, hard links, duplicate target names and file/parent collisions are rejected. EPUB input symlinks and symbolic-link directory roots are refused. Use a distinct output directory. Do not combine `--batch` with explicit `--input`, `--output`, `--temp`, or doctor mode. Empty directories fail without creating outputs. Each book receives a unique system temporary directory; successful extraction directories are removed unless `--no-clean` is given, while failed runs keep their diagnostics.
 
-The exported `runBatch(args)` API returns the structured summary without setting a process exit code. Pass resolved options, including `batch` and `outputDir`; use `optimizeEPUB(args)` for single-book calls.
+The exported `runBatch(args)` API returns the structured summary without setting a process exit code. Pass resolved options, including `batch` and `outputDir`; use `optimizeEPUB(args)` for single-book calls. From version 3.34.0, `runBatch(args, { onBook, signal })` also calls `onBook` when each book starts and ends, with its file name, state, sizes and error. Once `signal` is aborted, no other book starts; the call rejects when the running ones have ended.
+
+From version 3.34.0, the `._` companion files that macOS writes beside books on external drives are ignored.
 
 ## Background Docker watcher
 

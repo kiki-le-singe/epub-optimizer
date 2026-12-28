@@ -4,6 +4,7 @@ import { cleanup, render, screen, waitFor, within, fireEvent } from "@testing-li
 import userEvent from "@testing-library/user-event";
 import { App } from "./App.js";
 import { ApiError, request, upload, type Job } from "./lib/api.js";
+import type { FolderView } from "./lib/folder.js";
 import { NO_OPTIONS } from "../src/ui/options.js";
 
 vi.mock("./lib/api.js", async (importOriginal) => ({
@@ -1168,4 +1169,142 @@ it("compares changed images on request, least faithful first, without book names
   expect(screen.getByText("Fidelity: 0.97 (1 = identical)")).toBeTruthy();
   expect(screen.getAllByText(/^Before · 2 KiB$/)).toHaveLength(2);
   expect(screen.getAllByText(/^After · 0.5 KiB$/)).toHaveLength(2);
+});
+
+it("hides the folder button in a browser", async () => {
+  show();
+  await waitFor(() => expect(requestMock).toHaveBeenCalledWith("private-session", "/api/jobs"));
+  expect(screen.queryByRole("button", { name: "Choose a folder" })).toBeNull();
+  expect(requestMock).not.toHaveBeenCalledWith("private-session", "/api/folder");
+});
+it("optimizes a whole folder, asks before replacing results and details every book", async () => {
+  const user = userEvent.setup();
+  const chosen: FolderView = {
+    input: "~/Books",
+    output: "~/Books/optimized",
+    replaces: true,
+    state: "ready",
+    books: [
+      { name: "a.epub", bytes: 2097152, state: "waiting" },
+      { name: "b.epub", bytes: 2097152, state: "waiting" },
+      { name: "c.epub", bytes: 1048576, state: "waiting" },
+    ],
+  };
+  let folder: FolderView | null = null;
+  const actions: string[] = [];
+  requestMock.mockImplementation(async (_token, url) => {
+    if (url === "/api/jobs") return [];
+    const action = url.slice("/api/folder/".length);
+    if (action) actions.push(action);
+    if (action === "input") folder = chosen;
+    else if (action === "output") folder = { ...chosen, output: "~/Results", replaces: false };
+    else if (action === "forget") folder = null;
+    else if (action === "cancel") folder = { ...folder!, state: "cancelling" };
+    else if (action.startsWith("start")) {
+      if (!action.includes("replace=1") && folder!.replaces)
+        throw new ApiError("Existing results.", "folderExisting");
+      folder = {
+        ...folder!,
+        state: "running",
+        books: [
+          { ...chosen.books[0]!, state: "success", outputBytes: 1048576 },
+          { ...chosen.books[1]!, state: "running" },
+          chosen.books[2]!,
+        ],
+      };
+    }
+    return folder;
+  });
+  render(<App token="private-session" maxUpload={2 * 1024 ** 3} folders />);
+  expect(screen.getByText("Up to 20 books · 2 GiB maximum each")).toBeTruthy();
+  await choose(user);
+  await user.click(screen.getByRole("button", { name: "Choose a folder" }));
+  // The folder takes the place of the book.
+  expect(await screen.findByText("~/Books")).toBeTruthy();
+  expect(screen.queryByText("book.epub")).toBeNull();
+  expect(screen.getByText("3 EPUBs · 5 MiB · Without subfolders")).toBeTruthy();
+  // The limits of a series do not apply, and the results are not temporary.
+  expect(screen.queryByText(/^Up to 20 books/)).toBeNull();
+  expect(screen.getByText(/the results stay in their folder/)).toBeTruthy();
+  expect(screen.getByText("~/Books/optimized")).toBeTruthy();
+  expect(
+    screen.getByRole<HTMLButtonElement>("button", { name: "Analyze without changes" }).disabled
+  ).toBe(true);
+
+  const start = screen.getByRole("button", { name: "Optimize the whole folder" });
+  await user.click(start);
+  expect(await screen.findByText(/already contains files with the same names/)).toBeTruthy();
+  await user.selectOptions(screen.getByLabelText("Books processed at the same time"), "3");
+  await user.click(screen.getByRole("checkbox", { name: "Replace the existing results" }));
+  await user.click(start);
+  expect(await screen.findByText("Books processed: 1 of 3")).toBeTruthy();
+  expect(actions.at(-1)).toMatch(/^start\?preset=balanced&jobs=3&replace=1/);
+  expect(uploadMock).not.toHaveBeenCalled();
+  expect(screen.queryByText(/already contains files with the same names/)).toBeNull();
+  const card = within(document.getElementById("folder")!);
+  expect(card.getByText("2 MiB → 1 MiB (−50 %)")).toBeTruthy();
+  expect(card.getByText("Waiting")).toBeTruthy();
+  for (const name of ["Choose EPUBs", "Choose a folder", "Remove the folder", "Change"])
+    expect(screen.getByRole<HTMLButtonElement>("button", { name }).disabled, name).toBe(true);
+  // Closing the application now would stop the books: it must ask.
+  const closing = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(closing);
+  expect(closing.defaultPrevented).toBe(true);
+
+  await user.click(card.getByRole("button", { name: "Stop" }));
+  expect(actions.at(-1)).toBe("cancel");
+  folder = {
+    ...chosen,
+    state: "failed",
+    books: [
+      { ...chosen.books[0]!, state: "success", outputBytes: 1048576 },
+      { ...chosen.books[1]!, state: "success", outputBytes: 1048576 },
+      { ...chosen.books[2]!, state: "failed", error: "Too slow", errorCode: "timeout" },
+    ],
+  };
+  expect(await card.findByText(/^Books not optimized: 1\./, {}, { timeout: 3000 })).toBeTruthy();
+  expect(card.getByText("The processing time limit was exceeded.")).toBeTruthy();
+  expect(card.getByText("Total size: 4 MiB → 2 MiB (−50 %)")).toBeTruthy();
+  const closed = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(closed);
+  expect(closed.defaultPrevented).toBe(false);
+  await user.click(card.getByRole("button", { name: "Open the results folder" }));
+  expect(actions.at(-1)).toBe("reveal");
+  // The accepted replacement was for that run only.
+  expect(
+    screen.getByRole<HTMLInputElement>("checkbox", { name: "Replace the existing results" }).checked
+  ).toBe(false);
+
+  await user.click(screen.getByRole("button", { name: "Change" }));
+  expect(await screen.findByText("~/Results")).toBeTruthy();
+  expect(screen.queryByRole("checkbox", { name: "Replace the existing results" })).toBeNull();
+  await choose(user);
+  await waitFor(() => expect(screen.queryByText("~/Results")).toBeNull());
+  expect(actions.at(-1)).toBe("forget");
+  expect(screen.getByText("book.epub")).toBeTruthy();
+});
+it("finds a finished folder again after a reload, and keeps the book when the dialog is cancelled", async () => {
+  const user = userEvent.setup();
+  let folder: FolderView | null = {
+    input: "~/Books",
+    output: "~/Books/optimized",
+    replaces: true,
+    state: "cancelled",
+    books: [
+      { name: "a.epub", bytes: 10, state: "success", outputBytes: 9 },
+      { name: "b.epub", bytes: 10, state: "skipped" },
+    ],
+  };
+  requestMock.mockImplementation(async (_token, url) => {
+    if (url === "/api/folder/forget") folder = null;
+    return url === "/api/jobs" ? [] : folder;
+  });
+  render(<App token="private-session" maxUpload={1024 * 1024} folders />);
+  expect(await screen.findByText(/^Processing stopped\./)).toBeTruthy();
+  expect(screen.getByText("Not processed")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Remove the folder" }));
+  await waitFor(() => expect(document.getElementById("folder")).toBeNull());
+  await choose(user);
+  await user.click(screen.getByRole("button", { name: "Choose a folder" }));
+  expect(screen.getByText("book.epub")).toBeTruthy();
 });

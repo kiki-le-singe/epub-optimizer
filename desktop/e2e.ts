@@ -26,6 +26,8 @@ const book = path.join(root, "Livre d’essai.epub");
 const secondBook = path.join(root, "Deuxième livre.epub");
 const fontBook = path.join(root, "Polices.epub");
 const savedBook = path.join(root, "saved.epub");
+const folder = path.join(root, "Mes livres");
+const shelf = path.join(root, "Résultats");
 const log = path.join(root, "application.log");
 
 async function waitFor<T>(
@@ -138,6 +140,13 @@ async function start(): Promise<Running> {
     globalThis.questions = [];
     globalThis.answer = 1;
     globalThis.opened = [];
+    globalThis.chosen = [];
+    globalThis.revealed = [];
+    dialog.showOpenDialog = async (_window, options) => {
+      const directory = chosen.shift();
+      return { canceled: !directory, filePaths: directory ? [directory] : [] };
+    };
+    shell.openPath = async (directory) => { revealed.push(directory); return ""; };
     dialog.showMessageBox = async (_window, options) => {
       questions.push(options.message);
       return { response: answer, checkboxChecked: false };
@@ -320,6 +329,79 @@ async function checkUpdates(): Promise<void> {
   console.log("✓ announces a new version and opens its page");
 }
 
+interface Folder {
+  state: string;
+  output: string;
+  books: Array<{ name: string; state: string; bytes: number; outputBytes?: number }>;
+}
+
+/** The same work as "--batch" on the command line, with the folder dialogs of the system. */
+async function checkFolder(): Promise<void> {
+  const app = await start();
+  const current = (): Promise<Folder | null> =>
+    app.page.run(`fetch("/api/folder").then((answer) => answer.json())`);
+  const choose = async (label: string, directory: string, shown: string): Promise<void> => {
+    await app.main.run(`chosen.push(${JSON.stringify(directory)}); undefined`);
+    await click(app, label);
+    await waitFor(
+      () => app.page.run<boolean>(`document.body.innerText.includes(${JSON.stringify(shown)})`),
+      `the folder was not chosen: ${shown}`
+    );
+  };
+  await choose("Choisir un dossier", folder, "3 EPUB ·");
+  await choose("Changer", shelf, "Résultats");
+  await click(app, "Optimiser tout le dossier");
+  const done = await waitFor(async () => {
+    const now = await current();
+    return now && !["ready", "running"].includes(now.state) ? now : undefined;
+  }, "the folder was not processed");
+  // A file that is not a book does not stop the others.
+  assert.deepEqual(
+    done.books.map(({ name, state }) => `${name} ${state}`),
+    ["Abîmé.epub failed", "Polices.epub success", "Un.epub success"]
+  );
+  assert.equal(done.state, "failed");
+  assert.deepEqual((await fs.readdir(shelf)).sort(), [
+    "Polices-optimized.epub",
+    "Un-optimized.epub",
+    "batch-report.html",
+    "batch-report.json",
+    "reports",
+  ]);
+  for (const { name, outputBytes } of done.books.slice(1)) {
+    const { size } = await fs.stat(path.join(shelf, name.replace(".epub", "-optimized.epub")));
+    assert.equal(size, outputBytes);
+  }
+  await waitFor(
+    () => app.page.run<boolean>(`document.body.innerText.includes("Livres non optimisés")`),
+    "the end of the folder is not shown"
+  );
+  await click(app, "Ouvrir le dossier des résultats");
+  assert.deepEqual(await waitFor(() => app.main.run<string[]>("revealed"), "not shown"), [shelf]);
+  console.log("✓ optimizes a whole folder into the chosen one");
+
+  // Earlier results stay as they are when the application closes in the middle of a folder.
+  await app.page.run(`document.getElementById("folder-replace").click()`);
+  await delay(200);
+  await click(app, "Optimiser tout le dossier");
+  await waitFor(async () => (await current())?.state === "running", "the folder did not start");
+  await waitFor(
+    () => app.page.run<boolean>(`document.getElementById("folder").innerText.includes("Arrêter")`),
+    "the page does not follow the folder"
+  );
+  await quit(app);
+  await waitFor(async () => (await questions(app)).length === 1, "no question while working");
+  await app.main.run(`globalThis.answer = 0; undefined`);
+  await quit(app);
+  await expectClosed(app);
+  const left = (await fs.readdir(shelf)).filter((name) => name.startsWith("."));
+  assert.deepEqual(left, [], "Unfinished files were left in the results folder.");
+  for (const name of ["Polices-optimized.epub", "Un-optimized.epub"])
+    assert.ok((await fs.stat(path.join(shelf, name))).size > 0, `${name} was lost.`);
+  assert.equal((await fs.readdir(folder)).length, 3, "The folder of books was changed.");
+  console.log("✓ stops cleanly in the middle of a folder, and keeps the earlier results");
+}
+
 /** A book that is being processed must not leave Java or files behind. */
 async function checkInterruption(): Promise<void> {
   const app = await start();
@@ -348,9 +430,15 @@ try {
   const fonts = path.join(root, "fonts");
   await createFontFixture(fonts);
   await createEpub(fontBook, fonts);
+  await fs.mkdir(folder);
+  await fs.mkdir(shelf);
+  await fs.copyFile(book, path.join(folder, "Un.epub"));
+  await fs.copyFile(fontBook, path.join(folder, "Polices.epub"));
+  await fs.writeFile(path.join(folder, "Abîmé.epub"), "not a book");
   await checkFirstVisit();
   await checkBook();
   await checkAdvancedSettings();
+  await checkFolder();
   await checkSeries();
   await checkUpdates();
   await checkInterruption();

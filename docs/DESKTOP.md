@@ -61,9 +61,33 @@ adds a few things:
   on the book, then **Open With**. Several books can be dropped together. They are selected, and
   you start the optimization. If a book is being processed, they wait for it to finish.
   Double-clicking a book still opens your usual reading application.
+- **Optimize a whole folder** with **Choose a folder**, as explained [below](#a-whole-folder).
 - **Save the result** where you want: the Downloads folder is suggested.
-- **Close the window** to quit. The application asks first if a book is still being processed or if
-  an optimized book was not saved, because closing removes them.
+- **Open larger books**: up to 2 GiB each, instead of 256 MiB in a browser.
+- **Close the window** to quit. The application asks first if a book or a folder is still being
+  processed or if an optimized book was not saved, because closing removes them.
+
+### A whole folder
+
+**Choose a folder** opens the usual macOS dialog. The application then processes every EPUB placed
+directly in this folder, without a limit on their number; it does not read the subfolders. Your
+original books never change.
+
+- **Results folder**: the optimized books are written there as soon as each one is ready, so there is
+  nothing to download. The application suggests a new folder named `optimized` inside the
+  chosen one; **Change** selects another.
+- Each result is named after its book: `Title.epub` becomes `Title-optimized.epub`. The same folder
+  receives a summary, `batch-report.html`, and one report per book in `reports`.
+- **Replace the existing results** appears when files with these names are already there. Without
+  it, nothing starts and nothing is replaced.
+- **Books processed at the same time** goes from 1 to 4. More is faster but needs more memory.
+- The preset and all the settings of the page apply to every book. A book that fails does not stop
+  the others: the list shows the reason. The maximum time of the advanced settings applies to each
+  book, not to the whole folder.
+- **Stop** keeps the books already finished and removes the unfinished one. An earlier result that
+  was being replaced stays in place.
+
+The results are those of [`--batch` on the command line](WATCH.md#batch-optimization).
 
 ## New versions
 
