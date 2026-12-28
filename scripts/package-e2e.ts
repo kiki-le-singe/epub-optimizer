@@ -155,6 +155,8 @@ async function main(): Promise<void> {
       "scripts/install-epubcheck.sh",
       "dist/ui-assets/app.js",
       "dist/ui-assets/app.css",
+      // Licenses of the libraries bundled in the interface.
+      "dist/ui-assets/licenses.md",
       "ui/SHADCN-LICENSE.md",
     ];
     for (const name of required)
@@ -162,7 +164,7 @@ async function main(): Promise<void> {
     for (const entry of entries) {
       assert.ok(!entry.includes("..") && !entry.startsWith("/"), `Unsafe archive entry: ${entry}`);
       assert.ok(
-        /^package\/(?:package\.json|README\.md|LICENSE|ui\/SHADCN-LICENSE\.md|scripts\/install-epubcheck\.sh|dist\/.+\.(?:js|css|d\.ts))$/.test(
+        /^package\/(?:package\.json|README\.md|LICENSE|ui\/SHADCN-LICENSE\.md|scripts\/install-epubcheck\.sh|dist\/ui-assets\/licenses\.md|dist\/.+\.(?:js|css|d\.ts))$/.test(
           entry
         ),
         `Unexpected packaged file: ${entry}`

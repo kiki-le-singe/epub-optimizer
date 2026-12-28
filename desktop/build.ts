@@ -48,7 +48,11 @@ async function prepareApp(): Promise<void> {
   const main = "dist/desktop/main.js";
   await fs.writeFile(
     path.join(appFiles, "package.json"),
-    JSON.stringify({ name, version, description, author, license, type, main }, null, 2)
+    JSON.stringify(
+      { name, productName: NAME, version, description, author, license, type, main },
+      null,
+      2
+    )
   );
 }
 

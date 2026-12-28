@@ -6,6 +6,9 @@ in the browser. Vite bundles all browser dependencies into local assets during
 `pnpm build`; no CDN or development server is required at runtime. No external fonts,
 analytics or account are required.
 
+On a Mac with an Apple chip, the [macOS application](DESKTOP.md) gives you this interface without
+Docker, Node.js or Java.
+
 ## Start with Docker
 
 Use Docker with Compose 2.24.4 or newer. From this source checkout:

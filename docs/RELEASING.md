@@ -33,13 +33,14 @@ The App token is explicitly restricted to `kiki-le-singe/epub-optimizer`, limite
 
 ## Build and validate
 
-CI and Release call the same production audit, quality and Docker workflows:
+CI and Release call the same production audit, quality, Docker and macOS workflows:
 
 - `pnpm audit --prod` checks the committed lockfile without installing dependencies or executing their scripts. Every CI run audits the same ref as the quality and Docker jobs; **Required CI** fails if the audit fails, is cancelled or is skipped. Release audits its source commit before building candidate images or creating/resuming a draft, including retries that reuse an existing image record. Audit findings and registry/network errors block the operation; no severity filter is applied, and only the advisories listed in [Audit exceptions](#audit-exceptions) are ignored. The audit also remains available manually and runs weekly on the default branch.
 - Node 22 and 24: frozen dependency installation, compilation, tests and coverage thresholds, installed-package checks, and EPUBCheck E2E. Lint, formatting and TypeScript checks run once on Node 24.
 - The installed-package check creates a local tarball (never an npm publication), installs its production dependencies without lifecycle scripts in a separate temporary consumer, audits that consumer, compiles a strict TypeScript client and exercises the installed CLI/API with the pinned external validator. This consumer has its own temporary lockfile: repository overrides and development dependencies are not inherited, only the [audit exceptions](#audit-exceptions). Network, audit or package failures block quality checks. Only generated EPUB fixtures are used, and the package-test log is retained with quality diagnostics.
 - The Node 24 job verifies that checkout authentication remains available in a temporary linked worktree, as used by release preparation and branch synchronization. It checks the local Git configuration without printing credentials or making an authenticated network request.
 - Native Linux AMD64 and ARM64 runners: image build, all eight Docker/Compose E2E workflows (including opt-in font subsetting), and a Trivy scan of OS and application packages, including Java dependencies that the scanner detects.
+- Native macOS ARM64 runner: the [macOS application](DESKTOP.md) is built with the latest Eclipse Temurin 21, packed into its installer, then tested from that installer with a generated book (`pnpm test:desktop`).
 - Docker layers are cached per architecture with the GitHub Actions cache backend. Cache restoration is an optimization, not a correctness dependency. A failure to save the cache does not fail the build either; the image is still tested and scanned.
 - The runtime and `jre` stages are rebuilt without their layer cache so Debian security updates, including Debian's OpenJDK, are refreshed on every CI and release build. Dependency installation, compilation and the pinned EPUBCheck download still use their own stage caches. For a local security refresh, use `docker build --no-cache-filter jre,runtime --target runtime -t epub-optimizer .`.
 - The image is based on Debian 13 (trixie) and ships a Java runtime reduced with `jlink` to the modules EPUBCheck uses, built from Debian's `openjdk-21-jdk-headless` (the `JAVA_PACKAGE` build argument of the `jre` stage); it is about 200 MB smaller than Debian's full JRE. Trivy cannot see that runtime as a Debian package, so `scripts/check-image-java.ts` compares the package and version recorded in `/opt/java/debian-package` and `/opt/java/debian-package-version` with Debian's newest build for the pinned base, and fails the image job when it is older. Images before 3.22.0 (Debian 12, OpenJDK 17) cannot be compared with the Debian 13 base, so the check reports them as unknown. When updating EPUBCheck, recheck the module list in the `Dockerfile` with the `jdeps` command it shows.
@@ -78,7 +79,8 @@ The Release workflow assembles the tested architecture digests and creates:
 
 1. An annotated `vX.Y.Z` tag at the validated source commit.
 2. A draft GitHub release. Notes come from `release-notes/vX.Y.Z.md` when present; otherwise GitHub generates notes from the release history.
-3. A `release-image.json` release asset binding the source commit, version, repository, tested platform digests and final index digest.
+3. An `EPUB-Optimizer-mac-arm64.dmg` release asset: the macOS installer tested by the same run, checked against the source commit and its SHA-256. Its name never changes, so links to the latest release keep working.
+4. A `release-image.json` release asset binding the source commit, version, repository, tested platform digests and final index digest.
 
 **Neither `X.Y.Z` nor `latest` is updated at this stage.** Review the draft and publish it in GitHub. The **Publish release images and sync branches** workflow then verifies the record, promotes the same index to `X.Y.Z`, and updates `latest` only for a stable release with no newer published stable version. Allow this workflow to complete before announcing Docker availability.
 

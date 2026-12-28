@@ -7,6 +7,8 @@ with EPUBCheck. Start with `README.md` for an overview, `docs/CLI.md` for public
 commands and options, and `docs/RELEASING.md` for CI and release operations.
 
 - `src/`: application code, processors, utilities and colocated unit tests.
+- `desktop/`: macOS application (Electron window around the local interface), with its
+  own dependencies and lockfile.
 - `scripts/`: build tools, E2E fixtures and release automation.
 - `.github/workflows/`: shared quality checks, native Docker tests and releases.
 - `dist/`: generated output; change the TypeScript sources instead.
@@ -37,6 +39,8 @@ pnpm build
   first run `docker build --target runtime -t epub-optimizer .` to test current
   sources, or set `EPUB_OPTIMIZER_DOCKER_IMAGE` to the exact candidate image/digest
   being validated. Do not report an old local image as validation of new code.
+- After changes to `desktop/`, the local interface server or its worker, build and run
+  `pnpm test:desktop` on a Mac; see `docs/DEVELOPMENT.md`. Report it as unverified elsewhere.
 - For workflow changes, validate YAML with `actionlint` when available. Exercise
   release logic through `pnpm exec vitest run src/scripts/release-automation.test.ts`;
   reserve actual publication commands for an authorized release.
