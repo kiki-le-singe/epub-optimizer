@@ -18,6 +18,7 @@ const build = path.join(here, "build");
 const appFiles = path.join(build, "app");
 const java = path.join(build, "java");
 const licenses = path.join(build, "licenses");
+const commands = path.join(build, "bin");
 
 const run = (command: string, args: string[], cwd = root): void => {
   execFileSync(command, args, { cwd, stdio: "inherit" });
@@ -37,7 +38,7 @@ async function prepareApp(): Promise<void> {
   await copy(path.join(root, "dist"), path.join(appFiles, "dist"));
   run("pnpm", ["exec", "tsc", "-p", "desktop"]);
   await fs.mkdir(path.join(appFiles, "dist/desktop"));
-  for (const file of ["main", "open-books", "results", "texts", "updates"])
+  for (const file of ["main", "command", "open-books", "results", "texts", "updates"])
     await fs.copyFile(
       path.join(build, `compiled/desktop/${file}.js`),
       path.join(appFiles, `dist/desktop/${file}.js`)
@@ -173,7 +174,7 @@ async function assemble(icon: string, electronVersion: string): Promise<string> 
     asar: false,
     prune: false,
     icon,
-    extraResource: [java, licenses, path.join(root, "epubcheck")],
+    extraResource: [java, licenses, commands, path.join(root, "epubcheck")],
     // "Alternate": the reading application keeps opening books on a double click.
     extendInfo: {
       CFBundleDocumentTypes: [
@@ -235,6 +236,8 @@ await fs.rm(build, { recursive: true, force: true });
 await fs.mkdir(build);
 const [release, icon] = await Promise.all([prepareApp().then(prepareJava), prepareIcon()]);
 await prepareLicenses(release, electron);
+await fs.mkdir(commands);
+await fs.copyFile(path.join(here, "epub-optimizer.sh"), path.join(commands, "epub-optimizer"));
 const bundle = await assemble(icon, electron);
 sign(bundle);
 if (process.argv.includes("--app-only")) {

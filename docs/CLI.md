@@ -1,7 +1,8 @@
 # Command-line reference
 
 Every option of `epub-optimizer`, with the JSON configuration file, image settings and
-the typed Node.js API. For a first run, see the [README](../README.md#quick-start).
+the typed Node.js API. For a first run, see the [README](../README.md#quick-start). The
+[macOS application](DESKTOP.md#use-it-in-the-terminal) contains this command too.
 
 ## Modern Workflow
 

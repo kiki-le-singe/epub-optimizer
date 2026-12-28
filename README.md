@@ -135,7 +135,8 @@ docker compose run --rm optimizer \
 
 **[Download EPUB Optimizer for Mac](https://github.com/kiki-le-singe/epub-optimizer/releases/latest/download/EPUB-Optimizer-mac-arm64.dmg)**
 (about 200 MB), open the file and drag the application onto **Applications**. Java and EPUBCheck are
-included; no terminal, Docker or Node.js is needed.
+included; no terminal, Docker or Node.js is needed. It also offers the
+[`epub-optimizer` command](docs/DESKTOP.md#use-it-in-the-terminal) to those who want it.
 
 This early version is available from version 3.34.0, for Macs with an Apple chip (M1 or later) and
 macOS 13 or later. macOS blocks its first start because the project has no paid Apple membership:

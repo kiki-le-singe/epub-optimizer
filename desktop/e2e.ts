@@ -140,6 +140,7 @@ async function start(): Promise<Running> {
   await running.main.run(`(() => {
     const { dialog, session, shell } = require("electron");
     globalThis.questions = [];
+    globalThis.details = [];
     globalThis.answer = 1;
     globalThis.opened = [];
     globalThis.chosen = [];
@@ -151,6 +152,7 @@ async function start(): Promise<Running> {
     shell.openPath = async (directory) => { revealed.push(directory); return ""; };
     dialog.showMessageBox = async (_window, options) => {
       questions.push(options.message);
+      details.push(options.detail);
       return { response: answer, checkboxChecked: false };
     };
     shell.openExternal = async (url) => void opened.push(url);
@@ -526,6 +528,74 @@ async function checkWatch(): Promise<void> {
   console.log("✓ deletes the old versions of a watched book, and nothing else");
 }
 
+/** The command of the terminal, added in a folder of this test instead of /usr/local/bin. */
+async function checkCommand(): Promise<void> {
+  const app = await start();
+  const link = path.join(root, "bin", "epub-optimizer");
+  await fs.mkdir(path.dirname(link));
+  let asked = 0;
+  const press = async (installed: boolean, answer: number, expected: string[]): Promise<void> => {
+    await app.main.run(`(() => {
+      const { app, Menu } = require("electron");
+      app.isInApplicationsFolder = () => ${installed};
+      globalThis.answer = ${answer};
+      Menu.getApplicationMenu().getMenuItemById("command").click();
+    })()`);
+    asked += expected.length;
+    await waitFor(async () => (await questions(app)).length >= asked, `not asked: ${expected[0]}`);
+    assert.deepEqual((await questions(app)).slice(-expected.length), expected);
+  };
+  await app.main.run(`(() => {
+    const { join } = require("node:path");
+    const file = join(process.resourcesPath, "app/dist/desktop/command.js");
+    require(file).commandLink.path = ${JSON.stringify(link)};
+  })()`);
+  await press(false, 0, ["Placez d’abord EPUB Optimizer dans le dossier Applications"]);
+  await press(true, 1, ["Ajouter la commande epub-optimizer au terminal ?"]);
+  // Nothing goes further unless the application really uses the folder of this test.
+  const detail = await app.main.run<string>("details.at(-1)");
+  assert.ok(detail.includes(path.dirname(link)), detail);
+  await assert.rejects(fs.lstat(link));
+  await press(true, 0, [
+    "Ajouter la commande epub-optimizer au terminal ?",
+    "La commande epub-optimizer est prête",
+  ]);
+
+  const run = (...args: string[]) =>
+    spawnSync("epub-optimizer", args, {
+      cwd: root,
+      encoding: "utf8",
+      env: {
+        HOME: os.homedir(),
+        TMPDIR: temporary,
+        // An unusable Java on this computer changes nothing.
+        JAVA_HOME: "/nowhere",
+        PATH: `${path.dirname(link)}:/usr/bin:/bin`,
+      },
+    });
+  const version = await app.main.run<string>(`require("electron").app.getVersion()`);
+  assert.equal(run("--version").stdout.trim(), version);
+  assert.equal(run("missing.epub").status, 1);
+  const { status, stderr } = run(
+    ...["Polices.epub", "-o", "terminal.epub", "--fonts", "--strict", "--report-json", "t.json"]
+  );
+  assert.equal(status, 0, stderr);
+  const report = JSON.parse(await fs.readFile(path.join(root, "t.json"), "utf8"));
+  assert.equal(report.success, true);
+  assert.ok(
+    (await fs.stat(path.join(root, "terminal.epub"))).size < (await fs.stat(fontBook)).size
+  );
+
+  await press(true, 1, [
+    "La commande epub-optimizer est prête",
+    "La commande epub-optimizer a été retirée",
+  ]);
+  await assert.rejects(fs.lstat(link));
+  await quit(app);
+  await expectClosed(app);
+  console.log("✓ adds the command of the terminal, which works alone, then removes it");
+}
+
 /** A book that is being processed must not leave Java or files behind. */
 async function checkInterruption(): Promise<void> {
   const app = await start();
@@ -566,6 +636,7 @@ try {
   await checkWatch();
   await checkSeries();
   await checkUpdates();
+  await checkCommand();
   await checkInterruption();
 } catch (error) {
   // Only a generated book was opened: this output holds nothing private.
