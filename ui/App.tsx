@@ -290,6 +290,7 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
                 start={(mode) => {
                   void start(mode);
                 }}
+                language={language}
                 t={t}
               />
             </CardContent>

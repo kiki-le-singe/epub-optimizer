@@ -15,6 +15,7 @@ import {
 } from "./http.js";
 import { describeJob, JobStore, type Upload } from "./jobs.js";
 import { InvalidOption, readOptions, readSwitch } from "./options.js";
+import { resolveAuthorWorkflowConfig } from "../utils/author-workflow-config.js";
 import { uiHtml } from "./page.js";
 import type { runUiWorker, UiMode } from "./worker.js";
 
@@ -32,10 +33,17 @@ function readUploadQuery(
   const mode = query.get("mode") ?? "optimize";
   if (!MODES.includes(mode) || query.getAll("mode").length > 1)
     throw new HttpError(400, "unknownMode");
+  const options = readOptions(query, preset as Preset, mode === "optimize");
+  if (options.authorConfig !== undefined)
+    try {
+      resolveAuthorWorkflowConfig(JSON.parse(options.authorConfig));
+    } catch {
+      throw new HttpError(400, "authorConfigInvalid");
+    }
   return {
     preset: preset as Preset,
     mode: mode as UiMode,
-    options: readOptions(query, preset as Preset, mode === "optimize"),
+    options,
     keep: readSwitch(query, "keep"),
   };
 }

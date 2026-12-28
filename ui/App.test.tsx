@@ -4,6 +4,7 @@ import { cleanup, render, screen, waitFor, within, fireEvent } from "@testing-li
 import userEvent from "@testing-library/user-event";
 import { App } from "./App.js";
 import { ApiError, request, upload, type Job } from "./lib/api.js";
+import { NO_OPTIONS } from "../src/ui/options.js";
 
 vi.mock("./lib/api.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./lib/api.js")>()),
@@ -103,10 +104,7 @@ it("uploads the selected preset once, shows real progress, then exposes validate
     expect.any(Function),
     "optimize",
     {
-      webp: false,
-      grayscale: false,
-      cover: false,
-      png: false,
+      ...NO_OPTIONS,
       imageSize: undefined,
       targetSize: undefined,
     },
@@ -193,10 +191,7 @@ it("analyzes without optimizing and explains the diagnosis in the selected langu
     expect.any(Function),
     "inspect",
     {
-      webp: false,
-      grayscale: false,
-      cover: false,
-      png: false,
+      ...NO_OPTIONS,
       imageSize: undefined,
       targetSize: undefined,
     },
@@ -332,6 +327,135 @@ it.each(["not JSON", "null", "[]", '{"preset":"<b>","webp":"yes","imageSize":7}'
     expect(screen.queryByRole("button", { name: "Reset to defaults" })).toBeNull();
   }
 );
+it("sends any typed size, and never keeps a value outside the range", async () => {
+  const user = userEvent.setup();
+  show();
+  await choose(user);
+  const select = () => screen.getByRole<HTMLSelectElement>("combobox", { name: "Maximum size" });
+  const field = () => screen.queryByRole<HTMLInputElement>("spinbutton", { name: "Maximum size" });
+  const type = async (text: string) => {
+    await user.clear(field()!);
+    await user.type(field()!, text);
+  };
+  expect(field()).toBeNull();
+  await user.selectOptions(select(), "Other value…");
+  expect(field()!.value).toBe("20");
+  // One of the suggested sizes does not remove the field while typing.
+  await type("25");
+  expect(field()!.value).toBe("25");
+  await type("12.5");
+  expect(field()!.validity.valid).toBe(true);
+  for (const wrong of ["0", "12.55", "3000"]) {
+    await type(wrong);
+    expect(field()!.validationMessage, wrong).toContain("from 0.1 to 2000");
+    await user.tab();
+    expect(field()!.validity.valid).toBe(true);
+  }
+  await type("12.5");
+  uploadMock.mockResolvedValue({ ...success, targetSize: 12.5 });
+  serve({ ...success, targetSize: 12.5 });
+  await user.click(screen.getByRole("button", { name: "Optimize my EPUB" }));
+  expect(uploadMock.mock.lastCall![5]).toEqual({ ...NO_OPTIONS, targetSize: 12.5 });
+  await waitFor(() => expect(select().disabled).toBe(false));
+  expect(field()!.value).toBe("12.5");
+  await user.click(screen.getByRole("button", { name: "Reset to defaults" }));
+  expect(select().value).toBe("");
+  expect(field()).toBeNull();
+});
+it("offers the settings of the command line in the advanced part", async () => {
+  const user = userEvent.setup();
+  show();
+  await choose(user);
+  const advanced = document.getElementById("advanced") as HTMLDetailsElement;
+  expect(advanced.open).toBe(false);
+  await user.click(within(advanced).getByText("Advanced settings"));
+  const number = (name: string) => screen.getByRole("spinbutton", { name });
+  await user.type(number("JPEG image quality"), "85");
+  await user.type(number("PNG image quality"), "90");
+  await user.type(number("Minimum image fidelity"), "0.95");
+  await user.type(number("Images processed at the same time"), "4");
+  await user.type(number("Maximum time per book, in minutes"), "60");
+  await user.click(
+    screen.getByRole("checkbox", { name: "Background color for transparent PNG images" })
+  );
+  fireEvent.change(screen.getByLabelText("Background color"), { target: { value: "#FAFAFA" } });
+  await user.selectOptions(screen.getByLabelText("Load images while reading"), "Yes");
+  for (const name of [
+    "Make fonts lighter",
+    "Repair the pages of the book",
+    "Accept a book with warnings",
+  ])
+    await user.click(screen.getByRole("checkbox", { name }));
+  expect(within(advanced).getByText("(10)")).toBeTruthy();
+  expect(screen.getByText("Warnings are accepted, errors are not.")).toBeTruthy();
+  const chosen = {
+    ...NO_OPTIONS,
+    ...{ jpgQuality: 85, pngQuality: 90, minSsim: 0.95, concurrency: 4, minutes: 60 },
+    ...{ background: "#fafafa", lazyLoading: true, fonts: true, repair: true, warnings: true },
+  };
+  const job: Job = { ...success, ...chosen, summary: { ...success.summary!, warnings: 3 } };
+  uploadMock.mockResolvedValue(job);
+  serve(job);
+  await user.click(screen.getByRole("button", { name: "Optimize my EPUB" }));
+  expect(uploadMock.mock.lastCall![5]).toEqual(chosen);
+  // The result never claims that a book with warnings has none.
+  expect(await screen.findByText(/EPUBCheck: 0 errors, warnings: 3/)).toBeTruthy();
+  expect(screen.queryByText(/0 errors, 0 warnings/)).toBeNull();
+
+  // The color only serves the conversion to JPEG.
+  const convert = screen.getByLabelText<HTMLSelectElement>("Convert large PNG images to JPEG");
+  await waitFor(() => expect(convert.disabled).toBe(false));
+  await user.selectOptions(convert, "No");
+  expect(screen.queryByLabelText("Background color")).toBeNull();
+  await user.click(screen.getByRole("radio", { name: /Lossless/ }));
+  expect(screen.queryByRole("spinbutton", { name: "JPEG image quality" })).toBeNull();
+  expect(screen.queryByLabelText("Convert large PNG images to JPEG")).toBeNull();
+  expect(screen.getByRole("checkbox", { name: "Make fonts lighter" })).toBeTruthy();
+});
+it("reads the settings file of the author workflow, without keeping it for the next visit", async () => {
+  const user = userEvent.setup({ applyAccept: false });
+  const first = show();
+  const epub = await choose(user);
+  expect(document.getElementById("author-config")).toBeNull();
+  await user.click(screen.getByRole("radio", { name: /Author workflow/ }));
+  expect(screen.queryByRole("checkbox", { name: "Repair the pages of the book" })).toBeNull();
+  const field = () => document.getElementById("author-config") as HTMLInputElement;
+  const pick = (text: string) => user.upload(field(), new File([text], "author.json"));
+  const invalid = "This file is not a valid settings file.";
+  for (const wrong of ["not JSON", "[]", JSON.stringify({ summaryHref: "x".repeat(4000) })]) {
+    await pick(wrong);
+    expect((await screen.findByText(invalid)).role).toBe("alert");
+    expect(screen.getByRole("button", { name: "Choose the file" })).toBeTruthy();
+  }
+  const authorConfig = '{"summaryHref":"été.xhtml"}';
+  await pick(authorConfig);
+  const remove = () => screen.queryByRole("button", { name: "Remove the file" });
+  expect(await screen.findByText(/File in use/)).toBeTruthy();
+  await user.click(remove()!);
+  expect(screen.queryByText(/File in use/)).toBeNull();
+  await pick(authorConfig);
+  await waitFor(() => expect(remove()).toBeTruthy());
+  expect(screen.queryByText(invalid)).toBeNull();
+  await user.selectOptions(
+    screen.getByLabelText("Language of the labels added to the book"),
+    "English"
+  );
+  const job: Job = { ...success, preset: "author", labels: "en", authorConfig };
+  uploadMock.mockResolvedValue(job);
+  serve(job);
+  await user.click(screen.getByRole("button", { name: "Optimize my EPUB" }));
+  expect(uploadMock.mock.lastCall![1]).toBe(epub);
+  expect(uploadMock.mock.lastCall![5]).toEqual({ ...NO_OPTIONS, labels: "en", authorConfig });
+  expect(localStorage.getItem("epub-optimizer-settings")).not.toContain("summaryHref");
+  first.unmount();
+
+  serve();
+  show();
+  expect(remove()).toBeNull();
+  expect(
+    screen.getByLabelText<HTMLSelectElement>("Language of the labels added to the book").value
+  ).toBe("en");
+});
 it("offers PNG recompression with lossless images only", async () => {
   const user = userEvent.setup();
   show();
@@ -350,9 +474,7 @@ it("offers PNG recompression with lossless images only", async () => {
     expect.any(Function),
     "optimize",
     {
-      webp: false,
-      grayscale: false,
-      cover: false,
+      ...NO_OPTIONS,
       png: true,
       imageSize: undefined,
       targetSize: undefined,
@@ -369,10 +491,7 @@ it("offers PNG recompression with lossless images only", async () => {
     expect.any(Function),
     "optimize",
     {
-      webp: false,
-      grayscale: false,
-      cover: false,
-      png: false,
+      ...NO_OPTIONS,
       imageSize: undefined,
       targetSize: undefined,
     },
@@ -390,6 +509,7 @@ it("offers smaller or original image sizes except with lossless images", async (
     "Standard · up to 1600 px",
     "Reduced · up to 1200 px",
     "Original dimensions",
+    "Other value…",
   ]);
   for (const [label, imageSize] of [
     ["Reduced · up to 1200 px", 1200],
@@ -424,6 +544,7 @@ it("offers a maximum book size except with lossless images, and says whether it 
     "Up to 15 MB",
     "Up to 10 MB",
     "Up to 5 MB",
+    "Other value…",
   ]);
   const note = () => document.getElementById("target")?.textContent?.replaceAll("\u00a0", " ");
   const finish = async (
@@ -650,10 +771,8 @@ it("offers WebP conversion except with lossless images, and reports image fideli
     expect.any(Function),
     "optimize",
     {
+      ...NO_OPTIONS,
       webp: true,
-      grayscale: false,
-      cover: false,
-      png: false,
       imageSize: undefined,
       targetSize: undefined,
     },
@@ -951,10 +1070,8 @@ it("keeps the cover unchanged on request and checks a book with EPUBCheck only",
     expect.any(Function),
     "optimize",
     {
-      webp: false,
-      grayscale: false,
+      ...NO_OPTIONS,
       cover: true,
-      png: false,
       imageSize: undefined,
       targetSize: undefined,
     },
@@ -981,10 +1098,8 @@ it("keeps the cover unchanged on request and checks a book with EPUBCheck only",
     expect.any(Function),
     "validate",
     {
-      webp: false,
-      grayscale: false,
+      ...NO_OPTIONS,
       cover: true,
-      png: false,
       imageSize: undefined,
       targetSize: undefined,
     },

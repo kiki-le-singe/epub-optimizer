@@ -1674,8 +1674,6 @@ async function main(): Promise<void> {
   try {
     await createFixtureEpubStructure(fixtureDir);
     await createEpub(inputEpub, fixtureDir);
-    const uiOutput = await assertNativeUi(runDir, inputEpub, env);
-    await assertOptimizedOutput(uiOutput, path.join(runDir, "ui-output-check"));
     await assertWatchWorkflow(runDir, inputEpub, pipelinePath, env);
     await createAuthorFixtureEpubStructure(authorFixtureDir);
     await createEpub(authorInputEpub, authorFixtureDir);
@@ -1693,6 +1691,14 @@ async function main(): Promise<void> {
       coverNavClass: "toc-cover",
       sectionNavClass: "toc-section",
     });
+    const uiAuthor = {
+      input: configuredAuthorInputEpub,
+      config: authorConfigPath,
+      output: path.join(runDir, "ui-author-output.epub"),
+    };
+    const uiOutput = await assertNativeUi(runDir, inputEpub, env, undefined, uiAuthor);
+    await assertOptimizedOutput(uiOutput, path.join(runDir, "ui-output-check"));
+    await assertConfiguredAuthorOutput(uiAuthor.output, path.join(runDir, "ui-author-check"));
 
     await assertConcurrentDefaultsAndTimeout(runDir, inputEpub);
     await assertLocalizedWarnings(runDir, fixtureDir);

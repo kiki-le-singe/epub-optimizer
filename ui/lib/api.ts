@@ -1,5 +1,5 @@
 import type { Preset } from "../../src/types.js";
-import { NO_OPTIONS, optionsQuery, type UiOptions } from "../../src/ui/options.js";
+import { NO_OPTIONS, optionsQuery, timeLimit, type UiOptions } from "../../src/ui/options.js";
 import type { UiKey } from "../../src/ui/translations.js";
 import type { UiDiagnosis, UiMode } from "../../src/ui/worker.js";
 import type { JobView } from "../../src/ui/job-view.js";
@@ -36,7 +36,8 @@ export function upload(
   const query =
     "preset=" +
     preset +
-    (mode !== "optimize" ? "&mode=" + mode : optionsQuery(options)) +
+    (mode !== "optimize" ? "&mode=" + mode : "") +
+    optionsQuery(mode === "optimize" ? options : timeLimit(options)) +
     (keep ? "&keep=1" : "");
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
