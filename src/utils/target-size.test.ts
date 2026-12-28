@@ -63,15 +63,17 @@ describe("target size", () => {
 });
 
 describe("image limits to try", () => {
-  type Sizes = Record<number, number | "refused">;
+  type Sizes = Record<number, number | "refused"> & { side?: number; original?: number };
   /** Follows the tries of a book whose images, in megabytes, are given for each limit. */
   const follow = (targetBytes: number, images: Sizes[], first = 1600, longest = 3000) => {
     const version = (limit: number): BookVersion => {
       const entries = images.map((sizes, index) => {
         const size = sizes[limit]!;
-        // An image refused by the quality guard keeps its 20 MB original.
-        const bytes = size === "refused" ? 20 : size;
-        const image = { longest: limit || longest, bytes, guarded: size === "refused" };
+        const guarded = size === "refused";
+        // An image refused by the quality guard keeps its original file and dimensions.
+        const bytes = guarded ? (sizes.original ?? 20) : size;
+        const side = sizes.side ?? longest;
+        const image = { longest: guarded || !limit ? side : Math.min(limit, side), bytes, guarded };
         return [`image-${index}.jpg`, image] as const;
       });
       const outputBytes = entries.reduce((total, [, { bytes }]) => total + bytes, 0);
@@ -112,6 +114,19 @@ describe("image limits to try", () => {
     // 1000 pixels misses because of the guard, which says nothing about 1200 pixels.
     const uneven: Sizes = { 1600: 8.6, 1200: 4.4, 1000: "refused", 800: 2 };
     expect(follow(4.5, [uneven])).toEqual([1000, 1200]);
+  });
+
+  it("does not count on images barely larger than the limit to outweigh a refused one", () => {
+    const near: Sizes = { side: 850, 1600: 8, 1200: 8, 1000: 8, 800: 7 };
+    const detailed: Sizes = {
+      side: 1500,
+      original: 1.5,
+      1600: "refused",
+      1200: "refused",
+      1000: 0.2,
+    };
+    // 800 pixels gives 8.5 MB and 1000 pixels 8.2 MB.
+    expect(follow(8.3, [near, { ...detailed, 800: "refused" }])).toEqual([800, 1200, 1000]);
   });
 
   it("ignores a refused image that weighs little next to the others", () => {

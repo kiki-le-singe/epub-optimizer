@@ -100,19 +100,29 @@ function optimisticBytes({ outputBytes, images }: BookVersion, limit: number): n
 /**
  * Whether larger limits can only give a heavier book than `version`. Usually true, but the image
  * quality guard may keep an image, or encode it better, at one limit and not at another; an image
- * may also not get lighter than in the first version. Such images do not matter while they weigh
- * little next to the others, which grow by more than a quarter from one limit to the next.
+ * may also not get lighter than in the first version. The next limit could save all the bytes of
+ * such images: they must weigh little next to what the others would gain there.
  */
 function lighterThanLargerLimits(version: BookVersion, first: BookVersion): boolean {
-  let reduced = 0;
+  const limit = version.maxImageDim;
+  const next = Math.min(...IMAGE_LIMITS.filter((larger) => larger > limit));
+  let growth = 0;
   let stubborn = 0;
   for (const [file, before] of first.images) {
-    if (before.longest <= version.maxImageDim) continue;
+    if (before.longest <= limit) continue;
     const after = version.images.get(file);
-    if (after && !after.guarded && after.bytes < before.bytes) reduced += after.bytes;
-    else stubborn += after?.bytes ?? before.bytes;
+    if (!after || after.guarded || after.bytes >= before.bytes) {
+      stubborn += after?.bytes ?? before.bytes;
+    } else if (!before.guarded) {
+      // Between two known sizes, bytes follow a power of the image side. An image barely larger
+      // than the limit hardly grows.
+      const step = Math.log(Math.min(next, before.longest) / limit);
+      const share = step / Math.log(before.longest / limit);
+      growth += after.bytes ** (1 - share) * before.bytes ** share - after.bytes;
+    }
   }
-  return stubborn <= reduced / 4;
+  // Half of it, since this growth is an estimate.
+  return stubborn <= growth / 2;
 }
 
 /**
