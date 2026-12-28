@@ -28,6 +28,7 @@
     "**/__tests__/**",
     "vitest.config.ts",
     "coverage",
-    "ui"
+    "ui",
+    "desktop"
   ]
 }

@@ -8,6 +8,8 @@ export default defineConfig({
   define: { "process.env.NODE_ENV": JSON.stringify("production") },
   build: {
     minify: true,
+    // Licenses of the libraries included in app.js.
+    license: { fileName: "licenses.md" },
     outDir: fileURLToPath(new URL("../dist/ui-assets", import.meta.url)),
     emptyOutDir: true,
     lib: {
