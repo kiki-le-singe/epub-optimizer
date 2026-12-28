@@ -8,4 +8,7 @@ const token = document.querySelector<HTMLMetaElement>('meta[name="epub-token"]')
 const maxUpload = Number(
   document.querySelector<HTMLMetaElement>('meta[name="upload-limit"]')!.content
 );
-createRoot(document.getElementById("root")!).render(<App token={token} maxUpload={maxUpload} />);
+const folders = document.querySelector('meta[name="epub-folders"]') !== null;
+createRoot(document.getElementById("root")!).render(
+  <App token={token} maxUpload={maxUpload} folders={folders} />
+);

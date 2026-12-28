@@ -36,6 +36,7 @@ export function OptionsPanel({
   reset,
   busy,
   books,
+  folder,
   start,
   language,
   t,
@@ -49,6 +50,8 @@ export function OptionsPanel({
   busy: boolean;
   /** Number of selected books; the options apply to all of them. */
   books: number;
+  /** A whole folder is selected: it can only be optimized. */
+  folder: boolean;
   start: (mode: Mode) => void;
   language: UiLanguage;
   t: Translate;
@@ -206,10 +209,10 @@ export function OptionsPanel({
       <Button
         id="start"
         className="mt-5 h-11 w-full justify-between"
-        disabled={busy || !books}
+        disabled={busy || !(books || folder)}
         type="submit"
       >
-        {books > 1 ? t("startSeveral", { count: books }) : t("start")}
+        {folder ? t("folderStart") : books > 1 ? t("startSeveral", { count: books }) : t("start")}
         <ArrowRight aria-hidden="true" />
       </Button>
       <p className="mt-2 text-center text-[10px] text-muted-foreground">

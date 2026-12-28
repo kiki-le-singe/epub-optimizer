@@ -36,6 +36,16 @@ export interface BatchReport {
   failed: number;
   books: BatchItem[];
 }
+/** What a program that started a batch can follow, one message when a book starts and ends. */
+export interface BatchProgress {
+  /** File name of the book in the input directory. */
+  name: string;
+  state: "running" | "success" | "failed";
+  /** The result was written, even when a later step failed. */
+  outputPublished?: boolean;
+  sizes?: PipelineReport["sizes"];
+  error?: string;
+}
 interface BatchPlan {
   inputDirectory: string;
   outputDirectory: string;
@@ -68,7 +78,8 @@ export async function planBatch(args: Args): Promise<BatchPlan> {
   const entries = await fs.readdir(inputDirectory, { withFileTypes: true });
   const inputs: string[] = [];
   for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
-    if (!/\.epub$/i.test(entry.name)) continue;
+    // macOS adds "._" companions to files on external drives: they are not books.
+    if (!/\.epub$/i.test(entry.name) || entry.name.startsWith("._")) continue;
     if (entry.isSymbolicLink())
       throw new Error(`Refusing symbolic-link batch input: ${entry.name}`);
     if (entry.isFile()) inputs.push(path.join(inputDirectory, entry.name));
@@ -113,7 +124,10 @@ export function renderBatchReport(report: BatchReport): string {
   );
 }
 
-export async function runBatch(args: Args): Promise<BatchReport> {
+export async function runBatch(
+  args: Args,
+  options: { onBook?: (progress: BatchProgress) => void } = {}
+): Promise<BatchReport> {
   const plan = await planBatch(args);
   const report: BatchReport = {
     inputDirectory: plan.inputDirectory,
@@ -134,6 +148,8 @@ export async function runBatch(args: Args): Promise<BatchReport> {
           `\n=== Batch book ${index + 1}/${plan.books.length}: ${path.basename(book.input)} ===`
         );
         const item: BatchItem = { ...book, success: false, outputPublished: false };
+        const name = path.basename(book.input);
+        options.onBook?.({ name, state: "running" });
         let detail: PipelineReport | undefined;
         try {
           await runOptimization(
@@ -166,6 +182,13 @@ export async function runBatch(args: Args): Promise<BatchReport> {
         item.sizes = detail?.sizes;
         if (item.success) report.succeeded++;
         else report.failed++;
+        options.onBook?.({
+          name,
+          state: item.success ? "success" : "failed",
+          outputPublished: item.outputPublished,
+          sizes: item.sizes,
+          error: item.error,
+        });
         return item;
       })
     )

@@ -1,7 +1,8 @@
 import { useRef, type ReactNode } from "react";
-import { ArrowUpRight, ShieldCheck, Upload } from "lucide-react";
+import { ArrowUpRight, FolderOpen, ShieldCheck, Upload } from "lucide-react";
 import { Button } from "../ui/button.js";
 import { MAX_BOOKS } from "../../../src/ui/limits.js";
+import type { FolderControls } from "../../lib/folder.js";
 import type { Translate } from "../../lib/i18n.js";
 import { cn } from "../../lib/utils.js";
 import { PanelHeading } from "./PanelHeading.js";
@@ -13,8 +14,11 @@ export function BookPanel({
   setDragging,
   selectFiles,
   maxUpload,
+  folders,
+  chooseFolder,
   size,
   t,
+  children,
 }: {
   files: File[];
   busy: boolean;
@@ -22,9 +26,14 @@ export function BookPanel({
   setDragging: (dragging: boolean) => void;
   selectFiles: (files: FileList | File[]) => void;
   maxUpload: number;
+  folders: FolderControls;
+  chooseFolder: () => void;
   size: (bytes: number) => string;
   t: Translate;
+  /** Settings of the chosen folder. */
+  children?: ReactNode;
 }): ReactNode {
+  const { folder } = folders;
   const fileInput = useRef<HTMLInputElement>(null);
   return (
     <section className="p-6 sm:p-8">
@@ -52,14 +61,21 @@ export function BookPanel({
           aria-hidden="true"
         />
         <strong id="file-title" className="max-w-full text-base font-semibold break-all">
-          {files.length > 1
-            ? t("selectedBooks", { count: files.length })
-            : (files[0]?.name ?? t("dropTitle"))}
+          {folder
+            ? folder.input
+            : files.length > 1
+              ? t("selectedBooks", { count: files.length })
+              : (files[0]?.name ?? t("dropTitle"))}
         </strong>
         <p className="mt-1 text-xs text-muted-foreground">
-          {files.length
-            ? t("readyFile", { size: size(files.reduce((sum, file) => sum + file.size, 0)) })
-            : t("dropDescription")}
+          {folder
+            ? t("folderBooks", {
+                count: folder.books.length,
+                size: size(folder.books.reduce((sum, book) => sum + book.bytes, 0)),
+              })
+            : files.length
+              ? t("readyFile", { size: size(files.reduce((sum, file) => sum + file.size, 0)) })
+              : t("dropDescription")}
         </p>
         {files.length > 1 && (
           <ul className="mt-3 max-h-28 w-full overflow-y-auto text-[11px] break-all">
@@ -82,25 +98,54 @@ export function BookPanel({
             event.target.value = "";
           }}
         />
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="mt-5 mb-3 gap-5"
-          disabled={busy}
-          onClick={() => fileInput.current?.click()}
-        >
-          {t("choose")}
-          <ArrowUpRight aria-hidden="true" />
-        </Button>
-        <small className="text-[10px] text-muted-foreground">
-          {t("limit", { count: MAX_BOOKS, limit: Math.floor(maxUpload / 1048576) })}
-        </small>
+        <div className="mt-5 mb-3 flex flex-wrap justify-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="gap-5"
+            disabled={busy}
+            onClick={() => fileInput.current?.click()}
+          >
+            {t("choose")}
+            <ArrowUpRight aria-hidden="true" />
+          </Button>
+          {folders.available && (
+            <Button
+              id="choose-folder"
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={chooseFolder}
+            >
+              {t("chooseFolder")}
+              <FolderOpen aria-hidden="true" />
+            </Button>
+          )}
+          {folder && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => void folders.forget()}
+            >
+              {t("folderRemove")}
+            </Button>
+          )}
+        </div>
+        {!folder && (
+          <small className="text-[10px] text-muted-foreground">
+            {t("limit", { count: MAX_BOOKS, limit: size(maxUpload) })}
+          </small>
+        )}
       </div>
       <p className="mt-4 flex items-start gap-2 text-[11px] leading-relaxed text-muted-foreground">
         <ShieldCheck className="mt-0.5 size-3 shrink-0 text-primary-text" aria-hidden="true" />
         {t("privacy")}
       </p>
+      {children}
     </section>
   );
 }

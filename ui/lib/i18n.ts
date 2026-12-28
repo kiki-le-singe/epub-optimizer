@@ -12,13 +12,11 @@ export function createTranslator(language: UiLanguage): Translate {
   };
 }
 
-/** Binary sizes in KiB or MiB, with French unit names in French. */
+/** Binary sizes in KiB, MiB or GiB, with French unit names in French. */
 export function formatSize(bytes: number, language: UiLanguage): string {
-  const mebi = bytes >= 1048576;
-  const unit = mebi ? (language === "fr" ? " Mio" : " MiB") : language === "fr" ? " Kio" : " KiB";
-  return (
-    (bytes / (mebi ? 1048576 : 1024)).toLocaleString(language, { maximumFractionDigits: 2 }) + unit
-  );
+  const power = bytes >= 1024 ** 3 ? 3 : bytes >= 1024 ** 2 ? 2 : 1;
+  const unit = " " + "KMG"[power - 1] + (language === "fr" ? "io" : "iB");
+  return (bytes / 1024 ** power).toLocaleString(language, { maximumFractionDigits: 2 }) + unit;
 }
 
 /** Size change with its sign: "−50 %" for a smaller file. */

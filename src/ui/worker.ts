@@ -1,12 +1,9 @@
-import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
-import { constants, writeFileSync } from "node:fs";
+import { constants } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { setTimeout as delay } from "node:timers/promises";
-import { StringDecoder } from "node:string_decoder";
 import type { Preset } from "../types.js";
-import { AUTHOR_CONFIG_FILE, DEFAULT_MINUTES, optionArguments, type UiOptions } from "./options.js";
+import { DEFAULT_MINUTES, optionArguments, type UiOptions } from "./options.js";
+import { optimizationArguments, startPipeline } from "./process.js";
 import type { TargetSizeReport } from "../utils/target-size.js";
 import type { UiKey } from "./translations.js";
 import { listImagePairs, type UiImagePair } from "./images.js";
@@ -408,8 +405,7 @@ export async function readUiReport(
 }
 
 /**
- * Isolate the existing CLI and its Java/font children from the HTTP event loop.
- * The options apply to the optimize mode only, except the time limit.
+ * Processes the book of a job. The options apply to the optimize mode only, except the time limit.
  */
 export function runUiWorker(
   options: {
@@ -423,127 +419,29 @@ export function runUiWorker(
     killGraceMs?: number;
   } & Partial<UiOptions>
 ): UiWorker {
-  const env: NodeJS.ProcessEnv = {};
-  for (const key of [
-    "PATH",
-    "SystemRoot",
-    "WINDIR",
-    "JAVA_HOME",
-    "EPUBCHECK_PATH",
-    "LANG",
-    "LC_ALL",
-  ])
-    if (process.env[key] !== undefined) env[key] = process.env[key];
-  // Inside the desktop application, its own executable also runs the command line.
-  if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = "1";
-  Object.assign(env, {
-    HOME: options.directory,
-    TMPDIR: options.directory,
-    TMP: options.directory,
-    TEMP: options.directory,
-  });
-  const pipeline =
-    options.pipelinePath ?? fileURLToPath(new URL("../pipeline.js", import.meta.url));
   const inspect = options.mode === "inspect";
   const validate = options.mode === "validate";
-  const { minutes, authorConfig, concurrency = 1 } = options;
-  if (!inspect && !validate && authorConfig !== undefined)
-    writeFileSync(path.join(options.directory, AUTHOR_CONFIG_FILE), authorConfig, {
-      flag: "wx",
-      mode: 0o600,
-    });
-  const child = spawn(
-    process.execPath,
-    inspect
-      ? [pipeline, "--doctor", "-i", "input.epub", "--report-json", "report.json"]
+  const { minutes } = options;
+  const { ended, stop } = startPipeline({
+    directory: options.directory,
+    pipelinePath: options.pipelinePath,
+    onStage: options.onStage,
+    timeoutMs: options.timeoutMs ?? (minutes ?? DEFAULT_MINUTES) * 60_000,
+    killGraceMs: options.killGraceMs,
+    args: inspect
+      ? ["--doctor", "-i", "input.epub", "--report-json", "report.json"]
       : validate
         ? [
-            ...[pipeline, "--validate-only", "-i", "input.epub", "--report-json", "report.json"],
+            ...["--validate-only", "-i", "input.epub", "--report-json", "report.json"],
             ...optionArguments({ minutes }),
           ]
         : [
-            pipeline,
-            "-i",
-            "input.epub",
-            "-o",
-            "optimized.epub",
-            "--preset",
-            options.preset,
-            ...(options.warnings ? [] : ["--strict"]),
-            "--accept-adaptations",
-            "--clean",
-            "--report-json",
-            "report.json",
-            "--report-html",
-            "report.html",
-            ...optionArguments({ ...options, concurrency }),
+            ...["-i", "input.epub", "-o", "optimized.epub"],
+            ...["--report-json", "report.json", "--report-html", "report.html"],
+            ...optimizationArguments(options.directory, options),
           ],
-    {
-      cwd: options.directory,
-      env,
-      detached: process.platform !== "win32",
-      stdio: ["ignore", "pipe", "pipe"],
-    }
-  );
-  let reason: UiKey | undefined;
-  let stopping: Promise<void> | undefined;
-  const closed = new Promise<number | null>((resolve) => {
-    child.once("error", () => resolve(null));
-    child.once("close", (code) => resolve(code));
   });
-  const signal = (name: NodeJS.Signals) => {
-    if (!child.pid) return;
-    try {
-      if (process.platform === "win32") child.kill(name);
-      else process.kill(-child.pid, name);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
-    }
-  };
-  const stop = (message: UiKey): Promise<void> => {
-    if (!stopping) {
-      reason = message;
-      stopping = (async () => {
-        if (process.platform === "win32" && child.pid) {
-          spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
-            timeout: 5000,
-            stdio: "ignore",
-          });
-          child.kill();
-          await closed;
-          return;
-        }
-        signal("SIGTERM");
-        // The leader can exit before Java/font descendants; finish the group too.
-        await delay(options.killGraceMs ?? 1000);
-        signal("SIGKILL");
-        await closed;
-      })();
-    }
-    return stopping;
-  };
-  const decoder = new StringDecoder("utf8");
-  let pending = "";
-  child.stdout.on("data", (chunk: Buffer) => {
-    pending += decoder.write(chunk);
-    const lines = pending.split(/\r?\n/);
-    pending = lines.pop()!.slice(-4096);
-    for (const line of lines) {
-      const stage = /^=== ([\w /-]{1,80}) ===$/.exec(line);
-      if (stage) options.onStage(stage[1]!);
-    }
-  });
-  // Drain diagnostics without retaining unbounded or untrusted console output.
-  child.stderr.resume();
-  const timer = setTimeout(
-    () => {
-      void stop("timeout").catch(() => undefined);
-    },
-    options.timeoutMs ?? (minutes ?? DEFAULT_MINUTES) * 60_000
-  );
-  const done = closed.then(async (code) => {
-    clearTimeout(timer);
-    if (stopping) await stopping;
+  const done = ended.then(async ({ code, reason }) => {
     if (reason) return { success: false, errorCode: reason, reports: { json: false, html: false } };
     return inspect
       ? readUiDiagnosis(options.directory, code)

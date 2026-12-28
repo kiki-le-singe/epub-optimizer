@@ -13,7 +13,9 @@ import {
   sessionCookie,
   setSecurityHeaders,
 } from "./http.js";
+import { FolderRuns, type FolderHost } from "./folder.js";
 import { describeJob, JobStore, type Upload } from "./jobs.js";
+import { MAX_FOLDER_JOBS } from "./limits.js";
 import { InvalidOption, readOptions, readSwitch } from "./options.js";
 import { resolveAuthorWorkflowConfig } from "../utils/author-workflow-config.js";
 import { uiHtml } from "./page.js";
@@ -78,6 +80,9 @@ export async function startLocalUi(
     maxUploadBytes?: number;
     maxKeptBytes?: number;
     worker?: typeof runUiWorker;
+    /** Given by the desktop application only: a browser must not reach the folders. */
+    folders?: FolderHost;
+    pipelinePath?: string;
   } = {}
 ): Promise<{ url: string; directory: string; close: () => Promise<void> }> {
   if (options.host !== undefined && !["127.0.0.1", "0.0.0.0"].includes(options.host))
@@ -85,6 +90,7 @@ export async function startLocalUi(
   const maxUpload = options.maxUploadBytes ?? MAX_UPLOAD;
   if (!Number.isSafeInteger(maxUpload) || maxUpload <= 0) throw new Error("Invalid upload limit.");
   const store = await JobStore.create({ ...options, maxUpload });
+  const folders = options.folders && new FolderRuns(options.folders, store, options.pipelinePath);
   const token = randomBytes(32).toString("hex");
   const assets =
     options.assetsDirectory ?? fileURLToPath(new URL("../../ui-assets/", import.meta.url));
@@ -97,7 +103,7 @@ export async function startLocalUi(
         `${sessionCookie(url)}=${token}; HttpOnly; SameSite=Strict; Path=/`
       );
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-      res.end(uiHtml(token, maxUpload));
+      res.end(uiHtml(token, maxUpload, folders !== undefined));
       return true;
     }
     const type = { "/app.js": "text/javascript", "/app.css": "text/css" }[url.pathname];
@@ -115,6 +121,47 @@ export async function startLocalUi(
     sendJson(res, 202, describeJob(await store.add({ ...choices, ...book, content })));
   };
 
+  /** Requests about the folder of the desktop application; unknown elsewhere. */
+  const handleFolder = async (
+    req: IncomingMessage,
+    res: ServerResponse,
+    url: URL
+  ): Promise<void> => {
+    if (!folders) throw new HttpError(404, "notFound");
+    const action = url.pathname.slice("/api/folder".length);
+    if (req.method !== (action ? "POST" : "GET")) throw new HttpError(405, "methodNotAllowed");
+    switch (action) {
+      case "":
+        break;
+      case "/input":
+      case "/output":
+        await folders.choose(action === "/input" ? "input" : "output");
+        break;
+      case "/start": {
+        const jobs = Number(url.searchParams.get("jobs") ?? 1);
+        if (!Number.isInteger(jobs) || jobs < 1 || jobs > MAX_FOLDER_JOBS)
+          throw new HttpError(400, "invalidOption");
+        const { preset, mode, options: choices } = readUploadQuery(url.searchParams);
+        if (mode !== "optimize") throw new HttpError(400, "unknownMode");
+        const replace = readSwitch(url.searchParams, "replace");
+        await folders.start({ preset, options: choices, jobs, replace });
+        break;
+      }
+      case "/cancel":
+        await folders.cancel();
+        break;
+      case "/reveal":
+        await folders.reveal();
+        break;
+      case "/forget":
+        folders.forget();
+        break;
+      default:
+        throw new HttpError(404, "notFound");
+    }
+    sendJson(res, 200, folders.view());
+  };
+
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     setSecurityHeaders(res);
     const url = localAddress(req);
@@ -127,6 +174,7 @@ export async function startLocalUi(
     if (url.pathname === "/api/jobs" && reading)
       return sendJson(res, 200, store.all().map(describeJob));
     if (url.pathname === "/api/jobs" && posting) return upload(req, res, url.searchParams);
+    if (/^\/api\/folder(\/|$)/.test(url.pathname)) return handleFolder(req, res, url);
     const allow = (allowed: boolean) => {
       if (!allowed) throw new HttpError(405, "methodNotAllowed");
     };
@@ -203,7 +251,7 @@ export async function startLocalUi(
         store.close();
         const stopped = new Promise<void>((resolve) => server.close(() => resolve()));
         server.closeAllConnections();
-        await store.stopAll();
+        await Promise.all([store.stopAll(), folders?.close()]);
         await Promise.allSettled([...requests]);
         await stopped;
         await store.removeAll();

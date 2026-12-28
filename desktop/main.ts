@@ -12,6 +12,7 @@ import {
 } from "electron";
 import path from "node:path";
 import type { JobView } from "../src/ui/job-view.js";
+import type { FolderHost } from "../src/ui/folder.js";
 import { startLocalUi } from "../src/ui/server.js";
 import { OpenedBooks } from "./open-books.js";
 import { SavedResults } from "./results.js";
@@ -29,6 +30,10 @@ import {
 // The page remembers its settings per address, so the port must not change between two starts.
 const PORT = 48787;
 
+// Books stay on the disk of this computer: only the free space limits a series.
+const MAX_BOOK_BYTES = 2 * 1024 ** 3;
+const MAX_SERIES_BYTES = 8 * 1024 ** 3;
+
 const resources = process.resourcesPath;
 process.env.JAVA_HOME = path.join(resources, "java");
 process.env.PATH = [path.join(resources, "java", "bin"), process.env.PATH].join(path.delimiter);
@@ -40,12 +45,34 @@ let server: Awaited<ReturnType<typeof startLocalUi>>;
 let window: BrowserWindow | undefined;
 let texts: DesktopTexts;
 
+/** The page asks for a folder; only a dialog of the system, answered by the user, gives one. */
+const folders: FolderHost = {
+  choose: async (kind, current) => {
+    await readLanguage();
+    const options: Electron.OpenDialogOptions = {
+      message: kind === "input" ? texts.chooseBooks : texts.chooseResults,
+      buttonLabel: texts.choose,
+      defaultPath: current,
+      properties: ["openDirectory", ...(kind === "output" ? (["createDirectory"] as const) : [])],
+    };
+    const { canceled, filePaths } = await (window
+      ? dialog.showOpenDialog(window, options)
+      : dialog.showOpenDialog(options));
+    return canceled ? undefined : filePaths[0];
+  },
+  reveal: async (directory) => {
+    const problem = await shell.openPath(directory);
+    if (problem) throw new Error(problem);
+  },
+};
+
 async function startServer(): Promise<typeof server> {
+  const options = { folders, maxUploadBytes: MAX_BOOK_BYTES, maxKeptBytes: MAX_SERIES_BYTES };
   try {
-    return await startLocalUi({ port: PORT });
+    return await startLocalUi({ ...options, port: PORT });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE") throw error;
-    return startLocalUi({ port: 0 });
+    return startLocalUi({ ...options, port: 0 });
   }
 }
 

@@ -21,7 +21,7 @@ export function Hero({ t }: { t: Translate }): ReactNode {
   );
 }
 
-export function Footer({ t }: { t: Translate }): ReactNode {
+export function Footer({ folder, t }: { folder: boolean; t: Translate }): ReactNode {
   return (
     <footer className="mt-8 grid gap-2 border-t pt-6 text-[11px] sm:grid-cols-[1fr_auto]">
       <strong className="font-semibold">{t("footerTitle")}</strong>
@@ -29,7 +29,7 @@ export function Footer({ t }: { t: Translate }): ReactNode {
         {t("footerBrand")}
       </span>
       <p className="max-w-3xl text-[10px] leading-relaxed text-muted-foreground sm:row-start-2">
-        {t("footerBody")}
+        {t(folder ? "footerFolder" : "footerBody")}
       </p>
     </footer>
   );

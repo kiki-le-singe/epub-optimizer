@@ -163,6 +163,48 @@ export async function commitCandidateOutput(
   }
 }
 
+/** Working files that a run writes beside its outputs, with the output each one belongs to. */
+async function listWorkingFiles(
+  outputPaths: readonly string[]
+): Promise<Array<{ file: string; output: string; kind: "candidate" | "backup" }>> {
+  const found: Awaited<ReturnType<typeof listWorkingFiles>> = [];
+  const outputs = new Map(outputPaths.map((output) => [path.resolve(output), output]));
+  for (const directory of new Set([...outputs.keys()].map((output) => path.dirname(output)))) {
+    const names = await fs.readdir(directory).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    });
+    for (const name of names) {
+      const match = /^\.(.+)\.(candidate|backup)-[0-9a-f-]{36}(\.[^.]+)$/.exec(name);
+      const output = match && outputs.get(path.join(directory, match[1]! + match[3]!));
+      if (output)
+        found.push({
+          file: path.join(directory, name),
+          output,
+          kind: match[2] as "candidate" | "backup",
+        });
+    }
+  }
+  return found;
+}
+
+/**
+ * Prepares the cleanup of a run that may be killed. The returned function removes the unfinished
+ * files of that run only, and puts back a previous output that was being replaced.
+ */
+export async function watchInterruptedOutputs(
+  outputPaths: readonly string[]
+): Promise<() => Promise<void>> {
+  const earlier = new Set((await listWorkingFiles(outputPaths)).map(({ file }) => file));
+  return async () => {
+    for (const { file, output, kind } of await listWorkingFiles(outputPaths)) {
+      if (earlier.has(file)) continue;
+      if (kind === "backup" && !(await fs.pathExists(output))) await fs.rename(file, output);
+      else await fs.remove(file);
+    }
+  };
+}
+
 /** Reject aliases and file/parent collisions across a complete batch plan. */
 export function assertDistinctPathSet(paths: readonly string[]): void {
   const canonical = new Set<string>();

@@ -235,8 +235,11 @@ and downloaded reports retain their original language.
 - Working files and results are removed when a new job or series starts, or at service
   shutdown. The original file on your computer is preserved. There is no persistent
   history.
-- Folder batches and watched folders remain command-line features. Analysis shows a summary;
-  the full doctor output is in its JSON report.
+- A browser cannot reach the folders of your computer: use the
+  [macOS application](DESKTOP.md#a-whole-folder) or the
+  [command line](WATCH.md#batch-optimization) to optimize a whole folder. Watched folders remain a
+  command-line feature.
+- Analysis shows a summary; the full doctor output is in its JSON report.
 
 This first interface does not cover every CLI use case. Validation cannot guarantee
 visual fidelity: open the optimized book in your reader before using it for publication.
