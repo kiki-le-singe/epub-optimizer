@@ -17,6 +17,15 @@ import { DEFAULT_FILE_CONCURRENCY } from "./files.js";
 import { CHECKED_IMAGE_TYPES, findImageDamage } from "./image-check.js";
 import { findUnusedImages } from "./unused-images.js";
 import { collectEpubAccessibility, type EpubAccessibilityReport } from "./epub-accessibility.js";
+import {
+  manifestMediaTypes,
+  measureWeight,
+  printableName,
+  weightShare,
+  type ArchiveEntry,
+  type EpubWeight,
+  type WeightCategory,
+} from "./epub-weight.js";
 
 export interface DoctorImage {
   href: string;
@@ -84,6 +93,8 @@ export interface EpubDoctorReport extends DoctorReportBase {
     /** Images that no file of the book mentions; null when scripts could build image names. */
     unused: DoctorImage[] | null;
   };
+  /** Archive bytes by kind of file, and the heaviest files; null without ZIP metadata. */
+  weight: EpubWeight | null;
   /** Cover images declared by the OPF (EPUB 3 property and/or EPUB 2 meta). */
   covers: Array<DoctorImage & { declaredBy: CoverDeclaration[] }>;
   content: EpubContentMetrics;
@@ -174,7 +185,7 @@ async function collectManifestImages(
   epubDir: string,
   opfPath: string,
   $opf: cheerio.CheerioAPI,
-  archiveEntries?: ReadonlyMap<string, number>
+  archiveEntries?: ReadonlyMap<string, ArchiveEntry>
 ): Promise<ManifestImages> {
   const opfDir = path.dirname(opfPath);
   const items: ManifestImageItem[] = [];
@@ -217,7 +228,9 @@ async function collectManifestImages(
         : []
     )
   );
-  const sizes = archiveEntries ? [...imagePaths].map((file) => archiveEntries.get(file)) : [];
+  const sizes = archiveEntries
+    ? [...imagePaths].map((file) => archiveEntries.get(file)?.compressedBytes)
+    : [];
   const compressedBytes =
     archiveEntries && sizes.every((size) => size !== undefined)
       ? sizes.reduce<number>((sum, size) => sum + (size ?? 0), 0)
@@ -279,7 +292,13 @@ function summarizeImages(
   };
 }
 
-function buildRisks(report: Omit<EpubDoctorReport, "risks" | "accessibility">): DoctorRisk[] {
+/** Share of the archive from which fonts, audio and video are worth a hint, in percent. */
+const HEAVY_SHARE = 20;
+
+function buildRisks(
+  report: Omit<EpubDoctorReport, "risks" | "accessibility">,
+  protectedFonts: boolean
+): DoctorRisk[] {
   const risks: DoctorRisk[] = [];
 
   if (report.references.missing > 0) {
@@ -316,6 +335,25 @@ function buildRisks(report: Omit<EpubDoctorReport, "risks" | "accessibility">): 
       "image-heavy",
       `Manifest images account for ${report.images.archivePercent.toFixed(1)}% of the archive.`
     );
+  }
+  if (report.weight) {
+    const media = weightShare(report.weight, "media", report.archiveBytes);
+    if (media >= HEAVY_SHARE)
+      addRisk(
+        risks,
+        "info",
+        "media-heavy",
+        `Audio and video account for ${media.toFixed(1)}% of the archive; they are never changed.`
+      );
+    const fonts = weightShare(report.weight, "fonts", report.archiveBytes);
+    // Every font of a book with encryption metadata is left alone.
+    if (fonts >= HEAVY_SHARE && !protectedFonts)
+      addRisk(
+        risks,
+        "info",
+        "font-heavy",
+        `Fonts account for ${fonts.toFixed(1)}% of the archive; the experimental --fonts option may reduce them.`
+      );
   }
   if (report.images.largeRasterImages.length > 0) {
     addRisk(
@@ -372,11 +410,12 @@ export async function inspectExtractedEpub(
   options: {
     input: string;
     archiveBytes: number;
-    archiveEntries?: ReadonlyMap<string, number>;
+    archiveEntries?: ReadonlyMap<string, ArchiveEntry>;
   }
 ): Promise<DoctorReport> {
   const internalDtdFiles = await findInternalDtdSubsets(epubDir);
   const blockers: DoctorRisk[] = [];
+  let protectedFonts = false;
   if (internalDtdFiles.length > 0) {
     blockers.push({
       level: "error",
@@ -386,6 +425,7 @@ export async function inspectExtractedEpub(
   } else {
     // Never parse an OPF or other XML while its DTD semantics are unsupported.
     const features = await detectEpubFeatures(epubDir);
+    protectedFonts = features.encryptionKind !== "none";
     if (features.encryptionKind === "drm") {
       blockers.push({
         level: "error",
@@ -439,6 +479,13 @@ export async function inspectExtractedEpub(
       missingTargets: content.missingReferenceTargets,
     },
     images,
+    weight: options.archiveEntries
+      ? measureWeight(
+          options.archiveBytes,
+          options.archiveEntries,
+          manifestMediaTypes(epubDir, opfPath, $opf)
+        )
+      : null,
     covers: await Promise.all(
       (await findDeclaredCovers(epubDir, opfPath)).map(async (cover) => ({
         ...(await readImageDetails({
@@ -455,8 +502,35 @@ export async function inspectExtractedEpub(
 
   return {
     ...reportWithoutRisks,
-    risks: buildRisks(reportWithoutRisks),
+    risks: buildRisks(reportWithoutRisks, protectedFonts),
   };
+}
+
+const CATEGORY_LABELS: Record<WeightCategory, string> = {
+  images: "Images",
+  fonts: "Fonts",
+  media: "Audio and video",
+  text: "Text",
+  styles: "Style sheets",
+  scripts: "Scripts",
+  other: "Other files",
+};
+
+function printWeight(weight: EpubWeight, archiveBytes: number): void {
+  const share = (bytes: number) => {
+    const percent = (bytes / archiveBytes) * 100;
+    return bytes > 0 && percent < 0.1 ? "<0.1%" : `${percent.toFixed(1)}%`;
+  };
+  reportInfo("What the book weighs (compressed size, share of the archive):");
+  for (const { category, files, compressedBytes } of weight.categories)
+    reportInfo(
+      `- ${CATEGORY_LABELS[category]}: ${formatBytes(compressedBytes)} (${share(compressedBytes)}), ${files} file(s)`
+    );
+  reportInfo("Heaviest files:");
+  for (const file of weight.largest.slice(0, 5))
+    reportInfo(
+      `- ${printableName(file.path)}: ${formatBytes(file.compressedBytes)} (${share(file.compressedBytes)})`
+    );
 }
 
 export function printDoctorReport(report: DoctorReport): void {
@@ -485,6 +559,8 @@ export function printDoctorReport(report: DoctorReport): void {
   reportInfo(
     `Images: ${report.images.count} manifest item(s), ${formatBytes(report.images.totalBytes)} uncompressed (${compressedShare})`
   );
+
+  if (report.weight) printWeight(report.weight, report.archiveBytes);
 
   const declaration = { "cover-image": "EPUB 3 cover-image", "meta-cover": "EPUB 2 meta cover" };
   if (report.covers.length === 0) reportInfo("Cover: none declared in the OPF");
@@ -589,7 +665,7 @@ export async function runDoctor(options: {
           toPosixPath(
             path.relative(extractedDir, path.resolve(extractedDir, entry.path.replace(/\\/g, "/")))
           ),
-          entry.compressedSize,
+          { compressedBytes: entry.compressedSize, bytes: entry.uncompressedSize },
         ])
     );
     const report = await inspectExtractedEpub(extractedDir, {

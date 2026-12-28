@@ -68,6 +68,8 @@ async function exerciseUi(url: string, input: string, output: string): Promise<v
     analysis.state !== "success" ||
     analysis.diagnosis?.blocked !== false ||
     !(analysis.diagnosis.documents > 0) ||
+    !(analysis.diagnosis.weight?.categories.length > 0) ||
+    !(analysis.diagnosis.weight.largest.length > 0) ||
     (await fetch(url + `/api/jobs/${analysis.id}/download`, { headers })).status !== 409 ||
     !(await (await fetch(url + `/api/jobs/${analysis.id}/json`, { headers })).json()).accessibility
   )

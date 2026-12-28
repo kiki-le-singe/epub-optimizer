@@ -133,7 +133,7 @@ docker compose run --rm optimizer \
 
 The local browser interface supports one or several EPUBs, three presets, progress,
 cancellation, strict EPUBCheck validation, and EPUB/HTML/JSON downloads. It can also
-analyze a book without changing it, with optimization hints and accessibility checks,
+analyze a book without changing it (what takes up space, optimization hints and accessibility checks),
 aim for a maximum file size, and optionally convert images to WebP or to black and
 white. It offers French, English, Italian, Spanish and German, with light, dark and
 system themes.
@@ -192,6 +192,7 @@ See [the local interface guide](docs/LOCAL-UI.md) for requirements, limits and s
 - **Balanced, lossless, and author presets**
 - Strict failure mode, per-step profiling, and JSON run reports
 - Non-destructive doctor/inspect mode for OPF, navigation, internal reference, image weight, and optimization-risk summaries
+- **What takes up space in a book**: doctor mode and the local interface show the share of images, fonts, audio and video, text and other files, and name the heaviest files. See [Book Weight](docs/REPORTS.md#book-weight).
 - **Accessibility checks in doctor mode**: missing image text alternatives, document languages, EPUB Accessibility metadata and page navigation. See [Accessibility Checks](docs/REPORTS.md#accessibility-checks).
 - Archive extraction limits, zip-slip and symlink rejection, and safe OPF/manifest/navigation path resolution
 - **Graceful handling of special EPUBs**: detects `META-INF/encryption.xml` and refuses DRM-encrypted books instead of silently corrupting them, while still optimizing books whose only encrypted resources are fonts (the fonts are left byte-for-byte intact)

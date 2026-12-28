@@ -11,6 +11,7 @@ import {
   runUiWorker,
   summarizeImageQuality,
   summarizeTarget,
+  summarizeWeight,
 } from "./worker.js";
 
 const roots: string[] = [];
@@ -306,6 +307,60 @@ it("summarizes image fidelity from valid guard records only", async () => {
     fallback: 0,
     keptOriginal: 0,
   });
+});
+it("reads the weight of a book, with safe names and sizes that add up to the file", async () => {
+  const long = "début-" + "x".repeat(200) + "-fin.png";
+  const weight = {
+    categories: [
+      { category: "images", files: 2, compressedBytes: 700, bytes: 900 },
+      { category: "other", files: 1, compressedBytes: 40, bytes: 80 },
+      { category: "text", files: 1, compressedBytes: 200, bytes: 600 },
+    ],
+    overheadBytes: 60,
+    largest: [
+      { path: "OPS/images/<b>plan</b>\u202E.png", category: "images", compressedBytes: 500 },
+      { path: "OPS/" + long, category: "images", compressedBytes: 200 },
+      { path: "OPS/a.xhtml", category: "<script>", compressedBytes: 200 },
+      { path: 12, category: "text", compressedBytes: 200 },
+      { path: "OPS/b.xhtml", category: "text", compressedBytes: 200 },
+      { path: "OPS/content.opf", category: "other", compressedBytes: 40 },
+    ],
+  };
+  const summary = summarizeWeight(weight, 1000)!;
+  expect(summary.categories).toEqual([
+    { category: "images", bytes: 700 },
+    { category: "text", bytes: 200 },
+    { category: "other", bytes: 100 },
+  ]);
+  // Names carry no folder; the page renders them as text only.
+  expect(summary.largest).toEqual([
+    { name: "b>\uFFFD.png", category: "images", bytes: 500 },
+    { name: expect.stringMatching(/^début-x+…x+-fin\.png$/), category: "images", bytes: 200 },
+    { name: "b.xhtml", category: "text", bytes: 200 },
+  ]);
+  expect([...summary.largest[1]!.name]).toHaveLength(80);
+
+  const { dir } = await fixture();
+  await fs.writeFile(
+    path.join(dir, "report.json"),
+    JSON.stringify({ ...doctorReport, archiveBytes: 1000, weight })
+  );
+  expect((await readUiDiagnosis(dir, 0)).diagnosis?.weight).toEqual(summary);
+
+  const images = weight.categories[0]!;
+  for (const invalid of [
+    undefined,
+    null,
+    {},
+    { categories: [], largest: [] },
+    { ...weight, largest: "all" },
+    { ...weight, categories: [null] },
+    { ...weight, categories: [images, images] },
+    { ...weight, categories: [{ ...images, category: "toString" }] },
+    { ...weight, categories: [{ ...images, compressedBytes: 1001 }] },
+    { ...weight, categories: [{ ...images, compressedBytes: -1 }] },
+  ])
+    expect(summarizeWeight(invalid, 1000)).toBeUndefined();
 });
 it("summarizes the outcome of a requested maximum size", async () => {
   const attempts = [{ maxImageDim: 1600, outputBytes: 9 }];

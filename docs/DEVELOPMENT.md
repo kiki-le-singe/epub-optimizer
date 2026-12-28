@@ -84,6 +84,7 @@ epub-optimizer/
         ├── output-transaction.ts # Candidate output commit/rollback
         ├── author-workflow-config.ts # Optional validated author workflow mapping
         ├── epub-doctor.ts    # Non-destructive EPUB inspection and optimization-risk summary
+        ├── epub-weight.ts    # Archive bytes by kind of file, and the heaviest files
         ├── epub-integrity.ts # Before/after content metrics and regression checks
         ├── epub-text.ts      # Before/after text preservation check
         ├── path-safety.ts  # Safe path resolution inside the extracted EPUB
