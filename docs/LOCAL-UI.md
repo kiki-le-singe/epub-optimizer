@@ -44,7 +44,8 @@ with Reduced. Smaller images look less sharp when zoomed, and the fidelity score
 not count resizing as a loss: open the result on your reader. The choice is hidden with
 the Lossless images preset, which never resizes. Images of fixed-layout books, such as
 comics, always keep their dimensions. This choice is available from version 3.30.0 and
-matches `--max-image-dim` on the [command line](CLI.md#command-line-options).
+matches `--max-image-dim` on the [command line](CLI.md#command-line-options). From version
+3.34.0, **Other value…** accepts any limit from 100 to 10000 pixels.
 
 **Maximum size** sets a limit for each optimized book: 50, 25, 15, 10 or 5 MB
 (1 MB = 1,000,000 bytes). A book that already fits is not changed further. Otherwise it is
@@ -53,7 +54,8 @@ best effort: when the limit cannot be reached, you still get the lightest versio
 under the result gives its size. Attachments grow by about a third when sent by email: for a
 mailbox limit of 25 MB, choose 15 MB. The choice is hidden with the Lossless images preset. It
 is available from version 3.31.0 and matches
-[`--target-size`](CLI.md#target-size) on the command line.
+[`--target-size`](CLI.md#target-size) on the command line. From version 3.34.0,
+**Other value…** accepts any size from 0.1 to 2000 MB.
 
 **Try again with WebP** appears under the result when a book stays above its maximum size
 and WebP images could make it lighter. The book is optimized again from the original, with
@@ -85,6 +87,39 @@ cover declared by the book is neither resized nor converted, and the optimizer
 checks that its bytes are identical before validation. It works with every preset
 and with WebP conversion. See [Preserve the Cover](CLI.md#preserve-the-cover).
 The cover option is available from version 3.27.0.
+
+### Advanced Settings
+
+From version 3.34.0, **Advanced settings** opens the other settings of the command line. Most
+books do not need them. The number next to the title counts the settings you changed. A setting
+that has no effect with the chosen preset is hidden.
+
+| Setting                                  | Values                           | Command line             |
+| ---------------------------------------- | -------------------------------- | ------------------------ |
+| JPEG image quality                       | 1 to 100, 70 by default          | `--jpg-quality`          |
+| PNG image quality                        | 0 to 100, 60 by default          | `--png-quality` (0 to 1) |
+| Minimum image fidelity                   | 0 to 1, 0.85 by default          | `--min-image-ssim`       |
+| Convert large PNG images to JPEG         | As set by the preset, yes, no    | `--convert-png`          |
+| Background color for transparent PNG     | Off by default                   | `--png-background`       |
+| Make fonts lighter                       | Off by default                   | `--fonts`                |
+| Repair the pages of the book             | Off by default                   | `--repair`               |
+| Load images while reading                | As set by the preset, yes, no    | `--lazy-loading`         |
+| Language of the labels added to the book | French or English                | `--lang`                 |
+| Author workflow settings file            | A JSON file, up to 4,000 bytes   | `--author-config`        |
+| Images processed at the same time        | 1 to 64, 1 by default            | `--image-concurrency`    |
+| Maximum time per book                    | 1 to 1440 minutes, 15 by default | `--validation-timeout`   |
+| Accept a book with warnings              | Off by default                   | Leaves out `--strict`    |
+
+- The three image quality settings, the conversion to JPEG and the background color are not
+  available with the Lossless images preset. The label language and the settings file belong to
+  the Author workflow preset, which always repairs the pages.
+- The maximum time covers all the work on one book, EPUBCheck included. It also applies to an
+  analysis and to an EPUBCheck check.
+- The settings file is read by the page and sent to the local server only. Your browser does not
+  keep it for the next visit. See
+  [Author Workflow Configuration](CLI.md#optional-author-workflow-configuration).
+- With **Accept a book with warnings**, the result shows the number of EPUBCheck warnings. A book
+  with errors is still refused.
 
 After an optimization, the result shows how many images the
 [image quality guard](CLI.md#image-quality-guard) checked, the lowest
@@ -186,21 +221,22 @@ and downloaded reports retain their original language.
   adjust book structure and is intended for this project's Pages workflow.
 - When a damaged or incomplete image prevents optimization, the message names it.
   The analysis also counts such images before you optimize.
-- Strict validation is always enabled. An EPUB is downloadable only after
-  successful content checks and EPUBCheck with no errors or warnings.
+- An EPUB is downloadable only after successful content checks and EPUBCheck with no errors.
+  Warnings are refused too, unless you accept them in the
+  [advanced settings](#advanced-settings).
 - Fixed-layout books and books with protected (obfuscated) fonts are accepted from
   version 3.30.0. Their image dimensions or fonts are left unchanged, and a note under
   the result says so. On the command line, `--strict` still refuses such books.
 - Progress, cancellation, size reduction and report downloads are available.
-- Image concurrency is fixed at one; jobs time out after 15 minutes.
+- Images are processed one at a time and jobs time out after 15 minutes, unless you change
+  these limits in the [advanced settings](#advanced-settings).
 - Docker is limited to two CPUs, 2 GiB memory and 1 GiB temporary storage. Large
   expanded archives may exceed these limits even below the upload limit.
 - Working files and results are removed when a new job or series starts, or at service
   shutdown. The original file on your computer is preserved. There is no persistent
   history.
-- Folder batches, watched folders, repair-only mode and advanced CLI options such
-  as image quality settings remain command-line features. Analysis shows a summary; the full doctor output
-  is in its JSON report.
+- Folder batches and watched folders remain command-line features. Analysis shows a summary;
+  the full doctor output is in its JSON report.
 
 This first interface does not cover every CLI use case. Validation cannot guarantee
 visual fidelity: open the optimized book in your reader before using it for publication.

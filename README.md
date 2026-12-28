@@ -145,10 +145,12 @@ macOS 13 or later. macOS blocks its first start because the project has no paid 
 
 The local browser interface supports one or several EPUBs, three presets, progress,
 cancellation, strict EPUBCheck validation, and EPUB/HTML/JSON downloads. It can also
-analyze a book without changing it (what takes up space, optimization hints and accessibility checks),
-aim for a maximum file size, and optionally convert images to WebP or to black and
-white. It offers French, English, Italian, Spanish and German, with light, dark and
-system themes.
+analyze a book without changing it (what takes up space, optimization hints and
+accessibility checks), aim for a maximum file size, and optionally convert images to
+WebP or to black and white. From version 3.34.0, its [advanced
+settings](docs/LOCAL-UI.md#advanced-settings) cover image quality, fonts, repairs and
+time limits. It offers French, English, Italian, Spanish and German, with light, dark
+and system themes.
 Your browser remembers the language, the theme, the preset and the options; the language
 choice does not change the book's language.
 

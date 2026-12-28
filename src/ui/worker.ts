@@ -1,12 +1,12 @@
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
-import { constants } from "node:fs";
+import { constants, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { StringDecoder } from "node:string_decoder";
 import type { Preset } from "../types.js";
-import { optionArguments, type UiOptions } from "./options.js";
+import { AUTHOR_CONFIG_FILE, DEFAULT_MINUTES, optionArguments, type UiOptions } from "./options.js";
 import type { TargetSizeReport } from "../utils/target-size.js";
 import type { UiKey } from "./translations.js";
 import { listImagePairs, type UiImagePair } from "./images.js";
@@ -341,7 +341,12 @@ export async function readUiValidation(
   }
 }
 
-export async function readUiReport(directory: string, exitCode: number | null): Promise<UiResult> {
+export async function readUiReport(
+  directory: string,
+  exitCode: number | null,
+  /** The user accepted a book with EPUBCheck warnings; errors are always refused. */
+  acceptWarnings = false
+): Promise<UiResult> {
   const reports = await availableReports(directory);
   try {
     if (!reports.json) throw new Error("Missing report");
@@ -357,7 +362,9 @@ export async function readUiReport(directory: string, exitCode: number | null): 
       !totals ||
       totals.fatals !== 0 ||
       totals.errors !== 0 ||
-      totals.warnings !== 0 ||
+      !Number.isSafeInteger(totals.warnings) ||
+      totals.warnings < 0 ||
+      (totals.warnings > 0 && !acceptWarnings) ||
       !output?.isFile() ||
       output.nlink !== 1 ||
       !sizes ||
@@ -402,7 +409,7 @@ export async function readUiReport(directory: string, exitCode: number | null): 
 
 /**
  * Isolate the existing CLI and its Java/font children from the HTTP event loop.
- * The image options apply to the optimize mode only.
+ * The options apply to the optimize mode only, except the time limit.
  */
 export function runUiWorker(
   options: {
@@ -439,12 +446,21 @@ export function runUiWorker(
     options.pipelinePath ?? fileURLToPath(new URL("../pipeline.js", import.meta.url));
   const inspect = options.mode === "inspect";
   const validate = options.mode === "validate";
+  const { minutes, authorConfig, concurrency = 1 } = options;
+  if (!inspect && !validate && authorConfig !== undefined)
+    writeFileSync(path.join(options.directory, AUTHOR_CONFIG_FILE), authorConfig, {
+      flag: "wx",
+      mode: 0o600,
+    });
   const child = spawn(
     process.execPath,
     inspect
       ? [pipeline, "--doctor", "-i", "input.epub", "--report-json", "report.json"]
       : validate
-        ? [pipeline, "--validate-only", "-i", "input.epub", "--report-json", "report.json"]
+        ? [
+            ...[pipeline, "--validate-only", "-i", "input.epub", "--report-json", "report.json"],
+            ...optionArguments({ minutes }),
+          ]
         : [
             pipeline,
             "-i",
@@ -453,16 +469,14 @@ export function runUiWorker(
             "optimized.epub",
             "--preset",
             options.preset,
-            "--strict",
+            ...(options.warnings ? [] : ["--strict"]),
             "--accept-adaptations",
             "--clean",
-            "--image-concurrency",
-            "1",
             "--report-json",
             "report.json",
             "--report-html",
             "report.html",
-            ...optionArguments(options),
+            ...optionArguments({ ...options, concurrency }),
           ],
     {
       cwd: options.directory,
@@ -525,7 +539,7 @@ export function runUiWorker(
     () => {
       void stop("timeout").catch(() => undefined);
     },
-    options.timeoutMs ?? 15 * 60_000
+    options.timeoutMs ?? (minutes ?? DEFAULT_MINUTES) * 60_000
   );
   const done = closed.then(async (code) => {
     clearTimeout(timer);
@@ -535,7 +549,7 @@ export function runUiWorker(
       ? readUiDiagnosis(options.directory, code)
       : validate
         ? readUiValidation(options.directory, code)
-        : readUiReport(options.directory, code);
+        : readUiReport(options.directory, code, options.warnings);
   });
   return { done, stop: () => stop("cancelled") };
 }
