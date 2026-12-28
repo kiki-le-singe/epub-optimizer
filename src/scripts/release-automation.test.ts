@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   assertVersion,
   compareVersions,
@@ -25,6 +26,7 @@ const record = {
   digest,
   platforms: { amd64, arm64 },
 };
+const installer = "EPUB-Optimizer-mac-arm64.dmg";
 const dirs: string[] = [];
 afterEach(() => {
   dirs.splice(0).forEach((dir) => fs.rmSync(dir, { recursive: true, force: true }));
@@ -55,6 +57,19 @@ function fixture(overrides: Record<string, unknown> = {}) {
       JSON.stringify({ arch, sha, digest: value })
     );
   }
+
+  fs.mkdirSync(path.join(dir, "desktop-installer"));
+  fs.writeFileSync(path.join(dir, "desktop-installer", installer), "tested installer");
+  fs.writeFileSync(
+    path.join(dir, "desktop-installer", "desktop.json"),
+    JSON.stringify({
+      sha: state.installerSha ?? sha,
+      file: installer,
+      sha256: createHash("sha256")
+        .update(state.installerChanged ? "another installer" : "tested installer")
+        .digest("hex"),
+    })
+  );
 
   const stub = `#!/usr/bin/env node
 const fs = require('node:fs'); const path = require('node:path');
@@ -188,9 +203,23 @@ describe("release safety", { timeout: 20_000 }, () => {
     expect(result.status, result.stderr).toBe(0);
     expect(result.calls).toContain('"tag","-a","v3.7.0"');
     expect(result.calls).toContain('"POST","repos/example/epub/releases"');
-    expect(result.calls).toContain('"release","upload","v3.7.0"');
+    const uploads = result.calls.split("\n").filter((call) => call.includes('"release","upload"'));
+    expect(uploads).toHaveLength(2);
+    expect(uploads[0]).toContain(`desktop-installer/${installer}`);
+    expect(uploads[1]).toContain("release-image.json");
     expect(result.calls).not.toContain(image + ":latest");
     expect(result.calls).not.toContain(image + ":3.7.0");
+  });
+  it.each([
+    [{ installerSha: "f".repeat(40) }, "does not match this commit"],
+    [{ installerChanged: true }, "changed after it was tested"],
+  ])("refuses a macOS installer that is not the tested one, before tagging", (state, message) => {
+    const result = fixture({ noRelease: true, tag: null, ...state })("draft");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(message);
+    expect(result.calls).not.toContain('"tag","-a"');
+    expect(result.calls).not.toContain('"imagetools","create"');
+    expect(result.calls).not.toContain('"release","upload"');
   });
   it("waits for a freshly pushed index the registry does not show yet, then drafts", () => {
     const result = fixture({ noRelease: true, tag: null, indexDelay: true })("draft");

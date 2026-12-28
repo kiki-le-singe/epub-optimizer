@@ -1,0 +1,63 @@
+name: macOS application checks
+on:
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        default: ""
+      candidate:
+        description: Keep the tested installer for the release
+        type: boolean
+        default: false
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  macos:
+    name: macOS arm64
+    # Standard runner: free for public repositories.
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: ./.github/actions/setup-project
+      - run: pnpm --dir desktop install --frozen-lockfile --ignore-workspace
+      - run: pnpm build
+      # Every build takes the current security update of Java 21.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          check-latest: true
+      - run: bash scripts/install-epubcheck.sh epubcheck
+      - name: Build the application and its installer
+        run: pnpm build:desktop
+      - name: Test the application from its installer
+        # Read-only, like the window a user sees before copying the application.
+        run: |
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/installer" desktop/build/EPUB-Optimizer-mac-arm64.dmg
+          pnpm test:desktop "$RUNNER_TEMP/installer/EPUB Optimizer.app"
+      - name: Record the tested installer
+        if: inputs.candidate
+        run: |
+          FILE=EPUB-Optimizer-mac-arm64.dmg
+          mkdir desktop-installer
+          cp "desktop/build/$FILE" desktop-installer/
+          SHA256=$(shasum -a 256 "desktop-installer/$FILE" | cut -d ' ' -f 1)
+          jq -n --arg sha "$GITHUB_SHA" --arg file "$FILE" --arg sha256 "$SHA256" \
+            '{sha: $sha, file: $file, sha256: $sha256}' > desktop-installer/desktop.json
+      - name: Upload the tested installer
+        if: inputs.candidate
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-installer
+          overwrite: true
+          path: desktop-installer/
+          if-no-files-found: error
+          # Already compressed.
+          compression-level: 0
+          retention-days: 14
