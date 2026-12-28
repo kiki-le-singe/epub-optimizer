@@ -8,7 +8,7 @@ export default tseslint.config(
   prettierConfig,
   // Global ignores (a config object with only `ignores` applies everywhere).
   // Declaration files have no runtime code, so type-aware linting skips them.
-  { ignores: ["**/*.d.ts"] },
+  { ignores: ["**/*.d.ts", "desktop/build/**"] },
   {
     ignores: ["node_modules/**", "dist/**", "build/**", "coverage/**", "temp_epub/**"],
     languageOptions: {

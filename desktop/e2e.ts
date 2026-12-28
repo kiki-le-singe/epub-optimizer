@@ -1,0 +1,288 @@
+// Drives the built application like a user, with a generated book: pnpm test:desktop [path to .app]
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import { createServer } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+// @ts-expect-error Native Node TypeScript requires the source extension.
+import { createEpub, createFixtureEpubStructure } from "../scripts/e2e-epubcheck.ts";
+// @ts-expect-error Native Node TypeScript requires the source extension.
+import { installerName } from "./updates.ts";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const bundle = path.resolve(
+  process.argv[2] ??
+    path.join(here, `build/out/EPUB Optimizer-darwin-${process.arch}/EPUB Optimizer.app`)
+);
+const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "epub-desktop-e2e-")));
+const temporary = path.join(root, "tmp");
+const profile = path.join(root, "profile");
+const book = path.join(root, "Livre d’essai.epub");
+const savedBook = path.join(root, "saved.epub");
+
+async function waitFor<T>(read: () => Promise<T | undefined | false>, what: string): Promise<T> {
+  const deadline = Date.now() + 30_000;
+  for (;;) {
+    const value = await read();
+    if (value) return value;
+    if (Date.now() > deadline) throw new Error(`Timed out: ${what}`);
+    await delay(100);
+  }
+}
+
+async function freePort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as { port: number };
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+}
+
+/** Runs JavaScript in the page or in the main process through the DevTools protocol. */
+class Inspector {
+  private readonly port: number;
+  private readonly pathname: string | undefined;
+  constructor(port: number, pathname?: string) {
+    this.port = port;
+    this.pathname = pathname;
+  }
+  async run<T>(expression: string): Promise<T> {
+    const target = await waitFor(async () => {
+      const list = await fetch(`http://127.0.0.1:${this.port}/json/list`).then(
+        (response) =>
+          response.json() as Promise<Array<{ url: string; webSocketDebuggerUrl: string }>>,
+        () => []
+      );
+      return list.find(
+        ({ url }) =>
+          !this.pathname || (URL.canParse(url) && new URL(url).pathname === this.pathname)
+      );
+    }, "the inspector did not answer");
+    const socket = new WebSocket(target.webSocketDebuggerUrl);
+    try {
+      await new Promise((resolve, reject) => {
+        socket.onopen = resolve;
+        socket.onerror = () => reject(new Error("Inspector connection failed."));
+      });
+      const answer = new Promise<string>((resolve, reject) => {
+        socket.onmessage = ({ data }) => resolve(String(data));
+        socket.onclose = () => reject(new Error("The application closed the inspector."));
+      });
+      const params = {
+        expression,
+        awaitPromise: true,
+        returnByValue: true,
+        userGesture: true,
+        includeCommandLineAPI: true,
+      };
+      socket.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params }));
+      const { result } = JSON.parse(await answer);
+      if (result.exceptionDetails)
+        throw new Error(result.exceptionDetails.exception?.description ?? "Script failed.");
+      return result.result.value as T;
+    } finally {
+      socket.close();
+    }
+  }
+}
+
+interface Running {
+  child: ChildProcess;
+  page: Inspector;
+  main: Inspector;
+}
+
+/** Starts with the few variables the Finder gives, so nothing installed here can help. */
+async function start(): Promise<Running> {
+  const [pagePort, mainPort] = [await freePort(), await freePort()];
+  const child = spawn(
+    path.join(bundle, "Contents/MacOS/EPUB Optimizer"),
+    [
+      `--user-data-dir=${profile}`,
+      `--remote-debugging-port=${pagePort}`,
+      `--inspect=${mainPort}`,
+      "--lang=en",
+    ],
+    {
+      env: { HOME: os.homedir(), TMPDIR: temporary, PATH: "/usr/bin:/bin:/usr/sbin:/sbin" },
+      stdio: "ignore",
+    }
+  );
+  const running = { child, page: new Inspector(pagePort, "/"), main: new Inspector(mainPort) };
+  await waitFor(
+    () => running.page.run<boolean>(`document.querySelector("#file") !== null`),
+    "the page did not appear"
+  );
+  // Answers the questions of the application, which would otherwise wait for a click.
+  await running.main.run(`(() => {
+    const { dialog, session, shell } = require("electron");
+    globalThis.questions = [];
+    globalThis.answer = 1;
+    globalThis.opened = [];
+    dialog.showMessageBox = async (_window, options) => {
+      questions.push(options.message);
+      return { response: answer, checkboxChecked: false };
+    };
+    shell.openExternal = async (url) => void opened.push(url);
+    session.defaultSession.on("will-download", (_event, item) =>
+      item.setSavePath(${JSON.stringify(savedBook)}));
+  })()`);
+  return running;
+}
+
+const questions = (app: Running): Promise<string[]> => app.main.run(`globalThis.questions`);
+const click = (app: Running, label: string): Promise<void> =>
+  app.page.run(`(() => {
+    const label = ${JSON.stringify(label)};
+    const found = [...document.querySelectorAll("a, button")]
+      .find((item) => item.innerText.trim().startsWith(label));
+    if (!found || found.disabled) throw new Error("Not available: " + label);
+    found.click();
+  })()`);
+const lastJob = (app: Running): Promise<{ state: string; summary?: Record<string, number> }> =>
+  app.page.run(`fetch("/api/jobs").then((answer) => answer.json()).then((jobs) => jobs.at(-1))`);
+const quit = (app: Running): Promise<void> =>
+  app.main.run<void>(
+    `(() => { const { app } = require("electron"); setTimeout(() => app.quit(), 50); })()`
+  );
+
+async function expectClosed({ child }: Running): Promise<void> {
+  await waitFor(async () => child.exitCode !== null || child.signalCode !== null, "still open");
+  assert.equal(child.exitCode, 0, "The application did not close normally.");
+  const left = (await fs.readdir(temporary)).filter((name) => name.startsWith("epub-ui-"));
+  assert.deepEqual(left, [], "Temporary books were not removed.");
+  const { stdout } = spawnSync("ps", ["-axo", "command"], { encoding: "utf8" });
+  const processes = stdout.split("\n").filter((line) => line.startsWith(bundle));
+  assert.deepEqual(processes, [], "A process of the application is still running.");
+}
+
+async function openFromFinder(app: Running): Promise<void> {
+  // The Finder and the Dock send a dropped book the same way.
+  const { status, stderr } = spawnSync("open", ["-a", bundle, book], { encoding: "utf8" });
+  assert.equal(status, 0, stderr);
+  await waitFor(
+    () => app.page.run(`document.querySelector("#file-title").innerText === "Livre d’essai.epub"`),
+    "the opened book was not selected"
+  );
+}
+
+async function checkFirstVisit(): Promise<void> {
+  const app = await start();
+  assert.equal(await app.page.run("typeof require + typeof process"), "undefinedundefined");
+  await app.page.run(`localStorage.setItem("epub-optimizer-language", "fr"); undefined`);
+  await quit(app);
+  await expectClosed(app);
+  console.log("✓ closes without a question when there is nothing to lose");
+}
+
+async function checkBook(): Promise<void> {
+  const app = await start();
+  assert.equal(await app.page.run("document.documentElement.lang"), "fr");
+  console.log("✓ keeps the settings of the last visit");
+
+  await openFromFinder(app);
+  console.log("✓ selects a book dropped on the icon");
+
+  await click(app, "Optimiser mon EPUB");
+  await quit(app);
+  await waitFor(async () => (await questions(app)).length === 1, "no question while working");
+  const job = await waitFor(async () => {
+    const current = await lastJob(app);
+    return current.state !== "running" && current;
+  }, "the book was not processed");
+  assert.equal(job.state, "success");
+  assert.equal(job.summary?.errors, 0);
+  console.log("✓ optimizes the book and validates it with its own Java and EPUBCheck");
+
+  await quit(app);
+  await waitFor(async () => (await questions(app)).length === 2, "no question before a loss");
+  assert.equal((await questions(app))[1], "Quitter EPUB Optimizer ?");
+  await waitFor(
+    () =>
+      app.page
+        .run(
+          `[...document.querySelectorAll("a")].some((item) => item.innerText.includes("Télécharger"))`
+        )
+        .then(Boolean),
+    "no download"
+  );
+  await click(app, "Télécharger");
+  const saved = await waitFor(() => fs.stat(savedBook).catch(() => undefined), "nothing was saved");
+  assert.equal(saved.size, job.summary?.outputBytes);
+  await delay(500);
+  await quit(app);
+  await expectClosed(app);
+  console.log("✓ asks before losing a result, and no longer once it is saved");
+}
+
+async function checkUpdates(): Promise<void> {
+  const app = await start();
+  const press = `require("electron").Menu.getApplicationMenu().getMenuItemById("updates").click()`;
+  const answerWith = (version: string): Promise<void> =>
+    app.main.run(
+      `require("electron").net.fetch = async () => Response.json(${JSON.stringify({
+        tag_name: `v${version}`,
+        draft: false,
+        prerelease: false,
+        assets: [{ name: installerName(process.arch) }],
+      })}); globalThis.answer = 0; ${press}; undefined`
+    );
+  await answerWith("0.0.1");
+  await waitFor(async () => (await questions(app)).length === 1, "no answer about the version");
+  assert.equal((await questions(app))[0], "Vous avez la dernière version");
+  await answerWith("999.0.0");
+  await waitFor(async () => (await questions(app)).length === 2, "the version was not announced");
+  assert.equal((await questions(app))[1], "La version 999.0.0 est disponible");
+  assert.deepEqual(await app.main.run(`globalThis.opened`), [
+    "https://github.com/kiki-le-singe/epub-optimizer/releases/tag/v999.0.0",
+  ]);
+  await quit(app);
+  await expectClosed(app);
+  console.log("✓ announces a new version and opens its page");
+}
+
+/** A book that is being processed must not leave Java or files behind. */
+async function checkInterruption(): Promise<void> {
+  const app = await start();
+  await openFromFinder(app);
+  await app.main.run(`globalThis.answer = 0; undefined`);
+  await click(app, "Optimiser mon EPUB");
+  await waitFor(async () => (await lastJob(app))?.state === "running", "the book did not start");
+  await quit(app);
+  await expectClosed(app);
+  console.log("✓ stops cleanly in the middle of a book");
+}
+
+const keep = setTimeout(() => {
+  console.error("The desktop test took too long.");
+  process.exit(1);
+}, 240_000);
+try {
+  await fs.mkdir(temporary);
+  await fs.mkdir(profile);
+  // No request to GitHub at startup: the check is tested separately, with a prepared answer.
+  await fs.writeFile(path.join(profile, "updates.json"), JSON.stringify({ atStart: false }));
+  const structure = path.join(root, "structure");
+  await createFixtureEpubStructure(structure);
+  await createEpub(book, structure);
+  await checkFirstVisit();
+  await checkBook();
+  await checkUpdates();
+  await checkInterruption();
+} finally {
+  clearTimeout(keep);
+  const { stdout } = spawnSync("pgrep", ["-f", "--", `--user-data-dir=${profile}`], {
+    encoding: "utf8",
+  });
+  for (const id of stdout.split("\n").filter(Boolean)) {
+    try {
+      process.kill(Number(id));
+    } catch {
+      // Already closed.
+    }
+  }
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 5 });
+}
