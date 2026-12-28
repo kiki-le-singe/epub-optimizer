@@ -48,7 +48,7 @@ const report = (content) => {
 };
 if (stem === "stalled") {
   const working = (kind) =>
-    path.join(path.dirname(output), "." + stem + "-optimized." + kind + "-" + process.env.EPUB_OPTIMIZER_RUN_ID + "-1.epub");
+    path.join(path.dirname(output), "." + path.basename(output, ".epub") + "." + kind + "-" + process.env.EPUB_OPTIMIZER_RUN_ID + "-1.epub");
   fs.writeFileSync(working("candidate"), "unfinished");
   if (fs.existsSync(output)) fs.renameSync(output, working("backup"));
   setInterval(() => {}, 1000);
@@ -326,7 +326,8 @@ it("refuses unusable folders", async () => {
   expect(await answer("output", undefined)).toBe(output);
   expect(await answer("output", other)).toBe(other);
   await fs.symlink(path.join(input, "a.epub"), path.join(other, "link.epub"));
-  expect(await answer("input", other)).toBe("folderRefused");
+  expect(await answer("input", other)).toBe(path.join(other, "optimized"));
+  expect((await post(START)).body.code).toBe("folderRefused");
   const link = path.join(root, "link");
   await fs.symlink(input, link);
   expect(await answer("input", link)).toBe(output);
@@ -386,12 +387,7 @@ it("applies the time limit to a watched book too", async () => {
   try {
     const options = { ...NO_OPTIONS, minutes: 2 };
     await runs.watch({ preset: "balanced", options, settle: 1 });
-    // The process has started once its unfinished file exists.
-    await until(async () =>
-      (await fs.readdir(results, { recursive: true }).catch(() => [])).some((name) =>
-        path.basename(name).startsWith(".stalled")
-      )
-    );
+    await until(() => hasStalled(results));
     vi.advanceTimersByTime(120_000);
     await until(() => runs.view()!.watch!.books[0]!.state !== "running");
   } finally {
@@ -443,6 +439,11 @@ it("closes while a dialog is open, and during a run", async () => {
   expect(await fs.readdir(running.output)).toEqual([]);
 });
 
+/** A stalled book has started once its unfinished file exists beside its result. */
+const hasStalled = async (results: string): Promise<boolean> =>
+  (await fs.readdir(results, { recursive: true }).catch(() => [])).some((name) =>
+    path.basename(name).startsWith(".optimized.candidate")
+  );
 /** Reads the page's view until the watch or the cleanup reaches a state. */
 const reaches = (
   view: () => Promise<FolderView>,
@@ -521,12 +522,10 @@ it("stops a watch in the middle of a book, which starts again next time", async 
   await fs.writeFile(pipeline, stub.replace('stem === "stalled"', "true"));
   await post("input");
   await post(WATCH);
-  await vi.waitFor(async () => expect((await view()).watch!.books).toHaveLength(1), {
-    timeout: 10_000,
-  });
+  const results = path.join(root, "books-optimized");
+  await vi.waitFor(async () => expect(await hasStalled(results)).toBe(true), { timeout: 10_000 });
   expect((await view()).watch!.books[0]).toMatchObject({ name: "a.epub", state: "running" });
   expect((await post("cancel")).body.watch).toEqual({ state: "stopped", books: [], total: 0 });
-  const results = path.join(root, "books-optimized");
   expect((await fs.readdir(results)).filter((name) => name.startsWith("a-"))).toEqual([]);
 
   await fs.writeFile(pipeline, stub);
@@ -536,6 +535,21 @@ it("stops a watch in the middle of a book, which starts again next time", async 
   await app.close();
   expect(await fs.readdir(results)).not.toContain(".epub-watch.lock");
   expect(await fs.readdir(input)).toEqual(["a.epub"]);
+}, 30_000);
+
+it("watches a folder that cannot be optimized once", async () => {
+  // Only "Optimize once" writes to this place.
+  const { input, output, post, view } = await setup(["a.epub"]);
+  await fs.writeFile(output, "a file of the user");
+  await fs.symlink(path.join(input, "a.epub"), path.join(input, "link.epub"));
+  expect((await post("input")).body.books).toEqual([
+    { name: "a.epub", bytes: 4, state: "waiting" },
+  ]);
+  expect((await post(START)).body.code).toBe("folderRefused");
+  await post(WATCH);
+  const { books } = await reaches(view, "watch", "running", 1);
+  expect(books).toMatchObject([{ name: "a.epub", state: "success" }]);
+  expect(await fs.readFile(output, "utf8")).toBe("a file of the user");
 }, 30_000);
 
 it("frees a folder left by a killed watcher, never one in use", async () => {

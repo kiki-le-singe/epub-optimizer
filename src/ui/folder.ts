@@ -29,6 +29,8 @@ interface Folder {
   directories: Directories;
   /** Files that a run would write. */
   targets: string[];
+  /** The batch refuses these books or this output folder; the watcher has its own rules. */
+  refused: boolean;
   /** Results of each watched book, by name. */
   results: Map<string, string>;
 }
@@ -84,12 +86,11 @@ async function readFolder(directories: Directories): Promise<Folder> {
   // Some applications keep a book as a folder whose name also ends with ".epub".
   const isBook = (entry: Dirent) =>
     !entry.isDirectory() && /\.epub$/i.test(entry.name) && !entry.name.startsWith("._");
+  const books = entries.filter(isBook);
   // The same plan as the command line, which refuses unsafe files before anything is written. A
   // folder to watch can still be empty.
-  const plan = entries.some(isBook)
-    ? await planBatch(batchArguments(directories)).catch(() => {
-        throw new HttpError(400, "folderRefused");
-      })
+  const plan = books.length
+    ? await planBatch(batchArguments(directories)).catch(() => undefined)
     : undefined;
   const targets = plan
     ? [
@@ -99,6 +100,7 @@ async function readFolder(directories: Directories): Promise<Folder> {
     : [];
   return {
     ...{ directories, targets, results: new Map() },
+    refused: books.length > 0 && !plan,
     view: {
       input: shown(input),
       output: shown(output),
@@ -106,11 +108,14 @@ async function readFolder(directories: Directories): Promise<Folder> {
       replaces: await someExist(targets),
       state: "ready",
       books: await Promise.all(
-        (plan?.books ?? []).map(async (book) => ({
-          name: path.basename(book.input),
-          bytes: (await fs.stat(book.input)).size,
-          state: "waiting" as const,
-        }))
+        books
+          .filter((entry) => entry.isFile())
+          .sort((a, b) => a.name.localeCompare(b.name))
+          .map(async ({ name }) => ({
+            name,
+            bytes: (await fs.lstat(path.join(input, name))).size,
+            state: "waiting" as const,
+          }))
       ),
     },
   };
@@ -173,9 +178,11 @@ export class FolderRuns {
         } catch {
           throw new HttpError(400, "watchOutputRefused");
         }
-      this.folder = await readFolder(
+      const folder = await readFolder(
         kind === "input" ? await usualDirectories(directory) : { ...current!, [kind]: directory }
       );
+      if (kind === "output" && folder.refused) throw new HttpError(400, "folderRefused");
+      this.folder = folder;
     } finally {
       this.preparing = false;
     }
@@ -199,6 +206,7 @@ export class FolderRuns {
       // Books and results may have changed since the folder was chosen.
       const folder = await readFolder(current.directories);
       this.folder = folder;
+      if (folder.refused) throw new HttpError(400, "folderRefused");
       if (!folder.view.books.length) throw new HttpError(400, "folderEmpty");
       if (folder.view.replaces && !choices.replace) throw new HttpError(409, "folderExisting");
       return (signal) => {

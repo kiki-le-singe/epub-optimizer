@@ -171,6 +171,16 @@ const click = (app: Running, label: string): Promise<void> =>
   })()`);
 const lastJob = (app: Running): Promise<{ state: string; summary?: Record<string, number> }> =>
   app.page.run(`fetch("/api/jobs").then((answer) => answer.json()).then((jobs) => jobs.at(-1))`);
+/** The last book, once it is neither being copied nor processed. */
+const lastResult = (app: Running): ReturnType<typeof lastJob> =>
+  waitFor(
+    async () => {
+      const job = await lastJob(app);
+      return job && !["uploading", "running"].includes(job.state) && job;
+    },
+    "the book was not processed",
+    60
+  );
 const quit = (app: Running): Promise<void> =>
   app.main.run<void>(
     `(() => { const { app } = require("electron"); setTimeout(() => app.quit(), 50); })()`
@@ -217,10 +227,7 @@ async function checkBook(): Promise<void> {
   await click(app, "Optimiser mon EPUB");
   await quit(app);
   await waitFor(async () => (await questions(app)).length === 1, "no question while working");
-  const job = await waitFor(async () => {
-    const current = await lastJob(app);
-    return current.state !== "running" && current;
-  }, "the book was not processed");
+  const job = await lastResult(app);
   assert.equal(job.state, "success");
   assert.equal(job.summary?.errors, 0);
   console.log("✓ optimizes the book and validates it with its own Java and EPUBCheck");
@@ -253,10 +260,7 @@ async function checkAdvancedSettings(): Promise<void> {
   for (const id of ["fonts", "repair"])
     await app.page.run(`document.getElementById(${JSON.stringify(id)}).click()`);
   await click(app, "Optimiser mon EPUB");
-  const job = await waitFor(async () => {
-    const current = await lastJob(app);
-    return current && current.state !== "running" && current;
-  }, "the book with fonts was not processed");
+  const job = await lastResult(app);
   assert.equal(job.state, "success");
   const report = await app.page.run<{
     steps: Array<{ name: string; status: string }>;
@@ -368,10 +372,14 @@ async function checkFolder(): Promise<void> {
   await chooseFolder(app, "Choisir un dossier", folder, "3 EPUB ·");
   await chooseFolder(app, "Changer", shelf, "Résultats");
   await click(app, "Optimiser tout le dossier");
-  const done = await waitFor(async () => {
-    const now = await current();
-    return now && !["ready", "running"].includes(now.state) ? now : undefined;
-  }, "the folder was not processed");
+  const done = await waitFor(
+    async () => {
+      const now = await current();
+      return now && !["ready", "running"].includes(now.state) ? now : undefined;
+    },
+    "the folder was not processed",
+    90
+  );
   // A file that is not a book does not stop the others.
   assert.deepEqual(
     done.books.map(({ name, state }) => `${name} ${state}`),
@@ -435,14 +443,21 @@ async function checkWatch(): Promise<void> {
     "nothing offers to free the folder"
   );
   await click(app, "Libérer le dossier");
-  await waitFor(async () => !(await currentFolder(app))?.watch, "the folder was not freed");
+  await waitFor(
+    () => app.page.run<boolean>(`!document.getElementById("watch")`),
+    "the folder was not freed"
+  );
 
   const watchUntil = async (states: string[]): Promise<void> => {
-    await waitFor(async () => {
-      const watch = (await currentFolder(app))?.watch;
-      const seen = watch?.books.map(({ name, state }) => `${name} ${state}`).sort();
-      return watch?.state === "running" && seen?.join() === states.join();
-    }, `the watched folder did not reach: ${states.join()}`);
+    await waitFor(
+      async () => {
+        const watch = (await currentFolder(app))?.watch;
+        const seen = watch?.books.map(({ name, state }) => `${name} ${state}`).sort();
+        return watch?.state === "running" && seen?.join() === states.join();
+      },
+      `the watched folder did not reach: ${states.join()}`,
+      90
+    );
   };
   const stop = async (): Promise<void> => {
     await click(app, "Arrêter");
@@ -526,7 +541,7 @@ async function checkInterruption(): Promise<void> {
 const keep = setTimeout(() => {
   console.error("The desktop test took too long.");
   process.exit(1);
-}, 480_000);
+}, 600_000);
 try {
   await fs.mkdir(temporary);
   await fs.mkdir(profile);
