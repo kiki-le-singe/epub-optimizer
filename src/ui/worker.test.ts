@@ -413,6 +413,35 @@ it("passes WebP conversion to the optimizer only when asked, never to the doctor
   expect(await args({ grayscale: true, mode: "validate" })).not.toContain("--grayscale");
 });
 
+it("makes the desktop application run the worker as Node.js, and nothing else", async () => {
+  const mode = async () => {
+    const { dir } = await fixture();
+    const script = path.join(dir, "fixture.cjs");
+    await fs.writeFile(
+      script,
+      "require('node:fs').writeFileSync('mode.txt',process.env.ELECTRON_RUN_AS_NODE??'none');"
+    );
+    await runUiWorker({
+      directory: dir,
+      preset: "balanced",
+      onStage: () => {},
+      pipelinePath: script,
+    }).done;
+    return fs.readFile(path.join(dir, "mode.txt"), "utf8");
+  };
+  expect(await mode()).toBe("none");
+  const versions = Object.getOwnPropertyDescriptor(process, "versions")!;
+  Object.defineProperty(process, "versions", {
+    ...versions,
+    value: { ...process.versions, electron: "45.8.2" },
+  });
+  try {
+    expect(await mode()).toBe("1");
+  } finally {
+    Object.defineProperty(process, "versions", versions);
+  }
+});
+
 it("passes the cover and PNG options to the optimizer only when asked", async () => {
   const args = async (options: {
     cover?: boolean;
