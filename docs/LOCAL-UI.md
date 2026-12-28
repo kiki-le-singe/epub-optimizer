@@ -100,9 +100,15 @@ shows the file size, the share of images, optimization hints and a few
 accessibility checks (missing image alternative text, document languages,
 required accessibility metadata, page lists), and tells you when a book cannot be
 optimized (DRM or internal DTD declarations). No optimized EPUB is produced; the
-complete diagnosis is available as a JSON download. The page displays only numbers
-and translated messages for known findings: text taken from the book stays in the
-JSON report. These checks are partial and do not replace an accessibility audit;
+complete diagnosis is available as a JSON download.
+
+From version 3.33.0, the analysis also shows what takes up space in the book: the share
+of images, fonts, audio and video, text and other files, and the names and sizes of the
+five heaviest files. See [Book Weight](REPORTS.md#book-weight). Those names are the only
+text taken from the book: long ones are shortened, and the page otherwise displays numbers
+and translated messages for known findings.
+
+The accessibility checks are partial and do not replace an accessibility audit;
 see [Accessibility Checks](REPORTS.md#accessibility-checks). Analysis is included
 from version 3.18.0.
 

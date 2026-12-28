@@ -3,6 +3,7 @@ import { Alert, AlertDescription } from "../ui/alert.js";
 import type { Diagnosis } from "../../lib/api.js";
 import type { Translate } from "../../lib/i18n.js";
 import { cn } from "../../lib/utils.js";
+import { BookWeight } from "./BookWeight.js";
 import { Metrics } from "./Metrics.js";
 
 export function DiagnosisPanel({
@@ -20,6 +21,12 @@ export function DiagnosisPanel({
   const has = (code: Diagnosis["codes"][number]) => diagnosis.codes.includes(code);
   const share = images.archivePercent?.toLocaleString(language, { maximumFractionDigits: 1 });
   const percent = share === undefined ? "—" : share + " %";
+  const categoryShare = (category: "fonts" | "media") => {
+    const bytes = diagnosis.weight?.categories.find((entry) => entry.category === category)?.bytes;
+    return (((bytes ?? 0) / diagnosis.archiveBytes) * 100).toLocaleString(language, {
+      maximumFractionDigits: 1,
+    });
+  };
   type Finding = { warning: boolean; text: string };
   const finding = (warning: boolean, text: string): Finding => ({ warning, text });
   const optimization: Finding[] = [
@@ -31,6 +38,12 @@ export function DiagnosisPanel({
       : []),
     ...(has("missing-epub3-nav") ? [finding(true, t("findMissingNav"))] : []),
     ...(has("image-heavy") ? [finding(false, t("findImageHeavy", { percent: share ?? "" }))] : []),
+    ...(has("media-heavy")
+      ? [finding(false, t("findMediaHeavy", { percent: categoryShare("media") }))]
+      : []),
+    ...(has("font-heavy")
+      ? [finding(false, t("findFontHeavy", { percent: categoryShare("fonts") }))]
+      : []),
     ...(has("large-raster-images")
       ? [finding(false, t("findLargeImages", { count: images.large }))]
       : []),
@@ -89,6 +102,15 @@ export function DiagnosisPanel({
           ["documentsCount", diagnosis.documents.toLocaleString(language)],
         ]}
       />
+      {diagnosis.weight && (
+        <BookWeight
+          weight={diagnosis.weight}
+          archiveBytes={diagnosis.archiveBytes}
+          t={t}
+          size={size}
+          language={language}
+        />
+      )}
       <div className="grid gap-6 sm:grid-cols-2">
         {(
           [

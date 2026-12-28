@@ -47,7 +47,11 @@ async function exerciseUi(url: string, input: string, output: string): Promise<v
       const jobs = (await response.json()) as Array<{
         id: string;
         state: string;
-        diagnosis?: { blocked: boolean; documents: number };
+        diagnosis?: {
+          blocked: boolean;
+          documents: number;
+          weight?: { categories: unknown[]; largest: unknown[] };
+        };
         summary?: { target?: { reached: boolean } };
       }>;
       const job = jobs.at(-1)!;
@@ -68,6 +72,8 @@ async function exerciseUi(url: string, input: string, output: string): Promise<v
     analysis.state !== "success" ||
     analysis.diagnosis?.blocked !== false ||
     !(analysis.diagnosis.documents > 0) ||
+    !analysis.diagnosis.weight?.categories.length ||
+    !analysis.diagnosis.weight.largest.length ||
     (await fetch(url + `/api/jobs/${analysis.id}/download`, { headers })).status !== 409 ||
     !(await (await fetch(url + `/api/jobs/${analysis.id}/json`, { headers })).json()).accessibility
   )
