@@ -15,8 +15,8 @@ import {
 } from "./http.js";
 import type { FolderHost } from "./folder.js";
 import { describeJob, JobStore, type Upload } from "./jobs.js";
-import { MAX_FOLDER_JOBS } from "./limits.js";
-import { InvalidOption, readOptions, readSwitch } from "./options.js";
+import { KEPT_VERSIONS, MAX_FOLDER_JOBS, SETTLE_SECONDS } from "./limits.js";
+import { InvalidOption, isInRange, readOptions, readSwitch, type NumberRange } from "./options.js";
 import { resolveAuthorWorkflowConfig } from "../utils/author-workflow-config.js";
 import { uiHtml } from "./page.js";
 import type { runUiWorker, UiMode } from "./worker.js";
@@ -48,6 +48,23 @@ function readUploadQuery(
     options,
     keep: readSwitch(query, "keep"),
   };
+}
+
+/** The preset and options that a folder applies to all its books. */
+function readBookChoices(query: URLSearchParams): Pick<Upload, "preset" | "options"> {
+  const { preset, mode, options } = readUploadQuery(query);
+  if (mode !== "optimize") throw new HttpError(400, "unknownMode");
+  return { preset, options };
+}
+
+function readNumber(
+  query: URLSearchParams,
+  name: string,
+  range: NumberRange & { usual: number }
+): number {
+  const value = Number(query.get(name) ?? range.usual);
+  if (!isInRange(range, value)) throw new HttpError(400, "invalidOption");
+  return value;
 }
 
 /** Reads the name and size of an uploaded book before its content. */
@@ -138,23 +155,41 @@ export async function startLocalUi(
         break;
       case "/input":
       case "/output":
-        await folders.choose(action === "/input" ? "input" : "output");
+      case "/watch-output":
+        await folders.choose(
+          action === "/input" ? "input" : action === "/output" ? "output" : "watch"
+        );
         break;
       case "/start": {
         const jobs = Number(url.searchParams.get("jobs") ?? 1);
         if (!Number.isInteger(jobs) || jobs < 1 || jobs > MAX_FOLDER_JOBS)
           throw new HttpError(400, "invalidOption");
-        const { preset, mode, options: choices } = readUploadQuery(url.searchParams);
-        if (mode !== "optimize") throw new HttpError(400, "unknownMode");
         const replace = readSwitch(url.searchParams, "replace");
-        await folders.start({ preset, options: choices, jobs, replace });
+        await folders.start({ ...readBookChoices(url.searchParams), jobs, replace });
         break;
       }
+      case "/watch": {
+        const settle = readNumber(url.searchParams, "settle", SETTLE_SECONDS);
+        await folders.watch({ ...readBookChoices(url.searchParams), settle });
+        break;
+      }
+      case "/versions":
+        await folders.findVersions(readNumber(url.searchParams, "keep", KEPT_VERSIONS));
+        break;
+      case "/versions/remove":
+        await folders.removeVersions();
+        break;
+      case "/unlock":
+        await folders.unlock();
+        break;
       case "/cancel":
         await folders.cancel();
         break;
       case "/reveal":
-        await folders.reveal();
+        await folders.reveal("output");
+        break;
+      case "/watch/reveal":
+        await folders.reveal("watch", url.searchParams.get("book") ?? undefined);
         break;
       case "/forget":
         folders.forget();

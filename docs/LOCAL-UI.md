@@ -236,9 +236,8 @@ and downloaded reports retain their original language.
   shutdown. The original file on your computer is preserved. There is no persistent
   history.
 - A browser cannot reach the folders of your computer: use the
-  [macOS application](DESKTOP.md#a-whole-folder) or the
-  [command line](WATCH.md#batch-optimization) to optimize a whole folder. Watched folders remain a
-  command-line feature.
+  [macOS application](DESKTOP.md#a-whole-folder) or the [command line](WATCH.md) to optimize or
+  watch a whole folder.
 - Analysis shows a summary; the full doctor output is in its JSON report.
 
 This first interface does not cover every CLI use case. Validation cannot guarantee

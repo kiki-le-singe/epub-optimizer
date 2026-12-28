@@ -7,6 +7,7 @@ import {
   LABEL_LANGUAGES,
   MAX_AUTHOR_CONFIG,
   NO_OPTIONS,
+  NUMBERS,
   restoreOptions,
   type DecisionName,
   type NumberName,
@@ -59,7 +60,7 @@ export function AdvancedOptions({
       >
         <NumberInput
           id={name}
-          name={name}
+          range={NUMBERS[name]}
           value={options[name]}
           placeholder={DEFAULTS[name]}
           invalid={t(invalid)}

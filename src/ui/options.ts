@@ -82,15 +82,17 @@ const SWITCHES = {
   warnings: { flag: "--no-strict", allowed: always, refusal: "invalidOption" },
 } as const satisfies Record<string, { flag: string; allowed: PresetRule; refusal: UiKey }>;
 
-interface NumberRule {
-  parameter: string;
-  flag: string;
-  allowed: PresetRule;
+export interface NumberRange {
   min: number;
   max: number;
   decimals: number;
   /** A value outside the range that has a meaning of its own. */
   also?: number;
+}
+interface NumberRule extends NumberRange {
+  parameter: string;
+  flag: string;
+  allowed: PresetRule;
   /** Converts the value shown in the page to the one of the command line. */
   toArgument?: (value: number) => number;
 }
@@ -190,7 +192,9 @@ export class InvalidOption extends Error {
 
 /** Whether a number can be used for an option, with no more decimals than the page accepts. */
 export function isValidNumber(name: NumberName, value: unknown): value is number {
-  const rule: NumberRule = NUMBERS[name];
+  return isInRange(NUMBERS[name], value);
+}
+export function isInRange(rule: NumberRange, value: unknown): value is number {
   if (typeof value !== "number" || !Number.isFinite(value)) return false;
   if (value === rule.also) return true;
   return value >= rule.min && value <= rule.max && Number(value.toFixed(rule.decimals)) === value;

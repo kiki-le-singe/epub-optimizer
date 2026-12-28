@@ -1,10 +1,14 @@
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished } from "vitest";
 import fs from "fs-extra";
+import { spawn, spawnSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import {
   acquireKernelWatchLock,
   clearRecoverableWatchRecord,
+  hasWatchLock,
+  removeAbandonedWatchLock,
+  WATCH_LOCK,
   type KernelWatchLock,
 } from "./watch-lock.js";
 let root: string;
@@ -113,3 +117,37 @@ it.skipIf(process.platform === "linux")(
     expect(await fs.readdir(root)).toEqual([]);
   }
 );
+
+it("removes the lock of a watcher that no longer runs, on the request of the user", async () => {
+  const file = path.join(root, WATCH_LOCK);
+  const run = (command: string, args: string[]) => {
+    const child = spawn(command, args, { stdio: "ignore" });
+    onTestFinished(() => void child.kill());
+    return child.pid;
+  };
+  const ended = spawnSync(process.execPath, ["-e", ""]).pid;
+  // The number of a dead watcher now belongs to another kind of program, or to this one.
+  const reused = run("sleep", ["30"]);
+  for (const record of ["", "{", "null", "{}", ...[ended, reused, process.pid, -1, "1"]]) {
+    const text = typeof record === "number" ? JSON.stringify({ pid: record }) : record;
+    await fs.writeFile(file, text);
+    await removeAbandonedWatchLock(root);
+    expect(await hasWatchLock(root), text).toBe(false);
+  }
+  await expect(removeAbandonedWatchLock(root)).rejects.toMatchObject({ code: "ENOENT" });
+
+  const watcher = run(process.execPath, ["-e", "setInterval(() => {}, 1000)"]);
+  await fs.writeJson(file, { pid: watcher });
+  await expect(removeAbandonedWatchLock(root)).rejects.toThrow("still holds the watch lock");
+  expect(await hasWatchLock(root)).toBe(true);
+
+  await fs.remove(file);
+  const other = path.join(root, "other");
+  await fs.writeFile(other, "");
+  await fs.symlink(other, file);
+  await expect(removeAbandonedWatchLock(root)).rejects.toThrow();
+  await fs.remove(file);
+  await fs.link(other, file);
+  await expect(removeAbandonedWatchLock(root)).rejects.toThrow("Unsafe");
+  expect(await fs.pathExists(other)).toBe(true);
+});

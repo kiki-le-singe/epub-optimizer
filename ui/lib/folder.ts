@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import type { FolderView } from "../../src/ui/folder.js";
+import type { FolderKind } from "../../src/ui/folder.js";
+import type { FolderView } from "../../src/ui/folder-types.js";
 import { optionsQuery, type UiOptions } from "../../src/ui/options.js";
 import { request, type Preset } from "./api.js";
 
 export type { FolderView };
 const isWorking = (folder: FolderView | null): boolean =>
-  !!folder && ["running", "cancelling"].includes(folder.state);
+  !!folder &&
+  (["running", "cancelling"].includes(folder.state) ||
+    ["running", "stopping"].includes(folder.watch?.state ?? "") ||
+    ["searching", "removing"].includes(folder.storage?.state ?? ""));
 
 export interface FolderControls {
   /** Only the desktop application can read a folder. */
@@ -14,15 +18,24 @@ export interface FolderControls {
   /** A dialog of the system is open, or the folder is being processed. */
   busy: boolean;
   /** Resolves with the folder now chosen, which a cancelled dialog leaves as it was. */
-  choose: (kind: "input" | "output") => Promise<FolderView | null>;
+  choose: (kind: FolderKind) => Promise<FolderView | null>;
   forget: () => Promise<void>;
   start: (
     preset: Preset,
     options: UiOptions,
     choices: { jobs: number; replace: boolean }
   ) => Promise<void>;
+  /** Optimizes each new book until the user stops it. */
+  watch: (preset: Preset, options: UiOptions, settle: number) => Promise<void>;
+  /** Looks for the versions of the watched books that the cleanup would delete. */
+  findVersions: (keep: number) => Promise<void>;
+  removeVersions: () => Promise<void>;
+  /** Frees the results folder of a watcher that was cut off. */
+  unlock: () => Promise<void>;
   cancel: () => Promise<void>;
   reveal: () => Promise<void>;
+  /** Shows the results of a watched folder, or of one of its books. */
+  revealWatched: (book?: string) => Promise<void>;
 }
 
 /** The folder chosen in the desktop application. The server owns it: the page only follows. */
@@ -79,7 +92,7 @@ export function useFolder(
     busy: asking || working,
     choose: async (kind) => {
       setAsking(true);
-      const chosen = await post(kind);
+      const chosen = await post(kind === "watch" ? "watch-output" : kind);
       setAsking(false);
       return chosen;
     },
@@ -90,7 +103,16 @@ export function useFolder(
           (replace ? "&replace=1" : "") +
           optionsQuery(options)
       )),
+    watch: async (preset, options, settle) =>
+      void (await post(`watch?preset=${preset}&settle=${settle}` + optionsQuery(options))),
+    findVersions: async (keep) => void (await post(`versions?keep=${keep}`)),
+    removeVersions: async () => void (await post("versions/remove")),
+    unlock: async () => void (await post("unlock")),
     cancel: async () => void (await post("cancel")),
     reveal: async () => void (await post("reveal")),
+    revealWatched: async (book) =>
+      void (await post(
+        "watch/reveal" + (book === undefined ? "" : "?book=" + encodeURIComponent(book))
+      )),
   };
 }

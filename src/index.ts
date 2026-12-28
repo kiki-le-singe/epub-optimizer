@@ -3,7 +3,13 @@ import { runOptimization } from "./optimization.js";
 import { processEpubContent, type ContentProcessingOptions } from "./processors/epub-processor.js";
 import type { Args } from "./types.js";
 
-export { runWatch, type WatchOptions, type WatchReport, type WatchSignal } from "./watch.js";
+export {
+  runWatch,
+  type WatchOptions,
+  type WatchProgress,
+  type WatchReport,
+  type WatchSignal,
+} from "./watch.js";
 export { planStorage, saveStoragePlan, applyStoragePlan } from "./storage.js";
 export type { StoragePlan, StorageRevision } from "./storage.js";
 export { runBatch, type BatchOptions, type BatchProgress, type BatchReport } from "./batch.js";

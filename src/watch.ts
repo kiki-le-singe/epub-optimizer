@@ -1,5 +1,9 @@
 import fs from "fs-extra";
-import { acquireKernelWatchLock, clearRecoverableWatchRecord } from "./utils/watch-lock.js";
+import {
+  acquireKernelWatchLock,
+  clearRecoverableWatchRecord,
+  WATCH_LOCK,
+} from "./utils/watch-lock.js";
 import { refreshWatchSummary, writeWatchFile } from "./utils/watch-summary.js";
 import type { PipelineReport } from "./utils/run-report.js";
 import path from "node:path";
@@ -11,7 +15,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import type { Stats } from "node:fs";
 import type { Args } from "./types.js";
-import { runOptimization } from "./optimization.js";
+import type { BatchOptions, BatchProgress } from "./batch.js";
 import { reportError, reportInfo } from "./utils/diagnostics.js";
 import { assertDistinctPathSet } from "./utils/output-transaction.js";
 import { resolvePngBackground } from "./utils/pipeline-options.js";
@@ -27,10 +31,26 @@ export interface WatchSignal {
   addEventListener(type: "abort", listener: () => void, options?: { once?: boolean }): void;
   removeEventListener(type: "abort", listener: () => void): void;
 }
+/** What happens to a book of the watched folder. */
+export interface WatchProgress extends Omit<BatchProgress, "state"> {
+  /** "known" was already completed earlier; "interrupted" starts again with the next watcher. */
+  state: BatchProgress["state"] | "known" | "interrupted";
+  /** Directory of its results, once it is known. */
+  directory?: string;
+  bytes: number;
+}
 export interface WatchOptions {
   /** Stop accepting books; finish the current optimization before returning. */
   signal: WatchSignal;
   pollIntervalMs?: number;
+  onBook?: (progress: WatchProgress) => void;
+  /**
+   * Replaces the optimization of a book in this process, which is the default. Resolving with
+   * `false` means that the book was interrupted: nothing is recorded about it.
+   */
+  runBook?: BatchOptions["runBook"];
+  /** Identifies the settings that `runBook` applies, in place of the arguments. */
+  settings?: Record<string, unknown>;
 }
 export interface WatchReport {
   succeeded: number;
@@ -63,7 +83,7 @@ async function digest(file: string): Promise<string> {
     await handle.close();
   }
 }
-function settingsDigest(args: Args, authorConfig?: AuthorWorkflowConfig): string {
+function settingsDigest(args: object, authorConfig?: AuthorWorkflowConfig): string {
   const ignored = new Set([
     "input",
     "i",
@@ -131,8 +151,10 @@ export async function runWatch(args: Args, options: WatchOptions): Promise<Watch
     args.authorWorkflow || args.preset === "author"
       ? await loadAuthorWorkflowConfig(args.authorConfig)
       : undefined;
-  const settings = settingsDigest(args, authorConfig);
-  const lockPath = path.join(output, ".epub-watch.lock");
+  const settings = settingsDigest(options.settings ?? args, authorConfig);
+  // Loaded on demand: the local interface runs each book in a process of its own.
+  const runBook = options.runBook ?? (await import("./optimization.js")).runOptimization;
+  const lockPath = path.join(output, WATCH_LOCK);
   const kernel = await acquireKernelWatchLock(output);
   let lock;
   try {
@@ -168,7 +190,8 @@ export async function runWatch(args: Args, options: WatchOptions): Promise<Watch
       const present = new Set<string>();
       for (const entry of entries) {
         if (options.signal.aborted) break;
-        if (!/\.epub$/i.test(entry.name)) continue;
+        // macOS adds "._" companions to files on external drives: they are not books.
+        if (!/\.epub$/i.test(entry.name) || entry.name.startsWith("._")) continue;
         const source = path.join(input, entry.name);
         present.add(entry.name);
         let stats: Stats;
@@ -201,6 +224,13 @@ export async function runWatch(args: Args, options: WatchOptions): Promise<Watch
         const snapshotDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "epub-watch-"));
         const snapshotOwner = await fs.lstat(snapshotDirectory);
         const snapshot = path.join(snapshotDirectory, "input.epub");
+        let directory: string | undefined;
+        let detail: PipelineReport | undefined;
+        const tell = (state: WatchProgress["state"], error?: string) =>
+          options.onBook?.({
+            ...{ name: entry.name, bytes: stats.size, state, directory, error },
+            sizes: detail?.sizes,
+          });
         try {
           const handle = await open(
             source,
@@ -257,6 +287,8 @@ export async function runWatch(args: Args, options: WatchOptions): Promise<Watch
                 "Watch completion record or output no longer matches; preserve it and choose a fresh output directory."
               );
             result.skipped++;
+            directory = job;
+            tell("known");
             continue;
           }
           assertDistinctPathSet([
@@ -274,11 +306,13 @@ export async function runWatch(args: Args, options: WatchOptions): Promise<Watch
             : undefined;
           if (authorConfigPath) await fs.writeJson(authorConfigPath, authorConfig);
           reportInfo(`Watch book: ${entry.name}`);
-          let detail: PipelineReport | undefined;
+          directory = job;
+          tell("running");
           let processingError: unknown;
           let processingFailed = false;
+          let interrupted = false;
           try {
-            await runOptimization(
+            const outcome: unknown = await runBook(
               {
                 ...args,
                 watch: undefined,
@@ -296,9 +330,20 @@ export async function runWatch(args: Args, options: WatchOptions): Promise<Watch
                 },
               }
             );
+            interrupted = outcome === false;
           } catch (error) {
             processingError = error;
             processingFailed = true;
+          }
+          if (interrupted) {
+            await ownedDirectory(job, jobOwner);
+            // Only an empty directory is removed: anything else belongs to an earlier attempt.
+            await fs.rmdir(job).catch((error: NodeJS.ErrnoException) => {
+              if (error.code !== "ENOTEMPTY") throw error;
+            });
+            directory = undefined;
+            tell("interrupted");
+            continue;
           }
           if (processingFailed) {
             await ownedDirectory(job, jobOwner);
@@ -355,12 +400,13 @@ export async function runWatch(args: Args, options: WatchOptions): Promise<Watch
           await refreshWatchSummary(output);
 
           result.succeeded++;
+          tell("success");
           reportInfo(`Watch completed: ${entry.name} → ${target}`);
         } catch (error) {
           result.failed++;
-          reportError(
-            `Watch book failed: ${entry.name}: ${error instanceof Error ? error.message : String(error)}`
-          );
+          const message = error instanceof Error ? error.message : String(error);
+          tell("failed", message);
+          reportError(`Watch book failed: ${entry.name}: ${message}`);
         } finally {
           await ownedDirectory(snapshotDirectory, snapshotOwner);
           await fs.remove(snapshotDirectory);
