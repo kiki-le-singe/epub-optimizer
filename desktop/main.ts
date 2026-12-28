@@ -82,12 +82,23 @@ async function readJobs(): Promise<JobView[]> {
   return response.json();
 }
 
+/** The page protects the books of a series that it has not sent yet, as it does in a browser. */
+async function pageRefusesToClose(): Promise<boolean> {
+  const answer: unknown = await window?.webContents.executeJavaScript(
+    `window.dispatchEvent(new Event("beforeunload", { cancelable: true }))`
+  );
+  return answer === false;
+}
+
 /** Unlike a browser page, this window takes the results with it when it closes. */
 async function leave(): Promise<void> {
-  const risk = await readJobs().then(
-    (jobs) => results.wouldLose(jobs),
-    () => true
-  );
+  const risk = await Promise.race([
+    Promise.all([readJobs(), pageRefusesToClose()]).then(
+      ([jobs, refused]) => refused || results.wouldLose(jobs)
+    ),
+    // A page that no longer answers may still hold books.
+    new Promise<boolean>((resolve) => setTimeout(resolve, 2000, true)),
+  ]).catch(() => true);
   if (risk) {
     await readLanguage();
     const { response } = await ask({

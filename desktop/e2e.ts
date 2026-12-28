@@ -21,10 +21,16 @@ const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "epub-des
 const temporary = path.join(root, "tmp");
 const profile = path.join(root, "profile");
 const book = path.join(root, "Livre d’essai.epub");
+const secondBook = path.join(root, "Deuxième livre.epub");
 const savedBook = path.join(root, "saved.epub");
+const log = path.join(root, "application.log");
 
-async function waitFor<T>(read: () => Promise<T | undefined | false>, what: string): Promise<T> {
-  const deadline = Date.now() + 30_000;
+async function waitFor<T>(
+  read: () => Promise<T | undefined | false>,
+  what: string,
+  seconds = 30
+): Promise<T> {
+  const deadline = Date.now() + seconds * 1000;
   for (;;) {
     const value = await read();
     if (value) return value;
@@ -49,18 +55,22 @@ class Inspector {
     this.port = port;
     this.pathname = pathname;
   }
-  async run<T>(expression: string): Promise<T> {
-    const target = await waitFor(async () => {
-      const list = await fetch(`http://127.0.0.1:${this.port}/json/list`).then(
-        (response) =>
-          response.json() as Promise<Array<{ url: string; webSocketDebuggerUrl: string }>>,
-        () => []
-      );
-      return list.find(
-        ({ url }) =>
-          !this.pathname || (URL.canParse(url) && new URL(url).pathname === this.pathname)
-      );
-    }, "the inspector did not answer");
+  async run<T>(expression: string, seconds?: number): Promise<T> {
+    const target = await waitFor(
+      async () => {
+        const list = await fetch(`http://127.0.0.1:${this.port}/json/list`).then(
+          (response) =>
+            response.json() as Promise<Array<{ url: string; webSocketDebuggerUrl: string }>>,
+          () => []
+        );
+        return list.find(
+          ({ url }) =>
+            !this.pathname || (URL.canParse(url) && new URL(url).pathname === this.pathname)
+        );
+      },
+      "the inspector did not answer",
+      seconds
+    );
     const socket = new WebSocket(target.webSocketDebuggerUrl);
     try {
       await new Promise((resolve, reject) => {
@@ -98,6 +108,7 @@ interface Running {
 /** Starts with the few variables the Finder gives, so nothing installed here can help. */
 async function start(): Promise<Running> {
   const [pagePort, mainPort] = [await freePort(), await freePort()];
+  const output = await fs.open(log, "a");
   const child = spawn(
     path.join(bundle, "Contents/MacOS/EPUB Optimizer"),
     [
@@ -108,12 +119,14 @@ async function start(): Promise<Running> {
     ],
     {
       env: { HOME: os.homedir(), TMPDIR: temporary, PATH: "/usr/bin:/bin:/usr/sbin:/sbin" },
-      stdio: "ignore",
+      stdio: ["ignore", output.fd, output.fd],
     }
   );
+  await output.close();
   const running = { child, page: new Inspector(pagePort, "/"), main: new Inspector(mainPort) };
+  // macOS checks every file of the application before its very first start.
   await waitFor(
-    () => running.page.run<boolean>(`document.querySelector("#file") !== null`),
+    () => running.page.run<boolean>(`document.querySelector("#file") !== null`, 180),
     "the page did not appear"
   );
   // Answers the questions of the application, which would otherwise wait for a click.
@@ -159,13 +172,14 @@ async function expectClosed({ child }: Running): Promise<void> {
   assert.deepEqual(processes, [], "A process of the application is still running.");
 }
 
-async function openFromFinder(app: Running): Promise<void> {
-  // The Finder and the Dock send a dropped book the same way.
-  const { status, stderr } = spawnSync("open", ["-a", bundle, book], { encoding: "utf8" });
+async function openFromFinder(app: Running, files: string[], title: string): Promise<void> {
+  // The Finder and the Dock send dropped books the same way.
+  const { status, stderr } = spawnSync("open", ["-a", bundle, ...files], { encoding: "utf8" });
   assert.equal(status, 0, stderr);
   await waitFor(
-    () => app.page.run(`document.querySelector("#file-title").innerText === "Livre d’essai.epub"`),
-    "the opened book was not selected"
+    () =>
+      app.page.run(`document.querySelector("#file-title").innerText === ${JSON.stringify(title)}`),
+    "the opened books were not selected"
   );
 }
 
@@ -183,7 +197,7 @@ async function checkBook(): Promise<void> {
   assert.equal(await app.page.run("document.documentElement.lang"), "fr");
   console.log("✓ keeps the settings of the last visit");
 
-  await openFromFinder(app);
+  await openFromFinder(app, [book], "Livre d’essai.epub");
   console.log("✓ selects a book dropped on the icon");
 
   await click(app, "Optimiser mon EPUB");
@@ -218,6 +232,29 @@ async function checkBook(): Promise<void> {
   console.log("✓ asks before losing a result, and no longer once it is saved");
 }
 
+/** Between two analyses, only the page knows that a book is still waiting. */
+async function checkSeries(): Promise<void> {
+  const app = await start();
+  await openFromFinder(app, [book, secondBook], "2 livres choisis");
+  await app.page.run(`(() => {
+    const { send } = XMLHttpRequest.prototype;
+    let sent = 0;
+    XMLHttpRequest.prototype.send = function (...content) {
+      if (++sent === 1) send.apply(this, content);
+      else window.held = true;
+    };
+  })()`);
+  await click(app, "Analyser sans modifier");
+  await waitFor(() => app.page.run("window.held === true"), "the second book was not reached");
+  assert.equal((await lastJob(app)).state, "success");
+  await quit(app);
+  await waitFor(async () => (await questions(app)).length === 1, "no question before a loss");
+  await app.main.run(`globalThis.answer = 0; undefined`);
+  await quit(app);
+  await expectClosed(app);
+  console.log("✓ asks before losing the books of a series that are still waiting");
+}
+
 async function checkUpdates(): Promise<void> {
   const app = await start();
   const press = `require("electron").Menu.getApplicationMenu().getMenuItemById("updates").click()`;
@@ -247,7 +284,7 @@ async function checkUpdates(): Promise<void> {
 /** A book that is being processed must not leave Java or files behind. */
 async function checkInterruption(): Promise<void> {
   const app = await start();
-  await openFromFinder(app);
+  await openFromFinder(app, [book], "Livre d’essai.epub");
   await app.main.run(`globalThis.answer = 0; undefined`);
   await click(app, "Optimiser mon EPUB");
   await waitFor(async () => (await lastJob(app))?.state === "running", "the book did not start");
@@ -259,7 +296,7 @@ async function checkInterruption(): Promise<void> {
 const keep = setTimeout(() => {
   console.error("The desktop test took too long.");
   process.exit(1);
-}, 240_000);
+}, 480_000);
 try {
   await fs.mkdir(temporary);
   await fs.mkdir(profile);
@@ -268,10 +305,16 @@ try {
   const structure = path.join(root, "structure");
   await createFixtureEpubStructure(structure);
   await createEpub(book, structure);
+  await fs.copyFile(book, secondBook);
   await checkFirstVisit();
   await checkBook();
+  await checkSeries();
   await checkUpdates();
   await checkInterruption();
+} catch (error) {
+  // Only a generated book was opened: this output holds nothing private.
+  console.error(await fs.readFile(log, "utf8").catch(() => "The application did not start."));
+  throw error;
 } finally {
   clearTimeout(keep);
   const { stdout } = spawnSync("pgrep", ["-f", "--", `--user-data-dir=${profile}`], {

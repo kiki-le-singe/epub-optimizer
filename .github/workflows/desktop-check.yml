@@ -37,10 +37,13 @@ jobs:
       - name: Build the application and its installer
         run: pnpm build:desktop
       - name: Test the application from its installer
-        # Read-only, like the window a user sees before copying the application.
+        # Copied out of the installer, like a user does.
         run: |
           hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/installer" desktop/build/EPUB-Optimizer-mac-arm64.dmg
-          pnpm test:desktop "$RUNNER_TEMP/installer/EPUB Optimizer.app"
+          mkdir "$RUNNER_TEMP/Applications"
+          ditto "$RUNNER_TEMP/installer/EPUB Optimizer.app" "$RUNNER_TEMP/Applications/EPUB Optimizer.app"
+          hdiutil detach "$RUNNER_TEMP/installer"
+          pnpm test:desktop "$RUNNER_TEMP/Applications/EPUB Optimizer.app"
       - name: Record the tested installer
         if: inputs.candidate
         run: |
