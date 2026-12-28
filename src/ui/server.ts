@@ -13,7 +13,7 @@ import {
   sessionCookie,
   setSecurityHeaders,
 } from "./http.js";
-import { FolderRuns, type FolderHost } from "./folder.js";
+import type { FolderHost } from "./folder.js";
 import { describeJob, JobStore, type Upload } from "./jobs.js";
 import { MAX_FOLDER_JOBS } from "./limits.js";
 import { InvalidOption, readOptions, readSwitch } from "./options.js";
@@ -90,7 +90,10 @@ export async function startLocalUi(
   const maxUpload = options.maxUploadBytes ?? MAX_UPLOAD;
   if (!Number.isSafeInteger(maxUpload) || maxUpload <= 0) throw new Error("Invalid upload limit.");
   const store = await JobStore.create({ ...options, maxUpload });
-  const folders = options.folders && new FolderRuns(options.folders, store, options.pipelinePath);
+  // Loaded for the desktop application only: browsers and Docker do not need the batch code.
+  const folders =
+    options.folders &&
+    new (await import("./folder.js")).FolderRuns(options.folders, store, options.pipelinePath);
   const token = randomBytes(32).toString("hex");
   const assets =
     options.assetsDirectory ?? fileURLToPath(new URL("../../ui-assets/", import.meta.url));

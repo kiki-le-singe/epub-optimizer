@@ -82,13 +82,12 @@ original books never change.
   it, nothing starts and nothing is replaced.
 - **Books processed at the same time** goes from 1 to 4. More is faster but needs more memory.
 - The preset and all the settings of the page apply to every book. A book that fails does not stop
-  the others: the list shows the reason.
+  the others: the list shows the reason. The maximum time of the advanced settings applies to each
+  book, not to the whole folder.
 - **Stop** keeps the books already finished and removes the unfinished one. An earlier result that
   was being replaced stays in place.
 
-The time limit of the advanced settings applies to the EPUBCheck validation of each book, not to the
-whole folder. This is the same work as
-[`--batch` on the command line](WATCH.md#batch-optimization).
+The results are those of [`--batch` on the command line](WATCH.md#batch-optimization).
 
 ## New versions
 

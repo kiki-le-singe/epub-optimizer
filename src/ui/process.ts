@@ -14,7 +14,7 @@ export interface PipelineProcess {
   stop: (reason: UiKey) => Promise<void>;
 }
 
-/** Command-line arguments that apply the choices of the page to a book or to a folder. */
+/** Command-line arguments that apply the choices of the page to a book. */
 export function optimizationArguments(
   /** Private directory of the run, where the process starts. */
   directory: string,
@@ -40,11 +40,10 @@ export function startPipeline(options: {
   directory: string;
   args: readonly string[];
   onStage?: (name: string) => void;
-  /** Follows a folder; its messages come from the CLI, never from a book. */
-  onMessage?: (message: unknown) => void;
+  /** Marks the working files that the process writes beside its output. */
+  runId?: string;
   pipelinePath?: string;
-  /** Without it, only the user stops the process. */
-  timeoutMs?: number;
+  timeoutMs: number;
   killGraceMs?: number;
 }): PipelineProcess {
   const env: NodeJS.ProcessEnv = {};
@@ -60,7 +59,7 @@ export function startPipeline(options: {
     if (process.env[key] !== undefined) env[key] = process.env[key];
   // Inside the desktop application, its own executable also runs the command line.
   if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = "1";
-  if (options.onMessage) env.EPUB_OPTIMIZER_PROGRESS = "ipc";
+  if (options.runId) env.EPUB_OPTIMIZER_RUN_ID = options.runId;
   Object.assign(env, {
     HOME: options.directory,
     TMPDIR: options.directory,
@@ -73,17 +72,13 @@ export function startPipeline(options: {
     cwd: options.directory,
     env,
     detached: process.platform !== "win32",
-    stdio: ["ignore", "pipe", "pipe", ...(options.onMessage ? (["ipc"] as const) : [])],
+    stdio: ["ignore", "pipe", "pipe"],
   });
   let reason: UiKey | undefined;
   let stopping: Promise<void> | undefined;
   const closed = new Promise<number | null>((resolve) => {
     child.once("error", () => resolve(null));
-    child.once("close", (code) => {
-      // The last messages can still be on their way.
-      if (child.connected) child.once("disconnect", () => resolve(code));
-      else resolve(code);
-    });
+    child.once("close", resolve);
   });
   const signal = (name: NodeJS.Signals) => {
     if (!child.pid) return;
@@ -118,7 +113,7 @@ export function startPipeline(options: {
   };
   const decoder = new StringDecoder("utf8");
   let pending = "";
-  child.stdout!.on("data", (chunk: Buffer) => {
+  child.stdout.on("data", (chunk: Buffer) => {
     pending += decoder.write(chunk);
     const lines = pending.split(/\r?\n/);
     pending = lines.pop()!.slice(-4096);
@@ -128,14 +123,10 @@ export function startPipeline(options: {
     }
   });
   // Drain diagnostics without retaining unbounded or untrusted console output.
-  child.stderr!.resume();
-  if (options.onMessage) child.on("message", options.onMessage);
-  const timer =
-    options.timeoutMs === undefined
-      ? undefined
-      : setTimeout(() => {
-          void stop("timeout").catch(() => undefined);
-        }, options.timeoutMs);
+  child.stderr.resume();
+  const timer = setTimeout(() => {
+    void stop("timeout").catch(() => undefined);
+  }, options.timeoutMs);
   const ended = closed.then(async (code) => {
     clearTimeout(timer);
     if (stopping) await stopping;

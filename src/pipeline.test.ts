@@ -353,37 +353,6 @@ describe("pipeline orchestration", () => {
     expect(runWatch).not.toHaveBeenCalled();
   });
 
-  it("tells the local interface about a folder, and no other program", async () => {
-    const { parseArguments } = await import("./cli.js");
-    const { assertValidatorReady } = await import("./utils/validator-setup.js");
-    const { runBatch } = await import("./batch.js");
-    const args = { ...(await parseArguments()), batch: "books", outputDir: "out" };
-    const { main } = await import("./pipeline.js");
-    const original = Object.getOwnPropertyDescriptor(process, "send");
-    const send = vi.fn((_message: unknown, done: () => void) => done());
-    Object.defineProperty(process, "send", { configurable: true, value: send });
-    try {
-      for (const channel of ["", "ipc"]) {
-        vi.stubEnv("EPUB_OPTIMIZER_PROGRESS", channel);
-        vi.mocked(parseArguments).mockResolvedValueOnce(args).mockResolvedValueOnce(args);
-        vi.mocked(runBatch).mockImplementationOnce(async (_args, options) => {
-          options?.onBook?.({ name: "a.epub", state: "running" });
-          return { success: true } as Awaited<ReturnType<typeof runBatch>>;
-        });
-        await main();
-        vi.mocked(assertValidatorReady).mockRejectedValueOnce(new Error("Java was not found."));
-        await expect(main()).rejects.toThrow("Java was not found.");
-        expect(send.mock.calls.map(([message]) => message)).toEqual(
-          channel ? [{ name: "a.epub", state: "running" }, { error: "Java was not found." }] : []
-        );
-      }
-    } finally {
-      vi.unstubAllEnvs();
-      if (original) Object.defineProperty(process, "send", original);
-      else Reflect.deleteProperty(process, "send");
-    }
-  });
-
   it("installs EPUBCheck without optimizing and mentions a missing Java", async () => {
     const { parseArguments } = await import("./cli.js");
     const { installEpubcheck } = await import("./utils/epubcheck-installer.js");

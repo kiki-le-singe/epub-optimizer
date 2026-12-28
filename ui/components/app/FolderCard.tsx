@@ -103,9 +103,9 @@ export function FolderCard({
               >
                 {status(book)}
               </span>
-              {book.error && (
+              {(book.errorCode || book.error) && (
                 <span className="mt-0.5 block text-[11px] break-words whitespace-pre-wrap text-muted-foreground">
-                  {book.error}
+                  {book.errorCode ? t(book.errorCode) : book.error}
                 </span>
               )}
             </li>

@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -9,46 +9,41 @@ import { startLocalUi } from "./server.js";
 
 const apps: Awaited<ReturnType<typeof startLocalUi>>[] = [];
 const roots: string[] = [];
+beforeEach(() => {
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
+});
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const app of apps.splice(0)) await app.close();
   for (const root of roots.splice(0)) await fs.rm(root, { recursive: true, force: true });
 });
 
-/** Stands for the command line: keeps its arguments and follows the names of the books. */
+/** Stands for the command line: keeps its arguments and obeys the name of the book. */
 const PIPELINE = `
 const fs = require("node:fs"), path = require("node:path");
 const args = process.argv.slice(2), after = (flag) => args[args.indexOf(flag) + 1];
-const input = after("--batch"), output = after("--output-dir");
-fs.mkdirSync(path.join(output, "reports"), { recursive: true });
-fs.writeFileSync(path.join(input, "args.json"), JSON.stringify({ args, cwd: process.cwd() }));
-let failed = false;
-const names = fs.readdirSync(input).filter((name) => /^[^.].*\\.epub$/i.test(name)).sort();
-if (names.includes("refused.epub")) {
-  process.send({ error: "Java was not found." }, () => process.exit(1));
-  return;
+const output = after("-o"), stem = path.basename(after("-i"), path.extname(after("-i")));
+fs.writeFileSync(path.join(__dirname, stem + ".args.json"), JSON.stringify({ args, cwd: process.cwd() }));
+const report = (content) => {
+  fs.mkdirSync(path.dirname(after("--report-json")), { recursive: true });
+  fs.writeFileSync(after("--report-json"), JSON.stringify({ startedAt: new Date().toISOString(), steps: [], ...content }));
+};
+if (stem === "stalled") {
+  const working = (kind) =>
+    path.join(path.dirname(output), "." + stem + "-optimized." + kind + "-" + process.env.EPUB_OPTIMIZER_RUN_ID + "-1.epub");
+  fs.writeFileSync(working("candidate"), "unfinished");
+  if (fs.existsSync(output)) fs.renameSync(output, working("backup"));
+  setInterval(() => {}, 1000);
+} else if (stem === "bad") {
+  report({ success: false, error: "Not a book: " + path.join(process.cwd(), "temp") });
+  process.exitCode = 1;
+} else if (stem === "crash") process.exitCode = 1;
+else {
+  fs.writeFileSync(output, "new");
+  if (stem === "early") fs.writeFileSync(path.join(path.dirname(output), "late-optimized.epub"), "other");
+  report({ success: true, sizes: { inputBytes: 4, outputBytes: 3 } });
 }
-for (const name of names) {
-  const stem = path.basename(name, path.extname(name));
-  process.send({ name, state: "running" });
-  if (name === "stalled.epub") {
-    const working = (kind) =>
-      path.join(output, "." + stem + "-optimized." + kind + "-" + require("node:crypto").randomUUID() + ".epub");
-    fs.writeFileSync(working("candidate"), "unfinished");
-    if (fs.existsSync(path.join(output, stem + "-optimized.epub")))
-      fs.renameSync(path.join(output, stem + "-optimized.epub"), working("backup"));
-    setInterval(() => {}, 1000);
-    return;
-  }
-  if (name === "bad.epub") {
-    failed = true;
-    process.send({ name, state: "failed", error: "Not a book" });
-    continue;
-  }
-  fs.writeFileSync(path.join(output, stem + "-optimized.epub"), "new");
-  process.send({ name, state: "success", outputPublished: true, sizes: { inputBytes: 4, outputBytes: 3 } });
-}
-fs.writeFileSync(path.join(output, "batch-report.html"), "report");
-process.exitCode = failed ? 1 : 0;
 `;
 
 async function setup(names: string[] = []) {
@@ -59,8 +54,7 @@ async function setup(names: string[] = []) {
   await fs.mkdir(input);
   for (const name of names) await fs.writeFile(path.join(input, name), "book");
   const pipelinePath = path.join(root, "pipeline.cjs");
-  // "return" needs a function around the script.
-  await fs.writeFile(pipelinePath, `(() => {${PIPELINE}})();`);
+  await fs.writeFile(pipelinePath, PIPELINE);
   const choose = vi.fn<FolderHost["choose"]>(async () => input);
   const reveal = vi.fn<FolderHost["reveal"]>(async () => {});
   const app = await startLocalUi({
@@ -95,7 +89,13 @@ async function setup(names: string[] = []) {
     );
   const states = (folder: FolderView) =>
     Object.fromEntries(folder.books.map((book) => [book.name, book.state]));
-  return { app, html, input, output, choose, reveal, request, post, view, settled, states, root };
+  /** What the command line received for a book. */
+  const received = async (stem: string): Promise<{ args: string[]; cwd: string }> =>
+    JSON.parse(await fs.readFile(path.join(root, stem + ".args.json"), "utf8"));
+  return {
+    ...{ app, html, input, output, choose, reveal, request, post, view, settled, states, root },
+    received,
+  };
 }
 const START = "start?preset=balanced";
 
@@ -119,15 +119,15 @@ it("gives a browser no access to the folders of the computer", async () => {
     ).toBe(404);
 });
 
-it("optimizes a whole folder with the batch command and follows each book", async () => {
-  const { html, input, output, choose, reveal, request, post, view, settled, states, app } =
+it("optimizes a whole folder with the command line and follows each book", async () => {
+  const { html, input, output, choose, reveal, request, post, view, settled, states, ...kit } =
     await setup(["b.epub", "a.EPUB", "bad.epub", "notes.txt", "._a.epub"]);
   expect(html).toContain('<meta name="epub-folders" content="1">');
   expect(await view()).toBeNull();
   expect((await post("output")).status).toBe(404);
   expect((await post(START)).status).toBe(404);
   // Reading needs the session, and acting needs the page itself.
-  expect((await fetch(app.url + "/api/folder")).status).toBe(403);
+  expect((await fetch(kit.app.url + "/api/folder")).status).toBe(403);
   expect((await request("/api/folder/input")).status).toBe(405);
 
   const chosen = (await post("input")).body as FolderView;
@@ -148,26 +148,29 @@ it("optimizes a whole folder with the batch command and follows each book", asyn
   expect(done).toMatchObject({ state: "failed", replaces: true });
   expect(done.errorCode).toBeUndefined();
   expect(done.books[0]).toMatchObject({ outputBytes: 3 });
-  expect(done.books[2]).toMatchObject({ error: "Not a book" });
+  // The private directory of the interface means nothing to the user.
+  expect(done.books[2]).toMatchObject({ error: "Not a book: temp" });
 
-  const { args, cwd } = JSON.parse(await fs.readFile(path.join(input, "args.json"), "utf8"));
+  const { args, cwd } = await kit.received("a");
   const after = (flag: string) => args[args.indexOf(flag) + 1];
-  expect(after("--batch")).toBe(input);
-  expect(after("--output-dir")).toBe(output);
-  expect(after("--report-html")).toBe(path.join(output, "batch-report.html"));
-  expect([after("--jobs"), after("--jpg-quality"), after("--image-concurrency")]).toEqual([
-    "2",
-    "80",
-    "1",
-  ]);
+  expect(after("-i")).toBe(path.join(input, "a.EPUB"));
+  expect(after("-o")).toBe(path.join(output, "a-optimized.epub"));
+  expect(after("--report-html")).toBe(path.join(output, "reports", "a.html"));
+  expect([after("--jpg-quality"), after("--image-concurrency")]).toEqual(["80", "1"]);
   expect(after("--validation-timeout")).toBe("300000");
   expect(args).toEqual(
     expect.arrayContaining(["--strict", "--accept-adaptations", "--convert-webp"])
   );
   expect(args).toContain("--no-overwrite");
   // Temporary files stay in the private directory of the interface, removed after the run.
-  expect(path.dirname(cwd)).toBe(await fs.realpath(app.directory));
-  expect(await fs.readdir(app.directory)).toEqual([]);
+  expect(path.dirname(cwd)).toBe(await fs.realpath(kit.app.directory));
+  expect(await fs.readdir(kit.app.directory)).toEqual([]);
+  const summary = JSON.parse(await fs.readFile(path.join(output, "batch-report.json"), "utf8"));
+  expect(summary).toMatchObject({ total: 3, succeeded: 2, failed: 1 });
+  expect((await fs.readdir(output)).sort()).toEqual([
+    ...["a-optimized.epub", "b-optimized.epub"],
+    ...["batch-report.html", "batch-report.json", "reports"],
+  ]);
 
   expect((await post("reveal")).status).toBe(200);
   expect(reveal).toHaveBeenCalledWith(output);
@@ -176,7 +179,7 @@ it("optimizes a whole folder with the batch command and follows each book", asyn
 });
 
 it("replaces earlier results only when the user accepts it", async () => {
-  const { input, output, post, view, settled } = await setup(["a.epub"]);
+  const { output, post, view, settled, received } = await setup(["a.epub"]);
   await post("input");
   // The file appears after the folder was chosen.
   await fs.mkdir(output);
@@ -189,8 +192,28 @@ it("replaces earlier results only when the user accepts it", async () => {
   expect((await post(START + "&replace=1")).status).toBe(200);
   expect((await settled()).state).toBe("success");
   expect(await fs.readFile(path.join(output, "a-optimized.epub"), "utf8")).toBe("new");
-  const { args } = JSON.parse(await fs.readFile(path.join(input, "args.json"), "utf8"));
-  expect(args).not.toContain("--no-overwrite");
+  expect((await received("a")).args).not.toContain("--no-overwrite");
+});
+
+it("works on a drive without hard links, still without replacing a file", async () => {
+  const { output, post, settled, received } = await setup(["early.epub", "late.epub"]);
+  const link = vi
+    .spyOn(fs, "link")
+    .mockRejectedValue(Object.assign(new Error("ENOTSUP"), { code: "ENOTSUP" }));
+  try {
+    await post("input");
+    await post(START);
+    const done = await settled();
+    expect(done.books).toMatchObject([
+      { state: "success" },
+      { state: "failed", error: "Output already exists: late-optimized.epub" },
+    ]);
+    expect(await fs.readFile(path.join(output, "late-optimized.epub"), "utf8")).toBe("other");
+    expect((await received("early")).args).not.toContain("--no-overwrite");
+    expect((await fs.readdir(output)).filter((name) => name.startsWith("."))).toEqual([]);
+  } finally {
+    link.mockRestore();
+  }
 });
 
 it("stops in the middle of a book, and cleans only what this run left", async () => {
@@ -236,17 +259,38 @@ it("stops in the middle of a book, and cleans only what this run left", async ()
   expect((await post(START + "&replace=1")).status).toBe(200);
 });
 
-it("explains a run that could not start, and refuses unusable folders", async () => {
-  const { input, output, root, choose, post, settled } = await setup(["refused.epub"]);
+it("explains a book that crashed or a results folder that cannot be written", async () => {
+  const { input, output, post, settled } = await setup(["crash.epub"]);
+  // A report of an earlier run says nothing about this one.
+  const earlier = { startedAt: "2026-01-01T00:00:00.000Z", success: true, steps: [] };
+  await fs.mkdir(path.join(output, "reports"), { recursive: true });
+  await fs.writeFile(path.join(output, "reports", "crash.json"), JSON.stringify(earlier));
   await post("input");
-  await post(START);
+  await post(START + "&replace=1");
   expect(await settled()).toMatchObject({
     state: "failed",
-    error: "Java was not found.",
-    errorCode: "processingFailed",
-    replaces: false,
-    books: [{ state: "skipped" }],
+    books: [{ state: "failed", error: "The book could not be processed." }],
   });
+  if (process.getuid?.() === 0) return;
+  await fs.rm(output, { recursive: true });
+  await fs.chmod(input, 0o500);
+  try {
+    await post(START);
+    expect(await settled()).toMatchObject({
+      state: "failed",
+      errorCode: "processingFailed",
+      error: expect.stringContaining("EACCES"),
+      replaces: false,
+      books: [{ state: "skipped" }],
+    });
+  } finally {
+    await fs.chmod(input, 0o700);
+  }
+});
+
+it("refuses unusable folders", async () => {
+  const { input, output, root, choose, post } = await setup(["a.epub"]);
+  await post("input");
   const other = path.join(root, "other");
   await fs.mkdir(other);
   const answer = async (kind: string, directory: string | undefined) => {
@@ -262,11 +306,46 @@ it("explains a run that could not start, and refuses unusable folders", async ()
   // A cancelled dialog changes nothing.
   expect(await answer("output", undefined)).toBe(output);
   expect(await answer("output", other)).toBe(other);
-  await fs.symlink(path.join(input, "refused.epub"), path.join(other, "link.epub"));
+  await fs.symlink(path.join(input, "a.epub"), path.join(other, "link.epub"));
   expect(await answer("input", other)).toBe("folderRefused");
   const link = path.join(root, "link");
   await fs.symlink(input, link);
   expect(await answer("input", link)).toBe(output);
+});
+
+it("applies the time limit to each book, without stopping the others", async () => {
+  const { input, output, root } = await setup(["a.epub", "stalled.epub", "z.epub"]);
+  const store = await JobStore.create({ tempParent: root, maxUpload: 1024 });
+  const runs = new FolderRuns(
+    { choose: async () => input, reveal: async () => {} },
+    store,
+    path.join(root, "pipeline.cjs")
+  );
+  await runs.choose("input");
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const until = async (condition: () => boolean | Promise<boolean>) => {
+    while (!(await condition())) await new Promise((resolve) => setImmediate(resolve));
+  };
+  try {
+    const options = { ...NO_OPTIONS, minutes: 2 };
+    await runs.start({ preset: "balanced", options, jobs: 1, replace: false });
+    await until(async () =>
+      (await fs.readdir(output).catch(() => [])).some((name) => name.startsWith(".stalled"))
+    );
+    vi.advanceTimersByTime(119_000);
+    expect(runs.view()!.books[1]!.state).toBe("running");
+    vi.advanceTimersByTime(1000);
+    await until(() => runs.view()!.state !== "running");
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(runs.view()!.books).toMatchObject([
+    { name: "a.epub", state: "success" },
+    { name: "stalled.epub", state: "failed", errorCode: "timeout" },
+    { name: "z.epub", state: "success" },
+  ]);
+  expect((await fs.readdir(output)).filter((name) => /^\.|stalled/.test(name))).toEqual([]);
+  await store.removeAll();
 });
 
 it("keeps the folder while its run is being prepared", async () => {
@@ -305,5 +384,5 @@ it("closes while a dialog is open, and during a run", async () => {
   await running.post(START);
   await vi.waitFor(async () => expect((await running.view()).books[0]!.state).toBe("running"));
   await running.app.close();
-  expect(await fs.readdir(running.output)).toEqual(["reports"]);
+  expect(await fs.readdir(running.output)).toEqual([]);
 });

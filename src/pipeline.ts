@@ -3,7 +3,7 @@ import fs from "fs-extra";
 import { reportError, reportWarning } from "./utils/diagnostics.js";
 import { planStorage, saveStoragePlan, applyStoragePlan } from "./storage.js";
 import { runWatch } from "./watch.js";
-import { runBatch, type BatchProgress } from "./batch.js";
+import { runBatch } from "./batch.js";
 import { parseArguments } from "./cli.js";
 import { runOptimization } from "./optimization.js";
 import { isEntryPoint } from "./scripts/utils.js";
@@ -16,14 +16,6 @@ Usage:   epub-optimizer <book.epub> [options]
 Example: epub-optimizer book.epub -o book-optimized.epub
 
 Run epub-optimizer --help to see all options.`;
-
-/** The local interface asks to follow a folder through the channel it opened for this process. */
-function tellInterface(message: BatchProgress | { error: string }): Promise<void> {
-  return new Promise((resolve) => {
-    if (process.env.EPUB_OPTIMIZER_PROGRESS !== "ipc" || !process.send) resolve();
-    else process.send(message, () => resolve());
-  });
-}
 
 export async function main(): Promise<void> {
   const args = await parseArguments();
@@ -53,14 +45,9 @@ export async function main(): Promise<void> {
       process.off("SIGTERM", stop);
     }
   } else if (args.batch) {
-    try {
-      await assertValidatorReady();
-      const report = await runBatch(args, { onBook: (book) => void tellInterface(book) });
-      if (!report.success) process.exitCode = 1;
-    } catch (error) {
-      await tellInterface({ error: error instanceof Error ? error.message : String(error) });
-      throw error;
-    }
+    await assertValidatorReady();
+    const report = await runBatch(args);
+    if (!report.success) process.exitCode = 1;
   } else {
     // The default file name keeps working when that file exists.
     if (args.defaultInput && !(await fs.pathExists(args.input))) throw new Error(NO_INPUT_MESSAGE);

@@ -2,13 +2,15 @@ import type { Dirent } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { planBatch, type BatchProgress } from "../batch.js";
+import { randomUUID } from "node:crypto";
+import { planBatch, runBatch, type BatchProgress } from "../batch.js";
 import type { Args, Preset } from "../types.js";
-import { watchInterruptedOutputs } from "../utils/output-transaction.js";
+import { cleanInterruptedOutput } from "../utils/output-transaction.js";
+import type { PipelineReport } from "../utils/run-report.js";
 import { HttpError } from "./http.js";
-import { createOwned, type JobStore, type OwnedDirectory } from "./jobs.js";
-import type { UiOptions } from "./options.js";
-import { optimizationArguments, startPipeline, type PipelineProcess } from "./process.js";
+import { createOwned, type JobStore } from "./jobs.js";
+import { DEFAULT_MINUTES, type UiOptions } from "./options.js";
+import { optimizationArguments, startPipeline } from "./process.js";
 import type { UiKey } from "./translations.js";
 
 /** What only the desktop application can do. The page never chooses a path by itself. */
@@ -25,7 +27,9 @@ export interface FolderBook {
   /** A "skipped" book was not finished when the run stopped. */
   state: "waiting" | "running" | "success" | "failed" | "skipped";
   outputBytes?: number;
+  /** Message of the command line, or a code when the interface itself stopped the book. */
   error?: string;
+  errorCode?: UiKey;
 }
 /** What the page knows about the chosen folder. Paths are only shown, never read back. */
 export interface FolderView {
@@ -62,13 +66,12 @@ const shown = (directory: string): string => {
   const home = os.homedir() + path.sep;
   return directory.startsWith(home) ? path.join("~", directory.slice(home.length)) : directory;
 };
-/** The same plan as the command line, which refuses unsafe files before anything is written. */
-const planFolder = (inputDirectory: string, outputDirectory: string) =>
-  planBatch({
+const batchArguments = (inputDirectory: string, outputDirectory: string) =>
+  ({
     batch: inputDirectory,
     outputDir: outputDirectory,
     reportHtml: path.join(outputDirectory, REPORT),
-  } as Args);
+  }) as Args;
 const exists = (file: string): Promise<boolean> =>
   fs.lstat(file).then(
     () => true,
@@ -84,7 +87,8 @@ async function readFolder(inputDirectory: string, outputDirectory: string): Prom
   const isBook = (entry: Dirent) =>
     !entry.isDirectory() && /\.epub$/i.test(entry.name) && !entry.name.startsWith("._");
   if (!entries.some(isBook)) throw new HttpError(400, "folderEmpty");
-  const plan = await planFolder(inputDirectory, outputDirectory).catch(() => {
+  // The same plan as the command line, which refuses unsafe files before anything is written.
+  const plan = await planBatch(batchArguments(inputDirectory, outputDirectory)).catch(() => {
     throw new HttpError(400, "folderRefused");
   });
   const targets = [
@@ -109,7 +113,34 @@ async function readFolder(inputDirectory: string, outputDirectory: string): Prom
   };
 }
 
-/** Optimizes a whole folder of this computer with the batch command, for the desktop application. */
+/** External drives and e-readers often lack the hard links that "--no-overwrite" relies on. */
+async function supportsLinks(directory: string): Promise<boolean> {
+  const probe = path.join(directory, `.epub-optimizer-${randomUUID()}`);
+  try {
+    await fs.writeFile(probe, "", { flag: "wx" });
+    await fs.link(probe, probe + "-link");
+    return true;
+  } catch {
+    return false;
+  } finally {
+    for (const file of [probe + "-link", probe]) await fs.rm(file, { force: true });
+  }
+}
+
+/** The report of this run only: an earlier one can remain when a book was stopped. */
+async function readReport(file: string, startedAt: string): Promise<PipelineReport | undefined> {
+  try {
+    const report = JSON.parse(await fs.readFile(file, "utf8")) as PipelineReport;
+    return report.startedAt >= startedAt && Array.isArray(report.steps) ? report : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Optimizes a whole folder of this computer, for the desktop application. It is the batch of the
+ * command line, with a process for each book: one can be stopped without losing the others.
+ */
 export class FolderRuns {
   private readonly host: FolderHost;
   private readonly store: JobStore;
@@ -118,8 +149,7 @@ export class FolderRuns {
   private folder?: Folder;
   /** A dialog is open, or the folder is being checked before a run. */
   private preparing = false;
-  private process?: PipelineProcess;
-  private finished?: Promise<void>;
+  private run?: { stop: AbortController; finished: Promise<void> };
 
   constructor(host: FolderHost, store: JobStore, pipelinePath?: string) {
     this.host = host;
@@ -169,37 +199,21 @@ export class FolderRuns {
     await this.host.reveal(this.folder.outputDirectory);
   }
 
-  async start({ preset, options, jobs, replace }: FolderChoices): Promise<void> {
+  async start(choices: FolderChoices): Promise<void> {
     if (!this.folder) throw new HttpError(404, "notFound");
     if (this.preparing) throw new HttpError(409, "busy");
     this.store.reserve();
     this.preparing = true;
-    let directory: OwnedDirectory | undefined;
     try {
-      const { inputDirectory, outputDirectory } = this.folder;
       // Books and results may have changed since the folder was chosen.
-      const folder = await readFolder(inputDirectory, outputDirectory);
+      const folder = await readFolder(this.folder.inputDirectory, this.folder.outputDirectory);
       this.folder = folder;
-      if (folder.replaces && !replace) throw new HttpError(409, "folderExisting");
-      const { books } = await planFolder(inputDirectory, outputDirectory);
-      const clean = await watchInterruptedOutputs(books.map((book) => book.output));
-      directory = await createOwned(path.join(this.store.directory, "folder-"));
+      if (folder.replaces && !choices.replace) throw new HttpError(409, "folderExisting");
       this.store.assertOpen();
-      this.process = startPipeline({
-        directory: directory.directory,
-        pipelinePath: this.pipelinePath,
-        onMessage: (message) => this.follow(folder, message),
-        args: [
-          ...["--batch", inputDirectory, "--output-dir", outputDirectory],
-          ...["--jobs", String(jobs), "--report-html", path.join(outputDirectory, REPORT)],
-          ...(replace ? [] : ["--no-overwrite"]),
-          ...optimizationArguments(directory.directory, { ...options, preset }),
-        ],
-      });
       folder.state = "running";
-      this.finished = this.settle(folder, this.process, directory, clean);
+      const stop = new AbortController();
+      this.run = { stop, finished: this.process(folder, choices, stop.signal) };
     } catch (error) {
-      if (directory) await this.store.remove(directory);
       this.store.release();
       throw error;
     } finally {
@@ -210,24 +224,21 @@ export class FolderRuns {
   async cancel(): Promise<void> {
     if (this.folder?.state !== "running") throw new HttpError(409, "cannotCancel");
     this.folder.state = "cancelling";
-    await this.process!.stop("cancelled");
-    await this.finished;
+    this.run!.stop.abort();
+    await this.run!.finished;
   }
 
   /** Stops the work; an open dialog no longer holds the server. */
   async close(): Promise<void> {
     this.closed.abort();
-    if (!this.isActive()) return;
-    await this.process!.stop("cancelled");
-    await this.finished;
-  }
-
-  private isActive(): boolean {
-    return this.folder?.state === "running" || this.folder?.state === "cancelling";
+    this.run?.stop.abort();
+    await this.run?.finished;
   }
 
   private isBusy(): boolean {
-    return this.preparing || this.isActive();
+    return (
+      this.preparing || this.folder?.state === "running" || this.folder?.state === "cancelling"
+    );
   }
 
   private ask(kind: "input" | "output", current?: string): Promise<string | undefined> {
@@ -243,46 +254,97 @@ export class FolderRuns {
     });
   }
 
-  private follow(folder: Folder, message: unknown): void {
-    const { name, state, sizes, error } = message as Partial<BatchProgress>;
-    if (name === undefined) {
-      folder.error = error?.slice(0, 1500);
-      return;
-    }
-    const book = folder.books.find((item) => item.name === name);
-    if (!book || !state) return;
-    book.state = state;
-    if (state === "success") book.outputBytes = sizes?.outputBytes;
-    else if (state === "failed") book.error = error?.slice(0, 600);
-  }
-
-  private async settle(
+  /** Never rejects: the page reads how it ended. */
+  private async process(
     folder: Folder,
-    { ended }: PipelineProcess,
-    directory: OwnedDirectory,
-    clean: () => Promise<void>
+    choices: FolderChoices,
+    signal: AbortSignal
   ): Promise<void> {
+    const { inputDirectory, outputDirectory, books } = folder;
+    const { jobs, replace } = choices;
     try {
-      const { code, reason } = await ended;
-      const unfinished = folder.books.filter(({ state }) => ["waiting", "running"].includes(state));
-      for (const book of unfinished) book.state = "skipped";
-      try {
-        // Only a killed run leaves files behind; a finished one has cleaned its own.
-        if (unfinished.length) await clean();
-      } finally {
-        await this.store.remove(directory);
-      }
-      if (reason) folder.state = "cancelled";
+      await fs.mkdir(outputDirectory, { recursive: true });
+      const exclusive = !replace && (await supportsLinks(outputDirectory));
+      const report = await runBatch(
+        { ...batchArguments(inputDirectory, outputDirectory), jobs, overwrite: replace },
+        {
+          signal,
+          onBook: ({ name, state, outputPublished, sizes, error }: BatchProgress) => {
+            const book = books.find((item) => item.name === name)!;
+            const stopped = state === "failed" && signal.aborted && !outputPublished;
+            book.state = stopped ? "skipped" : state;
+            if (state === "success") book.outputBytes = sizes?.outputBytes;
+            else if (!stopped) book.error = error?.slice(0, 600);
+          },
+          runBook: async (target, { onReport }) => {
+            // Without hard links, look again just before: nobody agreed to replace a file.
+            if (!replace && !exclusive && (await exists(target.output)))
+              throw new Error(`Output already exists: ${path.basename(target.output)}`);
+            const book = books.find(({ name }) => name === path.basename(target.input))!;
+            const extra = exclusive ? ["--no-overwrite"] : [];
+            await this.optimize(target, extra, choices, signal, book, onReport);
+          },
+        }
+      );
+      folder.state = report.success ? "success" : "failed";
+    } catch (error) {
+      if (signal.aborted) folder.state = "cancelled";
       else {
-        folder.state = code === 0 && !unfinished.length ? "success" : "failed";
-        if (unfinished.length) folder.errorCode = "processingFailed";
+        folder.state = "failed";
+        folder.errorCode = "processingFailed";
+        folder.error = (error instanceof Error ? error.message : String(error)).slice(0, 1500);
       }
-    } catch {
-      folder.state = "failed";
-      folder.errorCode = "processingFailed";
+      for (const book of books) if (book.state === "waiting") book.state = "skipped";
     } finally {
       folder.replaces = await someExist(folder.targets);
       this.store.release();
+    }
+  }
+
+  /** Runs the command line for a book, in a private directory. */
+  private async optimize(
+    target: Args,
+    extra: readonly string[],
+    { preset, options }: FolderChoices,
+    signal: AbortSignal,
+    book: FolderBook,
+    onReport: (report: PipelineReport) => void
+  ): Promise<void> {
+    const owned = await createOwned(path.join(this.store.directory, "folder-"));
+    try {
+      signal.throwIfAborted();
+      const runId = randomUUID();
+      const startedAt = new Date().toISOString();
+      const { ended, stop } = startPipeline({
+        directory: owned.directory,
+        runId,
+        pipelinePath: this.pipelinePath,
+        timeoutMs: (options.minutes ?? DEFAULT_MINUTES) * 60_000,
+        args: [
+          ...["-i", target.input, "-o", target.output],
+          ...["--report-json", target.reportJson!, "--report-html", target.reportHtml!],
+          ...extra,
+          ...optimizationArguments(owned.directory, { ...options, preset }),
+        ],
+      });
+      const cancel = () => void stop("cancelled").catch(() => undefined);
+      signal.addEventListener("abort", cancel, { once: true });
+      const { code, reason } = await ended.finally(() =>
+        signal.removeEventListener("abort", cancel)
+      );
+      // A process that was killed could not clean its files.
+      if (code !== 0) await cleanInterruptedOutput(target.output, runId);
+      const report = await readReport(target.reportJson!, startedAt);
+      if (report) onReport(report);
+      if (code === 0 && report?.success) return;
+      if (reason === "timeout") {
+        book.errorCode = reason;
+        throw new Error("The processing time limit was exceeded.");
+      }
+      const message = report?.error ?? "The book could not be processed.";
+      throw new Error(message.split(owned.directory + path.sep).join(""));
+    } finally {
+      await this.store.remove(owned);
     }
   }
 }

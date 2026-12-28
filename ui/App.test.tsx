@@ -1259,11 +1259,11 @@ it("optimizes a whole folder, asks before replacing results and details every bo
     books: [
       { ...chosen.books[0]!, state: "success", outputBytes: 1048576 },
       { ...chosen.books[1]!, state: "success", outputBytes: 1048576 },
-      { ...chosen.books[2]!, state: "failed", error: "Not a book" },
+      { ...chosen.books[2]!, state: "failed", error: "Too slow", errorCode: "timeout" },
     ],
   };
   expect(await card.findByText(/^Books not optimized: 1\./, {}, { timeout: 3000 })).toBeTruthy();
-  expect(card.getByText("Not a book")).toBeTruthy();
+  expect(card.getByText("The processing time limit was exceeded.")).toBeTruthy();
   expect(card.getByText("Total size: 4 MiB → 2 MiB (−50 %)")).toBeTruthy();
   const closed = new Event("beforeunload", { cancelable: true });
   window.dispatchEvent(closed);

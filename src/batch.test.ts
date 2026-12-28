@@ -60,6 +60,21 @@ describe("batch optimization", () => {
     expect(plan.books.map((book) => path.basename(book.input))).toEqual(["a.epub", "b.EPUB"]);
     expect(await fs.pathExists(args.outputDir!)).toBe(false);
   });
+  it("stops before the next book, once the running one has ended", async () => {
+    for (const name of ["a.epub", "b.epub"]) await fs.writeFile(path.join(args.batch!, name), name);
+    const stop = new AbortController();
+    const runBook = vi.fn(async (book: Args) => {
+      stop.abort(new Error("Stopped by the user."));
+      await new Promise((resolve) => setImmediate(resolve));
+      await fs.writeFile(book.output, "result");
+    });
+    await expect(runBatch(args, { runBook, signal: stop.signal })).rejects.toThrow(
+      "Stopped by the user."
+    );
+    expect(runBook).toHaveBeenCalledTimes(1);
+    expect(runOptimization).not.toHaveBeenCalled();
+    expect(await fs.readdir(args.outputDir!)).toEqual(["a-optimized.epub"]);
+  });
   it("continues after a failed book and records only this invocation's publication state", async () => {
     for (const name of ["a.epub", "b.epub", "c.epub"])
       await fs.writeFile(path.join(args.batch!, name), name);

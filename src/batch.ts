@@ -5,7 +5,6 @@ import path from "node:path";
 import os from "node:os";
 import { randomUUID } from "node:crypto";
 import type { Args } from "./types.js";
-import { runOptimization } from "./optimization.js";
 import {
   assertDistinctInputOutput,
   assertDistinctPathSet,
@@ -36,7 +35,7 @@ export interface BatchReport {
   failed: number;
   books: BatchItem[];
 }
-/** What a program that started a batch can follow, one message when a book starts and ends. */
+/** What happens to a book, when it starts and when it ends. */
 export interface BatchProgress {
   /** File name of the book in the input directory. */
   name: string;
@@ -45,6 +44,19 @@ export interface BatchProgress {
   outputPublished?: boolean;
   sizes?: PipelineReport["sizes"];
   error?: string;
+}
+export interface BatchOptions {
+  onBook?: (progress: BatchProgress) => void;
+  /**
+   * An `AbortSignal`, described here so that users of the package need no other types. Once aborted,
+   * no other book starts and the batch rejects with the reason, without a summary.
+   */
+  signal?: { readonly aborted: boolean; throwIfAborted: () => void };
+  /** Replaces the optimization of a book in this process, which is the default. */
+  runBook?: (
+    book: Args,
+    options: { onReport: (report: PipelineReport) => void }
+  ) => Promise<unknown>;
 }
 interface BatchPlan {
   inputDirectory: string;
@@ -124,11 +136,10 @@ export function renderBatchReport(report: BatchReport): string {
   );
 }
 
-export async function runBatch(
-  args: Args,
-  options: { onBook?: (progress: BatchProgress) => void } = {}
-): Promise<BatchReport> {
+export async function runBatch(args: Args, options: BatchOptions = {}): Promise<BatchReport> {
   const plan = await planBatch(args);
+  // Loaded on demand: the local interface runs each book in a process of its own.
+  const runBook = options.runBook ?? (await import("./optimization.js")).runOptimization;
   const report: BatchReport = {
     inputDirectory: plan.inputDirectory,
     outputDirectory: plan.outputDirectory,
@@ -141,9 +152,10 @@ export async function runBatch(
   };
   await fs.ensureDir(plan.outputDirectory);
   const limit = pLimit(args.jobs ?? 1);
-  report.books = await Promise.all(
+  const books = await Promise.all(
     plan.books.map((book, index) =>
       limit(async () => {
+        if (options.signal?.aborted) return;
         reportInfo(
           `\n=== Batch book ${index + 1}/${plan.books.length}: ${path.basename(book.input)} ===`
         );
@@ -152,7 +164,7 @@ export async function runBatch(
         options.onBook?.({ name, state: "running" });
         let detail: PipelineReport | undefined;
         try {
-          await runOptimization(
+          await runBook(
             {
               ...args,
               batch: undefined,
@@ -193,6 +205,9 @@ export async function runBatch(
       })
     )
   );
+  // The books that were running have ended: nothing writes in the output directory any more.
+  options.signal?.throwIfAborted();
+  report.books = books.filter((book) => book !== undefined);
   report.completedAt = new Date().toISOString();
   report.success = report.failed === 0;
   await fs.ensureDir(path.dirname(plan.reportJson));
