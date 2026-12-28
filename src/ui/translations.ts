@@ -906,6 +906,13 @@ const rows = {
     "El libro sigue siendo demasiado grande: nuevo intento con imágenes más pequeñas",
     "Das Buch ist noch zu groß: neuer Versuch mit kleineren Bildern",
   ],
+  stageEnlarge: [
+    "Nouvel essai avec des images un peu plus grandes",
+    "Trying again with slightly larger images",
+    "Nuovo tentativo con immagini un po’ più grandi",
+    "Nuevo intento con imágenes algo más grandes",
+    "Neuer Versuch mit etwas größeren Bildern",
+  ],
   webpOption: [
     "Convertir les images en WebP",
     "Convert images to WebP",

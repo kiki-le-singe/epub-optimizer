@@ -56,9 +56,10 @@ import { resolveMinImageSsim } from "./utils/image-quality.js";
 import {
   describeTargetSize,
   formatMegabytes,
+  measureImages,
   resolveTargetSize,
   nextImageLimit,
-  type TargetSizeReport,
+  type BookVersion,
 } from "./utils/target-size.js";
 
 interface BuiltCandidate {
@@ -67,19 +68,19 @@ interface BuiltCandidate {
 }
 
 /**
- * Builds the book with smaller and smaller images until it fits, and keeps the first version
- * that does, or the lightest one. Each try starts again from the source book: images are never
+ * Builds the book with smaller images until it fits, and keeps the version with the largest ones
+ * that does, or the lightest version. Each try starts again from the source book: images are never
  * compressed twice. The report describes the kept version, plus the size of every try.
  */
 async function buildWithinTarget(
   args: Args,
   targetBytes: number,
   report: PipelineReport,
-  build: (run: Args, retry: boolean) => Promise<BuiltCandidate>,
+  build: (run: Args, title?: string) => Promise<BuiltCandidate>,
   discard: (file: string) => Promise<void>
 ): Promise<BuiltCandidate> {
   const { imageQuality } = report;
-  const attempts: TargetSizeReport["attempts"] = [];
+  const versions: BookVersion[] = [];
   let kept:
     | {
         built: BuiltCandidate;
@@ -90,10 +91,12 @@ async function buildWithinTarget(
     | undefined;
   let maxImageDim: number | undefined = args.maxImageDim;
   while (maxImageDim !== undefined) {
-    if (kept) {
+    const last = versions.at(-1);
+    const larger = last !== undefined && last.maxImageDim > 0 && maxImageDim > last.maxImageDim;
+    if (last) {
       reportInfo(
-        `\n${formatMegabytes(kept.bytes)} for ${formatMegabytes(targetBytes)} requested: ` +
-          `starting again with images up to ${maxImageDim} pixels.`
+        `\n${formatMegabytes(last.outputBytes)} for ${formatMegabytes(targetBytes)} requested: ` +
+          `${larger ? "trying larger images," : "starting again with images"} up to ${maxImageDim} pixels.`
       );
       await removeTempDir(args.temp, { inputPath: args.input, outputPath: args.output });
     }
@@ -103,13 +106,20 @@ async function buildWithinTarget(
     const run: Args = { ...args, maxImageDim, "max-image-dim": maxImageDim };
     let built: BuiltCandidate;
     try {
-      built = await build(run, kept !== undefined);
+      built = await build(run, last && (larger ? "Try Larger Images" : "Reduce Images Further"));
     } finally {
       args.temp = run.temp;
     }
     const bytes = (await fs.stat(built.file)).size;
-    attempts.push({ maxImageDim: run.maxImageDim, outputBytes: bytes });
-    if (!kept || bytes < kept.bytes) {
+    const fits = bytes <= targetBytes;
+    versions.push({
+      maxImageDim: run.maxImageDim,
+      outputBytes: bytes,
+      images:
+        fits && !last ? new Map() : await measureImages(args.temp, report.imageQuality?.images),
+    });
+    // Once a version fits, only larger images are tried.
+    if (!kept || fits || (kept.bytes > targetBytes && bytes < kept.bytes)) {
       if (kept) await discard(kept.built.file);
       const { steps, content, resources, imageQuality, adaptations } = report;
       kept = {
@@ -119,8 +129,7 @@ async function buildWithinTarget(
         report: { steps, content, resources, imageQuality, adaptations },
       };
     } else await discard(built.file);
-    maxImageDim =
-      bytes <= targetBytes ? undefined : await nextImageLimit(args.temp, run.maxImageDim);
+    maxImageDim = nextImageLimit(versions, targetBytes);
   }
   Object.assign(report, kept!.report);
   const reached = kept!.bytes <= targetBytes;
@@ -131,7 +140,7 @@ async function buildWithinTarget(
     bytes: targetBytes,
     reached,
     maxImageDim: kept!.maxImageDim,
-    attempts,
+    attempts: versions.map(({ maxImageDim, outputBytes }) => ({ maxImageDim, outputBytes })),
     ...(webpSuggested ? { webpSuggested } : {}),
   };
   return kept!.built;
@@ -189,7 +198,7 @@ export async function runOptimization(
   let reportWriteError: unknown;
 
   /** Processes the source book from scratch into a new candidate; nothing is published. */
-  const buildCandidate = async (run: Args, retry = false) => {
+  const buildCandidate = async (run: Args, title = "Optimize EPUB") => {
     const candidate = await createCandidateOutputPath(run.output);
     candidates.add(candidate);
     const readingOrder: ReadingEntry[] = [];
@@ -201,7 +210,7 @@ export async function runOptimization(
     // Step 1: Extract + run every content processor. Skip packaging —
     // repair/author steps still need the temp dir, and the candidate archive
     // is created only once after every transformation is complete.
-    reportInfo(retry ? "\n=== Reduce Images Further ===" : "\n=== Optimize EPUB ===");
+    reportInfo(`\n=== ${title} ===`);
     await processEpubContent(run, {
       runStep: (name, operation) =>
         runReportedStep(
@@ -398,7 +407,14 @@ export async function runOptimization(
     completePipelineReport(report);
     if (!args.profile && report.durationMs !== undefined)
       reportInfo(`Total time: ${(report.durationMs / 1000).toFixed(2)} s`);
-    if (!args.clean) reportInfo(`Temporary files were kept in '${args.temp}'.`);
+    if (!args.clean) {
+      const { attempts, maxImageDim } = report.targetSize ?? {};
+      const published = attempts?.at(-1)?.maxImageDim === maxImageDim;
+      reportInfo(
+        `Temporary files were kept in '${args.temp}'.` +
+          (published ? "" : " They belong to the last version tried, not to the published one.")
+      );
+    }
     reportInfo(`\n✅ Optimized book: ${args.output}\n`);
   } catch (error) {
     for (const candidate of candidates) await discardCandidateOutput(candidate);

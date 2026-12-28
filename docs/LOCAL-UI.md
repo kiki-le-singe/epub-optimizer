@@ -45,7 +45,7 @@ matches `--max-image-dim` on the [command line](CLI.md#command-line-options).
 
 **Maximum size** sets a limit for each optimized book: 50, 25, 15, 10 or 5 MB
 (1 MB = 1,000,000 bytes). A book that already fits is not changed further. Otherwise it is
-optimized again with smaller and smaller images, down to 800 pixels, until it fits. This is a
+optimized again with smaller images, down to 800 pixels, until it fits. This is a
 best effort: when the limit cannot be reached, you still get the lightest version, and a note
 under the result gives its size. Attachments grow by about a third when sent by email: for a
 mailbox limit of 25 MB, choose 15 MB. The choice is hidden with the Lossless images preset. It
