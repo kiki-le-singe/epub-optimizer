@@ -100,9 +100,15 @@ shows the file size, the share of images, optimization hints and a few
 accessibility checks (missing image alternative text, document languages,
 required accessibility metadata, page lists), and tells you when a book cannot be
 optimized (DRM or internal DTD declarations). No optimized EPUB is produced; the
-complete diagnosis is available as a JSON download. The page displays only numbers
-and translated messages for known findings: text taken from the book stays in the
-JSON report. These checks are partial and do not replace an accessibility audit;
+complete diagnosis is available as a JSON download.
+
+From version 3.33.0, the analysis also shows what takes up space in the book: the share
+of images, fonts, audio and video, text and other files, and the names and sizes of the
+five heaviest files. See [Book Weight](REPORTS.md#book-weight). Those names are the only
+text taken from the book: long ones are shortened, and the page otherwise displays numbers
+and translated messages for known findings.
+
+The accessibility checks are partial and do not replace an accessibility audit;
 see [Accessibility Checks](REPORTS.md#accessibility-checks). Analysis is included
 from version 3.18.0.
 
@@ -156,6 +162,12 @@ The initial language follows the browser's supported language preference, fallin
 back to English. Light and dark themes each offer green (Neon-inspired) and blue (Next.js-inspired)
 accents. System follows the operating system with green accents. Both choices are saved in this browser's local storage when
 available. Changing language does not restart processing or translate the book.
+
+From version 3.33.0, the preset and the options are saved the same way, and selected again
+the next time you open the interface. When they differ from the defaults, a line above
+**Optimize my EPUB** says so, with **Reset to defaults** next to it. Nothing about your
+books is saved. The settings belong to one browser and one address: another browser, or
+another port, starts from the defaults.
 
 Interface messages are translated. Technical diagnostics produced by the engine
 and downloaded reports retain their original language.

@@ -11,6 +11,7 @@ import type { TargetSizeReport } from "../utils/target-size.js";
 import type { UiKey } from "./translations.js";
 import { listImagePairs, type UiImagePair } from "./images.js";
 import { ADAPTATIONS, type Adaptation } from "../utils/diagnostics.js";
+import { printableName, WEIGHT_CATEGORIES, type WeightCategory } from "../utils/epub-weight.js";
 
 /** What the image quality guard measured, without any book-derived text. */
 export interface UiImageQuality {
@@ -103,6 +104,8 @@ export const UI_FINDING_CODES = [
   "damaged-images",
   "missing-epub3-nav",
   "image-heavy",
+  "media-heavy",
+  "font-heavy",
   "large-raster-images",
   "png-conversion-candidates",
   "webp-images",
@@ -115,13 +118,22 @@ export const UI_FINDING_CODES = [
   "a11y-page-breaks-without-page-list",
 ] as const;
 export type UiFindingCode = (typeof UI_FINDING_CODES)[number];
-/** Numbers and known codes only: no book-derived text reaches the page. */
+/** Where the bytes of the book go, once compressed. */
+export interface UiWeight {
+  /** Heaviest first. "other" includes the ZIP structure, so that the sizes add up to the file. */
+  categories: Array<{ category: WeightCategory; bytes: number }>;
+  /** Heaviest files. Names come from the book: shortened, without control characters. */
+  largest: Array<{ name: string; category: WeightCategory; bytes: number }>;
+}
+/** Numbers and known codes only: the names in `weight` are the one book-derived text shown. */
 export interface UiDiagnosis {
   blocked: boolean;
   codes: UiFindingCode[];
   archiveBytes: number;
   documents: number;
   missingReferences: number;
+  /** Absent when the archive sizes could not be read. */
+  weight?: UiWeight;
   images: {
     count: number;
     archivePercent: number | null;
@@ -193,7 +205,55 @@ async function readJsonReport(directory: string): Promise<any> {
   }
 }
 
-/** Reduces a doctor report to the numbers and known codes shown by the interface. */
+const MAX_SHOWN_FILES = 5;
+const MAX_NAME_LENGTH = 80;
+
+/** Reads the weight of a doctor report; undefined unless every size fits in the archive. */
+export function summarizeWeight(weight: unknown, archiveBytes: number): UiWeight | undefined {
+  const { categories, largest } = (weight ?? {}) as { categories?: unknown; largest?: unknown };
+  if (!Array.isArray(categories) || !Array.isArray(largest)) return undefined;
+  const read = (entry: { category?: unknown; compressedBytes?: unknown } | null) => {
+    const category = WEIGHT_CATEGORIES.find((known) => known === entry?.category);
+    const bytes = entry?.compressedBytes;
+    return category && typeof bytes === "number" && Number.isSafeInteger(bytes) && bytes >= 0
+      ? { category, bytes }
+      : undefined;
+  };
+  const sizes = new Map<WeightCategory, number>();
+  for (const entry of categories) {
+    const size = read(entry);
+    if (!size || sizes.has(size.category)) return undefined;
+    sizes.set(size.category, size.bytes);
+  }
+  const structure = [...sizes.values()].reduce((left, bytes) => left - bytes, archiveBytes);
+  if (sizes.size === 0 || structure < 0) return undefined;
+  sizes.set("other", (sizes.get("other") ?? 0) + structure);
+  return {
+    categories: [...sizes]
+      .map(([category, bytes]) => ({ category, bytes }))
+      .sort((a, b) => b.bytes - a.bytes),
+    largest: largest.slice(0, MAX_SHOWN_FILES).flatMap((entry) => {
+      const size = read(entry);
+      if (!size || typeof entry.path !== "string") return [];
+      const name = printableName(path.posix.basename(entry.path));
+      const characters = [...name];
+      return [
+        {
+          // The end of a name often tells two files apart, and carries the extension.
+          name:
+            characters.length > MAX_NAME_LENGTH
+              ? characters.slice(0, MAX_NAME_LENGTH / 2).join("") +
+                "…" +
+                characters.slice(1 - MAX_NAME_LENGTH / 2).join("")
+              : name,
+          ...size,
+        },
+      ];
+    }),
+  };
+}
+
+/** Reduces a doctor report to what the interface shows. */
 export async function readUiDiagnosis(
   directory: string,
   exitCode: number | null
@@ -224,6 +284,7 @@ export async function readUiDiagnosis(
         archiveBytes: count(report.archiveBytes),
         documents: count(report.content?.contentDocuments),
         missingReferences: count(report.references?.missing),
+        weight: summarizeWeight(report.weight, report.archiveBytes),
         images: {
           count: count(report.images?.count),
           archivePercent:

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "./App.js";
 import { ApiError, request, upload, type Job } from "./lib/api.js";
@@ -142,6 +142,7 @@ it("analyzes without optimizing and explains the diagnosis in the selected langu
       blocked: false,
       codes: [
         "image-heavy",
+        "font-heavy",
         "large-raster-images",
         "damaged-images",
         "unused-images",
@@ -151,6 +152,17 @@ it("analyzes without optimizing and explains the diagnosis in the selected langu
       archiveBytes: 2097152,
       documents: 14,
       missingReferences: 0,
+      weight: {
+        categories: [
+          { category: "images", bytes: 1572864 },
+          { category: "fonts", bytes: 524000 },
+          { category: "other", bytes: 288 },
+        ],
+        largest: [
+          { name: "<b>plan</b>.png", category: "images", bytes: 1048576 },
+          { name: "body.ttf", category: "fonts", bytes: 524000 },
+        ],
+      },
       images: {
         count: 13,
         archivePercent: 99.9,
@@ -194,6 +206,18 @@ it("analyzes without optimizing and explains the diagnosis in the selected langu
   expect(screen.getByText("Your book was not modified.")).toBeTruthy();
   expect(screen.getByText("2 MiB")).toBeTruthy();
   expect(screen.getByText("99.9 %")).toBeTruthy();
+  const weight = within(document.getElementById("weight")!);
+  expect(weight.getAllByRole("row").map((row) => row.textContent)).toEqual([
+    "File typeShare of the fileSize",
+    "Images75 %1.5 MiB",
+    "Fonts25 %511.72 KiB",
+    "Other files< 0.1 %0.28 KiB",
+  ]);
+  expect(weight.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+    "<b>plan</b>.png1 MiB",
+    "body.ttf511.72 KiB",
+  ]);
+  expect(screen.getByText(/^Fonts make up 25% of the file\./)).toBeTruthy();
   expect(screen.getByText("Images larger than 1600 px that can be resized: 11.")).toBeTruthy();
   expect(screen.getByText(/^Damaged or incomplete images: 2\. Replace them/)).toBeTruthy();
   expect(screen.getByText(/^Images that appear unused: 4\. The JSON report/)).toBeTruthy();
@@ -247,6 +271,7 @@ it("says when an analyzed book cannot be optimized and when nothing was found", 
   serve({ ...base, diagnosis });
   const view = show();
   expect(await screen.findAllByText("Nothing to report.")).toHaveLength(2);
+  expect(document.getElementById("weight")).toBeNull();
   expect(screen.getByText("—")).toBeTruthy();
   view.unmount();
   serve({
@@ -259,6 +284,54 @@ it("says when an analyzed book cannot be optimized and when nothing was found", 
   ).toBeTruthy();
   expect(screen.queryByText("Nothing to report.")).toBeNull();
 });
+it("keeps the preset and the options for the next visit, until they are reset", async () => {
+  const user = userEvent.setup();
+  const box = (name: string) => screen.getByRole<HTMLInputElement>("checkbox", { name });
+  const reset = () => screen.queryByRole("button", { name: "Reset to defaults" });
+  const first = show();
+  expect(reset()).toBeNull();
+  await user.click(screen.getByRole("radio", { name: /Author workflow/ }));
+  await user.click(box("Black-and-white images"));
+  await user.selectOptions(screen.getByLabelText("Maximum size"), "10");
+  first.unmount();
+
+  const second = show();
+  expect(screen.getByRole("radio", { name: /Author workflow/ }).ariaChecked).toBe("true");
+  expect(box("Black-and-white images").checked).toBe(true);
+  expect(screen.getByLabelText<HTMLSelectElement>("Maximum size").value).toBe("10");
+  const file = await choose(user);
+  uploadMock.mockResolvedValue(success);
+  serve(success);
+  await user.click(screen.getByRole("button", { name: "Optimize my EPUB" }));
+  expect(uploadMock).toHaveBeenLastCalledWith(
+    "private-session",
+    file,
+    "author",
+    expect.any(Function),
+    "optimize",
+    expect.objectContaining({ grayscale: true, webp: false, targetSize: 10 }),
+    false
+  );
+  expect(localStorage.getItem("epub-optimizer-settings")).not.toContain("book");
+  await user.click(reset()!);
+  expect(reset()).toBeNull();
+  expect(document.activeElement?.id).toBe("preset-balanced");
+  second.unmount();
+
+  show();
+  expect(screen.getByRole("radio", { name: /Balanced/ }).ariaChecked).toBe("true");
+  expect(box("Black-and-white images").checked).toBe(false);
+  expect(reset()).toBeNull();
+});
+it.each(["not JSON", "null", "[]", '{"preset":"<b>","webp":"yes","imageSize":7}'])(
+  "starts from the defaults when the kept settings are unusable: %s",
+  (saved) => {
+    localStorage.setItem("epub-optimizer-settings", saved);
+    show();
+    expect(screen.getByRole("radio", { name: /Balanced/ }).ariaChecked).toBe("true");
+    expect(screen.queryByRole("button", { name: "Reset to defaults" })).toBeNull();
+  }
+);
 it("offers PNG recompression with lossless images only", async () => {
   const user = userEvent.setup();
   show();
