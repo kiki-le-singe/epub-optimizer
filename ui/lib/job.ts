@@ -5,6 +5,7 @@ import type { Job } from "./api.js";
 export const stages: Record<string, UiKey> = {
   "Optimize EPUB": "stageContent",
   "Reduce Images Further": "stageReduce",
+  "Try Larger Images": "stageEnlarge",
   "Validate Text Preservation": "stageText",
   "Validate Content Integrity": "stageIntegrity",
   "Create Candidate EPUB": "stagePackage",
