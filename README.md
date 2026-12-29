@@ -4,64 +4,31 @@
 [![Node.js](https://img.shields.io/badge/node-%3E%3D22.12-brightgreen.svg)](https://nodejs.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-A Node.js utility to optimize EPUB files by compressing HTML, CSS, images and recompressing the archive. This tool can significantly reduce EPUB file sizes while maintaining compatibility with e-readers and ensuring EPUB specification compliance.
+**Make your EPUB books smaller.** EPUB Optimizer compresses the images, HTML and CSS of a book, then
+checks the result with EPUBCheck before saving it as a new file. Everything runs on your own
+computer: your books are not sent anywhere.
 
-Use it from the command line, from a [local interface](#local-graphical-interface) in your browser,
-or as a [macOS application](#macos-application):
+On [one book full of images](#results), the default settings remove 85% of the file size.
 
 ![EPUB Optimizer local interface: drop your EPUBs and choose a preset](assets/epub-optimizer-ui.png)
 
-## Why Use EPUB Optimizer?
+## Which Version Is for Me?
 
-- ✅ **Can dramatically reduce file size** - The original author workflow often produces files 70-90% smaller
-- ✅ **Validates before publishing** - EPUBCheck must succeed before the requested output is replaced
-- ✅ **Offers explicit quality trade-offs** - Choose balanced, lossless, or the complete author workflow
-- ✅ **Uses the EPUB package as source of truth** - Discovers modern and legacy content through `container.xml` and the OPF manifest
-- ✅ **Handles tricky EPUBs gracefully** - Refuses DRM-encrypted books, leaves obfuscated/embedded fonts intact, and skips downscaling for fixed-layout titles instead of corrupting them
-- ✅ **Zero setup with Docker** - No need to install Node.js, Java, or other dependencies
-- ✅ **Battle-tested** - Used for real book publishing workflows
-- ✅ **Structured results** - Optional JSON reports, strict mode, and per-step profiling
-- ✅ **Explicit controls** - Generic, lossless, repair, and complete author workflows
+| You want                                                                              | Choose                                                                                                                                                                                                                   |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A normal application, on a Mac with an Apple chip (M1 or later) and macOS 13 or later | **[Download EPUB Optimizer for Mac](https://github.com/kiki-le-singe/epub-optimizer/releases/latest/download/EPUB-Optimizer-mac-arm64.dmg)**, then follow [the first start guide](docs/DESKTOP.md#allow-the-first-start) |
+| The same window in your browser, on another computer                                  | [Local graphical interface](#local-graphical-interface), with Docker or npm                                                                                                                                              |
+| The terminal, or your own scripts                                                     | [Quick start](#quick-start), with Docker or [npm](#install-from-npm)                                                                                                                                                     |
+| A folder watched all the time, on a NAS or a server                                   | [Docker / NAS setup](docs/NAS.md)                                                                                                                                                                                        |
 
-![EPUB Optimizer Terminal Output](assets/epub-optimizer-demo.png)
-
-### Results
-
-Measured on one image-heavy EPUB exported from Apple Pages: 12 full-page PNGs (11 with
-transparency) and 1 JPEG, 57.26 MiB on disk. Every output is EPUBCheck-clean.
-
-| Run                       | Output    | Change     | EPUBCheck             |
-| ------------------------- | --------- | ---------- | --------------------- |
-| `balanced` (default)      | 8.29 MiB  | **−85.5%** | 0 errors / 0 warnings |
-| `balanced --convert-webp` | 1.87 MiB  | **−96.7%** | 0 errors / 0 warnings |
-| `author`                  | 8.29 MiB  | **−85.5%** | 0 errors / 0 warnings |
-| `balanced --repair`       | 8.29 MiB  | **−85.5%** | 0 errors / 0 warnings |
-| `lossless`                | 57.26 MiB | −559 bytes | 0 errors / 0 warnings |
-
-These are single local runs of version 3.19.0 on one machine (macOS arm64, Node.js 24), on
-one book: they show what the presets do, not what every book will gain. Nearly all of the
-savings come from raster images, so results scale with how image-heavy a book is.
-
-- `balanced` keeps the transparent PNGs as PNG (palette quantization and a 1600 px limit) and
-  converts only the opaque cover to JPEG. The [image quality guard](docs/CLI.md#image-quality-guard)
-  scored every changed image between 0.895 and 0.959 (1 = identical).
-- `--convert-webp` is optional and off by default: older e-readers may not display WebP. See
-  [WebP Conversion](docs/CLI.md#webp-conversion).
-- `lossless` keeps image bytes unchanged, so the file barely changes: it only saves on text,
-  CSS and packaging. Add `--recompress-png` to compress PNG files better without changing any
-  pixel: see [Lossless PNG Recompression](docs/CLI.md#lossless-png-recompression).
-
-Memory was observed, not bounded by design. In earlier local runs of the `balanced` preset on
-this book (v3.8.0, Node.js 25, Java 25, default image concurrency), the Node.js process peaked
-at about 548 MiB of resident memory, and EPUBCheck used about 0.3 GiB in a separate Java
-process. Memory depends mainly on image dimensions and
-[`--image-concurrency`](docs/CLI.md#image-concurrency).
+They all use the same optimizer, with the same three presets.
 
 ## Table of Contents
 
-- [Quick Start](#quick-start)
 - [macOS Application](#macos-application)
 - [Local Graphical Interface](#local-graphical-interface)
+- [Quick Start](#quick-start)
+- [Why Use EPUB Optimizer?](#why-use-epub-optimizer)
 - [Features](#features)
 - [About This Project](#about-this-project)
 - [Requirements](#requirements)
@@ -74,7 +41,57 @@ process. Memory depends mainly on image dimensions and
 - [Development](#development)
 - [License](#license)
 
+## macOS Application
+
+**[Download EPUB Optimizer for Mac](https://github.com/kiki-le-singe/epub-optimizer/releases/latest/download/EPUB-Optimizer-mac-arm64.dmg)**
+(about 200 MB), open the file and drag the application onto **Applications**. Java and EPUBCheck are
+included; no terminal, Docker or Node.js is needed. It also offers the
+[`epub-optimizer` command](docs/DESKTOP.md#use-it-in-the-terminal) to those who want it.
+
+This early version is available from version 3.34.0, for Macs with an Apple chip (M1 or later) and
+macOS 13 or later. macOS blocks its first start because the project has no paid Apple membership:
+[the application guide](docs/DESKTOP.md) shows how to allow it.
+
+## Local Graphical Interface
+
+The local browser interface supports one or several EPUBs, three presets, progress,
+cancellation, strict EPUBCheck validation, and EPUB/HTML/JSON downloads. It can also
+analyze a book without changing it (what takes up space, optimization hints and
+accessibility checks), aim for a maximum file size, and optionally convert images to
+WebP or to black and white. From version 3.34.0, its [advanced
+settings](docs/LOCAL-UI.md#advanced-settings) cover image quality, fonts, repairs and
+time limits. It offers French, English, Italian, Spanish and German, with light, dark
+and system themes.
+Your browser remembers the language, the theme, the preset and the options; the language
+choice does not change the book's language.
+
+This interface is included from version 3.17.0. Published npm packages and Docker
+images for **3.16.1 and earlier do not include it**.
+
+With Docker installed, build and start it from this checkout:
+
+```bash
+docker compose -f compose.ui.yaml up -d --build
+```
+
+Open <http://127.0.0.1:8787>, choose one or several EPUBs, select a preset and download
+the results.
+
+Without Docker, start it from the folder where the npm package is installed:
+
+```bash
+npx --no-install epub-optimizer-ui
+```
+
+From version 3.31.0, this opens the interface in your browser.
+See [the local interface guide](docs/LOCAL-UI.md) for requirements, limits and shutdown.
+
 ## Quick Start
+
+For the terminal, with Docker or from the repository. To install with npm, see
+[Install from npm](#install-from-npm).
+
+![EPUB Optimizer Terminal Output](assets/epub-optimizer-demo.png)
 
 > **Note:** Traditional usage accepts absolute or relative file paths. Docker Compose automatically shares the repository directory with the container, so Docker commands also use simple relative paths.
 
@@ -131,50 +148,49 @@ docker compose run --rm optimizer \
   -i YourBook.epub -o YourBook-optimized.epub --preset author
 ```
 
-## macOS Application
+## Why Use EPUB Optimizer?
 
-**[Download EPUB Optimizer for Mac](https://github.com/kiki-le-singe/epub-optimizer/releases/latest/download/EPUB-Optimizer-mac-arm64.dmg)**
-(about 200 MB), open the file and drag the application onto **Applications**. Java and EPUBCheck are
-included; no terminal, Docker or Node.js is needed. It also offers the
-[`epub-optimizer` command](docs/DESKTOP.md#use-it-in-the-terminal) to those who want it.
+- ✅ **Can dramatically reduce file size** - The original author workflow often produces files 70-90% smaller
+- ✅ **Validates before publishing** - EPUBCheck must succeed before the requested output is replaced
+- ✅ **Offers explicit quality trade-offs** - Choose balanced, lossless, or the complete author workflow
+- ✅ **Uses the EPUB package as source of truth** - Discovers modern and legacy content through `container.xml` and the OPF manifest
+- ✅ **Handles tricky EPUBs gracefully** - Refuses DRM-encrypted books, leaves obfuscated/embedded fonts intact, and skips downscaling for fixed-layout titles instead of corrupting them
+- ✅ **Zero setup with Docker** - No need to install Node.js, Java, or other dependencies
+- ✅ **Battle-tested** - Used for real book publishing workflows
+- ✅ **Structured results** - Optional JSON reports, strict mode, and per-step profiling
+- ✅ **Explicit controls** - Generic, lossless, repair, and complete author workflows
 
-This early version is available from version 3.34.0, for Macs with an Apple chip (M1 or later) and
-macOS 13 or later. macOS blocks its first start because the project has no paid Apple membership:
-[the application guide](docs/DESKTOP.md) shows how to allow it.
+### Results
 
-## Local Graphical Interface
+Measured on one image-heavy EPUB exported from Apple Pages: 12 full-page PNGs (11 with
+transparency) and 1 JPEG, 57.26 MiB on disk. Every output is EPUBCheck-clean.
 
-The local browser interface supports one or several EPUBs, three presets, progress,
-cancellation, strict EPUBCheck validation, and EPUB/HTML/JSON downloads. It can also
-analyze a book without changing it (what takes up space, optimization hints and
-accessibility checks), aim for a maximum file size, and optionally convert images to
-WebP or to black and white. From version 3.34.0, its [advanced
-settings](docs/LOCAL-UI.md#advanced-settings) cover image quality, fonts, repairs and
-time limits. It offers French, English, Italian, Spanish and German, with light, dark
-and system themes.
-Your browser remembers the language, the theme, the preset and the options; the language
-choice does not change the book's language.
+| Run                       | Output    | Change     | EPUBCheck             |
+| ------------------------- | --------- | ---------- | --------------------- |
+| `balanced` (default)      | 8.29 MiB  | **−85.5%** | 0 errors / 0 warnings |
+| `balanced --convert-webp` | 1.87 MiB  | **−96.7%** | 0 errors / 0 warnings |
+| `author`                  | 8.29 MiB  | **−85.5%** | 0 errors / 0 warnings |
+| `balanced --repair`       | 8.29 MiB  | **−85.5%** | 0 errors / 0 warnings |
+| `lossless`                | 57.26 MiB | −559 bytes | 0 errors / 0 warnings |
 
-This interface is included from version 3.17.0. Published npm packages and Docker
-images for **3.16.1 and earlier do not include it**.
+These are single local runs of version 3.19.0 on one machine (macOS arm64, Node.js 24), on
+one book: they show what the presets do, not what every book will gain. Nearly all of the
+savings come from raster images, so results scale with how image-heavy a book is.
 
-With Docker installed, build and start it from this checkout:
+- `balanced` keeps the transparent PNGs as PNG (palette quantization and a 1600 px limit) and
+  converts only the opaque cover to JPEG. The [image quality guard](docs/CLI.md#image-quality-guard)
+  scored every changed image between 0.895 and 0.959 (1 = identical).
+- `--convert-webp` is optional and off by default: older e-readers may not display WebP. See
+  [WebP Conversion](docs/CLI.md#webp-conversion).
+- `lossless` keeps image bytes unchanged, so the file barely changes: it only saves on text,
+  CSS and packaging. Add `--recompress-png` to compress PNG files better without changing any
+  pixel: see [Lossless PNG Recompression](docs/CLI.md#lossless-png-recompression).
 
-```bash
-docker compose -f compose.ui.yaml up -d --build
-```
-
-Open <http://127.0.0.1:8787>, choose one or several EPUBs, select a preset and download
-the results.
-
-Without Docker, start it from the folder where the npm package is installed:
-
-```bash
-npx --no-install epub-optimizer-ui
-```
-
-From version 3.31.0, this opens the interface in your browser.
-See [the local interface guide](docs/LOCAL-UI.md) for requirements, limits and shutdown.
+Memory was observed, not bounded by design. In earlier local runs of the `balanced` preset on
+this book (v3.8.0, Node.js 25, Java 25, default image concurrency), the Node.js process peaked
+at about 548 MiB of resident memory, and EPUBCheck used about 0.3 GiB in a separate Java
+process. Memory depends mainly on image dimensions and
+[`--image-concurrency`](docs/CLI.md#image-concurrency).
 
 ## Features
 
