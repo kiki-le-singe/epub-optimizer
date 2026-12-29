@@ -104,14 +104,26 @@ async function exerciseUi(url: string, input: string, output: string): Promise<v
     report.validation.totals.warnings
   )
     throw new Error("UI validation guarantees failed.");
-  // A second book of the series leaves the first result downloadable.
-  if ((await upload(original, "&keep=1&size=1200&target=5")).status !== 202)
+  // A second book of the series leaves the first result downloadable. It uses every setting of
+  // the generic presets: the optimizer must understand them all.
+  const settings =
+    "&size=1200&target=5&jpg=80&pngquality=90&ssim=0.9&images=2&minutes=10" +
+    "&jpeg=1&background=ffffff&fonts=1&repair=1&lazy=1&warnings=1";
+  if ((await upload(original, "&keep=1" + settings)).status !== 202)
     throw new Error("UI refused a second book in the series.");
   const second = await settle();
   if (second.state !== "success" || second.id === job.id)
     throw new Error("UI did not optimize the second book.");
   if (second.summary?.target?.reached !== true)
     throw new Error("UI did not report the requested maximum size.");
+  const chosen = (await (await fetch(url + `/api/jobs/${second.id}/json`, { headers })).json()) as {
+    strict: boolean;
+    steps: Array<{ name: string; status: string }>;
+  };
+  const applied = (name: string) =>
+    chosen.steps.some((step) => step.name === name && step.status === "success");
+  if (chosen.strict || !applied("Repair XHTML") || !applied("Add lazy loading"))
+    throw new Error("UI did not apply the advanced settings.");
   const archive = await fetch(url + "/api/jobs/download", { headers });
   if (!archive.ok || archive.headers.get("content-type") !== "application/zip")
     throw new Error("UI archive unavailable.");
@@ -126,11 +138,53 @@ async function exerciseUi(url: string, input: string, output: string): Promise<v
   if (!original.equals(await fs.readFile(input))) throw new Error("UI modified fixture source.");
 }
 
+/** Optimizes a book with the author workflow and its settings file, as the page sends it. */
+async function exerciseAuthorUi(
+  url: string,
+  author: { input: string; config: string; output: string }
+): Promise<void> {
+  const home = await fetch(url);
+  const headers = {
+    Cookie: home.headers.get("set-cookie")!.split(";")[0]!,
+    "X-Epub-Token": /name="epub-token" content="([a-f0-9]+)"/.exec(await home.text())![1]!,
+    Origin: url,
+  };
+  const config = Buffer.from(await fs.readFile(author.config)).toString("base64url");
+  const body = Uint8Array.from(await fs.readFile(author.input)).buffer;
+  const id = await waitFor(async () => {
+    const response = await fetch(url + "/api/jobs?preset=author&labels=en&author=" + config, {
+      method: "POST",
+      headers: {
+        ...headers,
+        "Content-Type": "application/epub+zip",
+        "X-Epub-Name": "author.epub",
+      },
+      body,
+    });
+    // The last download is released just after its response ends: retry while busy.
+    if (response.status === 409) return undefined;
+    if (response.status !== 202) throw new Error("UI refused the author settings file.");
+    return ((await response.json()) as { id: string }).id;
+  }, "UI stayed busy before the author workflow.");
+  const state = await waitFor(async () => {
+    const jobs = (await (await fetch(url + "/api/jobs", { headers })).json()) as Array<{
+      id: string;
+      state: string;
+    }>;
+    const job = jobs.find((candidate) => candidate.id === id)!;
+    return ["failed", "success", "cancelled"].includes(job.state) ? job.state : undefined;
+  }, "UI author workflow timed out.");
+  if (state !== "success") throw new Error("UI author workflow did not succeed.");
+  const download = await fetch(url + `/api/jobs/${id}/download`, { headers });
+  await fs.writeFile(author.output, Buffer.from(await download.arrayBuffer()));
+}
+
 export async function assertNativeUi(
   runDir: string,
   input: string,
   env: NodeJS.ProcessEnv,
-  serverModule = path.resolve("dist/src/ui/server.js")
+  serverModule = path.resolve("dist/src/ui/server.js"),
+  author?: { input: string; config: string; output: string }
 ): Promise<string> {
   const module = pathToFileURL(serverModule).href;
   const child = spawn(
@@ -160,8 +214,9 @@ export async function assertNativeUi(
     }, "UI server startup timed out.");
     const output = path.join(runDir, "ui-native-output.epub");
     await exerciseUi(url, input, output);
+    if (author) await exerciseAuthorUi(url, author);
     console.log(
-      "Local UI E2E passed: private session, failed-upload recovery, read-only analysis, strict validation, reports, download, a second book and the series archive."
+      "Local UI E2E passed: private session, failed-upload recovery, read-only analysis, strict validation, reports, download, a second book with every setting and the series archive."
     );
     return output;
   } finally {

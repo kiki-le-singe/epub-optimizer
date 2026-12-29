@@ -9,6 +9,7 @@ import type { JobView } from "./job-view.js";
 import { MAX_BOOKS } from "./limits.js";
 import { pickOptions, type UiOptions } from "./options.js";
 import type { UiKey } from "./translations.js";
+import type { RunSettings } from "./process.js";
 import { runUiWorker, type UiMode, type UiResult, type UiWorker } from "./worker.js";
 
 /** Half of the temporary storage given to the Docker service; the rest is for the current book. */
@@ -16,7 +17,7 @@ const MAX_KEPT = 512 * 1024 * 1024;
 const JOB_FILES = new Set(["input.epub", "optimized.epub", "report.json", "report.html"]);
 
 /** A directory created by this process; `owner` tells when it was replaced by another one. */
-interface OwnedDirectory {
+export interface OwnedDirectory {
   directory: string;
   owner: Stats;
 }
@@ -49,7 +50,7 @@ export interface Upload {
   length: number;
   content: AsyncIterable<Buffer | string>;
 }
-export interface JobStoreOptions {
+export interface JobStoreOptions extends Pick<RunSettings, "imageConcurrency" | "onProcess"> {
   maxUpload: number;
   tempParent?: string;
   maxKeptBytes?: number;
@@ -61,7 +62,7 @@ async function checkOwned({ directory, owner }: OwnedDirectory): Promise<void> {
   if (!current.isDirectory() || current.dev !== owner.dev || current.ino !== owner.ino)
     throw new Error("Refusing cleanup of a replaced UI directory.");
 }
-async function createOwned(prefix: string): Promise<OwnedDirectory> {
+export async function createOwned(prefix: string): Promise<OwnedDirectory> {
   const directory = await fs.mkdtemp(prefix);
   return { directory, owner: await fs.lstat(directory) };
 }
@@ -177,6 +178,16 @@ export class JobStore {
     if (keep && this.jobs.size >= MAX_BOOKS) throw new HttpError(409, "seriesFull");
   }
 
+  /** Refuses other work while a folder, which is not part of a series, is processed. */
+  reserve(): void {
+    this.assertOpen();
+    if (this.busy) throw new HttpError(409, "busy");
+    this.busy = true;
+  }
+  release(): void {
+    this.busy = false;
+  }
+
   /** Copies a book, then starts to process it. */
   async add({ name, preset, mode, options, keep, length, content }: Upload): Promise<Job> {
     this.assertAvailable(keep);
@@ -269,7 +280,7 @@ export class JobStore {
     await fs.rm(this.directory, { recursive: true });
   }
 
-  private async remove(target: OwnedDirectory): Promise<void> {
+  async remove(target: OwnedDirectory): Promise<void> {
     await checkOwned(this.root);
     await checkOwned(target);
     await fs.rm(target.directory, { recursive: true });
@@ -352,6 +363,8 @@ export class JobStore {
         mode: job.mode,
         ...pickOptions(job),
         webp: job.webp || job.previous !== undefined,
+        imageConcurrency: this.options.imageConcurrency,
+        onProcess: this.options.onProcess,
         onStage: (stage) => {
           if (job.state === "running") job.stage = stage;
         },

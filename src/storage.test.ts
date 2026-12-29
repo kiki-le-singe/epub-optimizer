@@ -1,10 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "fs-extra";
 import path from "node:path";
 import os from "node:os";
 import { createHash } from "node:crypto";
 import { planStorage, saveStoragePlan, applyStoragePlan } from "./storage.js";
 
+const readdir = fs.readdir.bind(fs);
 let root: string, out: string;
 beforeEach(async () => {
   root = await fs.mkdtemp(path.join(os.tmpdir(), "epub-storage-test-"));
@@ -12,6 +13,7 @@ beforeEach(async () => {
   await fs.mkdir(out);
 });
 afterEach(async () => {
+  vi.restoreAllMocks();
   await fs.remove(root);
 });
 async function revision(n: number, input = path.join(root, "original.epub")) {
@@ -59,6 +61,30 @@ describe("storage maintenance", () => {
     expect(await fs.pathExists(latest.dir)).toBe(true);
     expect(await fs.readFile(path.join(root, "original.epub"), "utf8")).toBe("original");
     expect(await fs.pathExists(path.join(out, ".epub-watch.lock"))).toBe(false);
+  });
+  it("removes the files that macOS adds beside the results", async () => {
+    const old = await revision(1);
+    await revision(2);
+    for (const name of [".DS_Store", "._optimized.epub", "._completed.json"])
+      await fs.writeFile(path.join(old.dir, name), "system");
+    const { file } = await preview();
+    // On an external drive, a companion disappears with its file.
+    const unlink = fs.unlink.bind(fs);
+    vi.spyOn(fs, "unlink").mockImplementation(async (target) => {
+      await unlink(target);
+      const companion = path.join(
+        path.dirname(String(target)),
+        "._" + path.basename(String(target))
+      );
+      if (await fs.pathExists(companion)) await unlink(companion);
+    });
+    const names = [...(await fs.readdir(old.dir))].reverse();
+    vi.spyOn(fs, "readdir").mockImplementation((async (directory: string, options: never) =>
+      path.basename(directory).startsWith(".epub-prune-")
+        ? names
+        : readdir(directory, options)) as never);
+    expect((await applyStoragePlan(file)).removed).toEqual([old.job]);
+    expect(await fs.pathExists(old.dir)).toBe(false);
   });
   it.each(["unknown", "failed", "checksum", "symlink", "hardlink", "nested"])(
     "protects %s revisions",

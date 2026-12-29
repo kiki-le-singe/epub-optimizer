@@ -52,7 +52,9 @@ export function initialSettings(): { preset: Preset; options: UiOptions } {
   };
 }
 export function saveSettings(preset: Preset, options: UiOptions): void {
-  preferences.set("settings", JSON.stringify({ preset, ...options }));
+  // The author configuration describes one book: it is chosen again at each visit.
+  const kept = { preset, ...options, authorConfig: undefined };
+  preferences.set("settings", JSON.stringify(kept));
 }
 export function applyTheme(theme: Theme, dark: boolean): void {
   const mode = theme === "system" ? (dark ? "dark" : "light") : theme.split("-")[0]!;

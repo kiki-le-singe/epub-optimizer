@@ -105,7 +105,9 @@ export function ResultCard({
             />
             <p className="rounded-md bg-accent px-3 py-2 text-[11px] text-foreground">
               <ShieldCheck className="mr-2 inline size-3.5 text-primary-text" aria-hidden="true" />
-              {t("validation")}
+              {job.summary.warnings > 0
+                ? t("validationWarnings", { count: job.summary.warnings.toLocaleString(language) })
+                : t("validation")}
             </p>
             <TargetNote
               summary={job.summary}

@@ -41,12 +41,41 @@ function isSamePathOrFile(firstPath: string, secondPath: string): boolean {
   }
 }
 
-function uniqueSiblingPath(outputPath: string, kind: "candidate" | "backup"): string {
+type WorkingFile = "candidate" | "backup";
+const workingPrefix = (outputPath: string, kind: WorkingFile): string =>
+  `.${path.basename(outputPath, path.extname(outputPath))}.${kind}-`;
+
+let workingFiles = 0;
+function uniqueSiblingPath(outputPath: string, kind: WorkingFile): string {
   const absoluteOutput = path.resolve(outputPath);
-  const outputDir = path.dirname(absoluteOutput);
-  const extension = path.extname(absoluteOutput);
-  const basename = path.basename(absoluteOutput, extension);
-  return path.join(outputDir, `.${basename}.${kind}-${randomUUID()}${extension}`);
+  // The local interface names its runs, to recognize their files if it has to kill them.
+  const run = process.env.EPUB_OPTIMIZER_RUN_ID;
+  const id = run && /^[0-9a-f-]{36}$/.test(run) ? `${run}-${++workingFiles}` : randomUUID();
+  return path.join(
+    path.dirname(absoluteOutput),
+    workingPrefix(absoluteOutput, kind) + id + path.extname(absoluteOutput)
+  );
+}
+
+/**
+ * Removes what a killed run left beside its output, and puts back a previous output that it was
+ * replacing. Files of other runs do not carry its identifier, so they are never touched.
+ */
+export async function cleanInterruptedOutput(outputPath: string, runId: string): Promise<void> {
+  const output = path.resolve(outputPath);
+  const directory = path.dirname(output);
+  const names = await fs.readdir(directory).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  });
+  const left = (kind: WorkingFile) =>
+    names
+      .filter((name) => name.startsWith(`${workingPrefix(output, kind)}${runId}-`))
+      .map((name) => path.join(directory, name));
+  for (const backup of left("backup"))
+    if (await fs.pathExists(output)) await fs.remove(backup);
+    else await fs.rename(backup, output);
+  for (const candidate of left("candidate")) await fs.remove(candidate);
 }
 
 export function assertDistinctInputOutput(inputPath: string, outputPath: string): void {

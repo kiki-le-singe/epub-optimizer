@@ -4,8 +4,16 @@ import { applyTheme, initialTheme } from "./lib/preferences.js";
 import "./styles.css";
 
 applyTheme(initialTheme(), window.matchMedia("(prefers-color-scheme: dark)").matches);
-const token = document.querySelector<HTMLMetaElement>('meta[name="epub-token"]')!.content;
-const maxUpload = Number(
-  document.querySelector<HTMLMetaElement>('meta[name="upload-limit"]')!.content
+const read = (name: string): string =>
+  document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)!.content;
+const maxUpload = Number(read("upload-limit"));
+const imageConcurrency = Number(read("image-concurrency"));
+const folders = document.querySelector('meta[name="epub-folders"]') !== null;
+createRoot(document.getElementById("root")!).render(
+  <App
+    token={read("epub-token")}
+    maxUpload={maxUpload}
+    imageConcurrency={imageConcurrency}
+    folders={folders}
+  />
 );
-createRoot(document.getElementById("root")!).render(<App token={token} maxUpload={maxUpload} />);

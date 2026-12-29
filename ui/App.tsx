@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { MAX_BOOKS } from "../src/ui/limits.js";
+import { imagesPerBook, MAX_BOOKS } from "../src/ui/limits.js";
 import { allowedOptions, NO_OPTIONS, pickOptions } from "../src/ui/options.js";
 import { uiMessages } from "../src/ui/translations.js";
 import { Alert, AlertDescription } from "./components/ui/alert.js";
@@ -7,9 +7,13 @@ import { Card, CardContent } from "./components/ui/card.js";
 import { AppHeader } from "./components/app/AppHeader.js";
 import { BookPanel } from "./components/app/BookPanel.js";
 import { OptionsPanel } from "./components/app/OptionsPanel.js";
+import { FolderCard } from "./components/app/FolderCard.js";
+import { FOLDER_CHOICES, FolderSettings } from "./components/app/FolderSettings.js";
 import { Footer, Hero } from "./components/app/PageText.js";
 import { ResultCard } from "./components/app/ResultCard.js";
 import { SeriesCard } from "./components/app/SeriesCard.js";
+import { StorageCard } from "./components/app/StorageCard.js";
+import { WatchCard } from "./components/app/WatchCard.js";
 import {
   applyTheme,
   DEFAULT_PRESET,
@@ -20,6 +24,7 @@ import {
   saveSettings,
 } from "./lib/preferences.js";
 import { ApiError, request, upload, type Job, type Mode } from "./lib/api.js";
+import { useFolder } from "./lib/folder.js";
 import { createTranslator, formatSize } from "./lib/i18n.js";
 import { isActive } from "./lib/job.js";
 import type { UiKey } from "../src/ui/translations.js";
@@ -30,7 +35,19 @@ type FormError = {
   values?: Record<string, string | number>;
 } | null;
 
-export function App({ token, maxUpload }: { token: string; maxUpload: number }): ReactNode {
+export function App({
+  token,
+  maxUpload,
+  imageConcurrency = 1,
+  folders: foldersAvailable = false,
+}: {
+  token: string;
+  maxUpload: number;
+  /** Images of a book processed at the same time, unless the user chooses. */
+  imageConcurrency?: number;
+  /** The desktop application can process a folder of this computer. */
+  folders?: boolean;
+}): ReactNode {
   const [language, setLanguage] = useState(initialLanguage);
   const [theme, setTheme] = useState(initialTheme);
   const [files, setFiles] = useState<File[]>([]);
@@ -54,7 +71,6 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
   // Usually the last book, but any of them can be tried again with WebP.
   const active = jobs.find(isActive) ?? null;
   const latest = active ?? jobs.at(-1) ?? null;
-  const busy = running || retrying || active !== null;
   const series = jobs.length + waiting.length > 1;
   // Follow the current book until the user picks another one of the series.
   const picked = jobs.find((job) => job.id === pinned);
@@ -68,6 +84,10 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
         ? { code: value.code, message: value.message }
         : { code: "connectionLost" }
     );
+  const folders = useFolder(token, foldersAvailable, showError);
+  const { folder } = folders;
+  const [folderChoices, setFolderChoices] = useState(FOLDER_CHOICES);
+  const busy = running || retrying || active !== null || folders.busy;
 
   useEffect(() => {
     document.documentElement.lang = language;
@@ -84,6 +104,12 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
   }, [theme]);
 
   useEffect(() => saveSettings(preset, options), [preset, options]);
+
+  // A reloaded page finds a watched folder again.
+  const watched = !!(folder?.watch ?? folder?.storage);
+  useEffect(() => {
+    if (watched) setFolderChoices((choices) => ({ ...choices, task: "watch" }));
+  }, [watched]);
 
   useEffect(() => {
     const prevent = (event: DragEvent) => event.preventDefault();
@@ -134,7 +160,7 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
 
   const selectFiles = (chosen: FileList | File[]) => {
     if (busy || submitting.current) return;
-    const limit = Math.floor(maxUpload / 1048576);
+    const limit = size(maxUpload);
     const valid = [...chosen].filter(
       (file) => /\.epub$/i.test(file.name) && file.size > 0 && file.size <= maxUpload
     );
@@ -147,6 +173,7 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
       return;
     }
     const ignored = chosen.length - valid.length;
+    if (folder) void folders.forget();
     setFiles(valid);
     setError(ignored ? { code: "filesIgnored", values: { count: ignored, limit } } : null);
   };
@@ -179,6 +206,27 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
       setRetrying(false);
       setStopping(false);
     }
+  };
+  const chooseFolder = async () => {
+    setError(null);
+    const chosen = await folders.choose("input");
+    if (!chosen) return;
+    setFiles([]);
+    // Nothing to process now: the user probably wants to add the books later.
+    const usual = chosen.books.length ? "once" : "watch";
+    const task = chosen.input === folder?.input ? folderChoices.task : usual;
+    setFolderChoices((choices) => ({ ...choices, task, replace: false }));
+  };
+  const startFolder = async () => {
+    if (busy || submitting.current) return;
+    submitting.current = true;
+    setError(null);
+    const allowed = allowedOptions(options, preset);
+    if (folderChoices.task === "watch") await folders.watch(preset, allowed, folderChoices.settle);
+    else await folders.start(preset, allowed, folderChoices);
+    // The next run asks again before it replaces these results.
+    setFolderChoices((choices) => ({ ...choices, replace: false }));
+    submitting.current = false;
   };
   const start = async (mode: Mode = "optimize") => {
     if (!files.length || busy || submitting.current) return;
@@ -261,7 +309,7 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
           id="optimizer"
           onSubmit={(event) => {
             event.preventDefault();
-            void start();
+            void (folder ? startFolder() : start());
           }}
         >
           <Card className="overflow-hidden rounded-[20px] shadow-sm">
@@ -273,9 +321,22 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
                 setDragging={setDragging}
                 selectFiles={selectFiles}
                 maxUpload={maxUpload}
+                folders={folders}
+                chooseFolder={() => void chooseFolder()}
                 size={size}
                 t={t}
-              />
+              >
+                {folder && (
+                  <FolderSettings
+                    folder={folder}
+                    controls={folders}
+                    choices={folderChoices}
+                    setChoices={setFolderChoices}
+                    busy={busy}
+                    t={t}
+                  />
+                )}
+              </BookPanel>
               <OptionsPanel
                 preset={preset}
                 setPreset={setPreset}
@@ -287,9 +348,16 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
                 }}
                 busy={busy}
                 books={files.length}
+                folder={folder && folderChoices.task}
+                imageConcurrency={
+                  folder && folderChoices.task === "once"
+                    ? imagesPerBook(imageConcurrency, folderChoices.jobs)
+                    : imageConcurrency
+                }
                 start={(mode) => {
                   void start(mode);
                 }}
+                language={language}
                 t={t}
               />
             </CardContent>
@@ -301,6 +369,21 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
               {error.code ? t(error.code, error.values) : error.message}
             </AlertDescription>
           </Alert>
+        )}
+        {folder && folder.state !== "ready" && (
+          <FolderCard folder={folder} controls={folders} language={language} size={size} t={t} />
+        )}
+        {folder?.watch && (
+          <WatchCard
+            watch={folder.watch}
+            controls={folders}
+            language={language}
+            size={size}
+            t={t}
+          />
+        )}
+        {folder?.storage && (
+          <StorageCard storage={folder.storage} controls={folders} size={size} t={t} />
         )}
         {series && (
           <SeriesCard
@@ -344,7 +427,7 @@ export function App({ token, maxUpload }: { token: string; maxUpload: number }):
             t={t}
           />
         )}
-        <Footer t={t} />
+        <Footer folder={folder !== null} t={t} />
       </main>
     </>
   );

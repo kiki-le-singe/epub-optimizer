@@ -1,12 +1,9 @@
-import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
 import { constants } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { setTimeout as delay } from "node:timers/promises";
-import { StringDecoder } from "node:string_decoder";
 import type { Preset } from "../types.js";
-import { optionArguments, type UiOptions } from "./options.js";
+import { DEFAULT_MINUTES, optionArguments, type UiOptions } from "./options.js";
+import { optimizationArguments, startPipeline, type RunSettings } from "./process.js";
 import type { TargetSizeReport } from "../utils/target-size.js";
 import type { UiKey } from "./translations.js";
 import { listImagePairs, type UiImagePair } from "./images.js";
@@ -341,7 +338,12 @@ export async function readUiValidation(
   }
 }
 
-export async function readUiReport(directory: string, exitCode: number | null): Promise<UiResult> {
+export async function readUiReport(
+  directory: string,
+  exitCode: number | null,
+  /** The user accepted a book with EPUBCheck warnings; errors are always refused. */
+  acceptWarnings = false
+): Promise<UiResult> {
   const reports = await availableReports(directory);
   try {
     if (!reports.json) throw new Error("Missing report");
@@ -357,7 +359,9 @@ export async function readUiReport(directory: string, exitCode: number | null): 
       !totals ||
       totals.fatals !== 0 ||
       totals.errors !== 0 ||
-      totals.warnings !== 0 ||
+      !Number.isSafeInteger(totals.warnings) ||
+      totals.warnings < 0 ||
+      (totals.warnings > 0 && !acceptWarnings) ||
       !output?.isFile() ||
       output.nlink !== 1 ||
       !sizes ||
@@ -401,8 +405,7 @@ export async function readUiReport(directory: string, exitCode: number | null): 
 }
 
 /**
- * Isolate the existing CLI and its Java/font children from the HTTP event loop.
- * The image options apply to the optimize mode only.
+ * Processes the book of a job. The options apply to the optimize mode only, except the time limit.
  */
 export function runUiWorker(
   options: {
@@ -411,129 +414,41 @@ export function runUiWorker(
     /** "inspect" runs the read-only doctor instead of optimizing. */
     mode?: UiMode;
     onStage: (name: string) => void;
-    pipelinePath?: string;
     timeoutMs?: number;
     killGraceMs?: number;
-  } & Partial<UiOptions>
+  } & RunSettings &
+    Partial<UiOptions>
 ): UiWorker {
-  const env: NodeJS.ProcessEnv = {};
-  for (const key of [
-    "PATH",
-    "SystemRoot",
-    "WINDIR",
-    "JAVA_HOME",
-    "EPUBCHECK_PATH",
-    "LANG",
-    "LC_ALL",
-  ])
-    if (process.env[key] !== undefined) env[key] = process.env[key];
-  Object.assign(env, {
-    HOME: options.directory,
-    TMPDIR: options.directory,
-    TMP: options.directory,
-    TEMP: options.directory,
-  });
-  const pipeline =
-    options.pipelinePath ?? fileURLToPath(new URL("../pipeline.js", import.meta.url));
   const inspect = options.mode === "inspect";
   const validate = options.mode === "validate";
-  const child = spawn(
-    process.execPath,
-    inspect
-      ? [pipeline, "--doctor", "-i", "input.epub", "--report-json", "report.json"]
+  const { minutes } = options;
+  const { ended, stop } = startPipeline({
+    directory: options.directory,
+    pipelinePath: options.pipelinePath,
+    onProcess: options.onProcess,
+    onStage: options.onStage,
+    timeoutMs: options.timeoutMs ?? (minutes ?? DEFAULT_MINUTES) * 60_000,
+    killGraceMs: options.killGraceMs,
+    args: inspect
+      ? ["--doctor", "-i", "input.epub", "--report-json", "report.json"]
       : validate
-        ? [pipeline, "--validate-only", "-i", "input.epub", "--report-json", "report.json"]
+        ? [
+            ...["--validate-only", "-i", "input.epub", "--report-json", "report.json"],
+            ...optionArguments({ minutes }),
+          ]
         : [
-            pipeline,
-            "-i",
-            "input.epub",
-            "-o",
-            "optimized.epub",
-            "--preset",
-            options.preset,
-            "--strict",
-            "--accept-adaptations",
-            "--clean",
-            "--image-concurrency",
-            "1",
-            "--report-json",
-            "report.json",
-            "--report-html",
-            "report.html",
-            ...optionArguments(options),
+            ...["-i", "input.epub", "-o", "optimized.epub"],
+            ...["--report-json", "report.json", "--report-html", "report.html"],
+            ...optimizationArguments(options.directory, options, options.imageConcurrency),
           ],
-    {
-      cwd: options.directory,
-      env,
-      detached: process.platform !== "win32",
-      stdio: ["ignore", "pipe", "pipe"],
-    }
-  );
-  let reason: UiKey | undefined;
-  let stopping: Promise<void> | undefined;
-  const closed = new Promise<number | null>((resolve) => {
-    child.once("error", () => resolve(null));
-    child.once("close", (code) => resolve(code));
   });
-  const signal = (name: NodeJS.Signals) => {
-    if (!child.pid) return;
-    try {
-      if (process.platform === "win32") child.kill(name);
-      else process.kill(-child.pid, name);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
-    }
-  };
-  const stop = (message: UiKey): Promise<void> => {
-    if (!stopping) {
-      reason = message;
-      stopping = (async () => {
-        if (process.platform === "win32" && child.pid) {
-          spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
-            timeout: 5000,
-            stdio: "ignore",
-          });
-          child.kill();
-          await closed;
-          return;
-        }
-        signal("SIGTERM");
-        // The leader can exit before Java/font descendants; finish the group too.
-        await delay(options.killGraceMs ?? 1000);
-        signal("SIGKILL");
-        await closed;
-      })();
-    }
-    return stopping;
-  };
-  const decoder = new StringDecoder("utf8");
-  let pending = "";
-  child.stdout.on("data", (chunk: Buffer) => {
-    pending += decoder.write(chunk);
-    const lines = pending.split(/\r?\n/);
-    pending = lines.pop()!.slice(-4096);
-    for (const line of lines) {
-      const stage = /^=== ([\w /-]{1,80}) ===$/.exec(line);
-      if (stage) options.onStage(stage[1]!);
-    }
-  });
-  // Drain diagnostics without retaining unbounded or untrusted console output.
-  child.stderr.resume();
-  const timer = setTimeout(
-    () => {
-      void stop("timeout").catch(() => undefined);
-    },
-    options.timeoutMs ?? 15 * 60_000
-  );
-  const done = closed.then(async (code) => {
-    clearTimeout(timer);
-    if (stopping) await stopping;
+  const done = ended.then(async ({ code, reason }) => {
     if (reason) return { success: false, errorCode: reason, reports: { json: false, html: false } };
     return inspect
       ? readUiDiagnosis(options.directory, code)
       : validate
         ? readUiValidation(options.directory, code)
-        : readUiReport(options.directory, code);
+        : readUiReport(options.directory, code, options.warnings);
   });
   return { done, stop: () => stop("cancelled") };
 }

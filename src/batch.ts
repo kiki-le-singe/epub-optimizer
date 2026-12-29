@@ -5,7 +5,6 @@ import path from "node:path";
 import os from "node:os";
 import { randomUUID } from "node:crypto";
 import type { Args } from "./types.js";
-import { runOptimization } from "./optimization.js";
 import {
   assertDistinctInputOutput,
   assertDistinctPathSet,
@@ -35,6 +34,29 @@ export interface BatchReport {
   succeeded: number;
   failed: number;
   books: BatchItem[];
+}
+/** What happens to a book, when it starts and when it ends. */
+export interface BatchProgress {
+  /** File name of the book in the input directory. */
+  name: string;
+  state: "running" | "success" | "failed";
+  /** The result was written, even when a later step failed. */
+  outputPublished?: boolean;
+  sizes?: PipelineReport["sizes"];
+  error?: string;
+}
+export interface BatchOptions {
+  onBook?: (progress: BatchProgress) => void;
+  /**
+   * An `AbortSignal`, described here so that users of the package need no other types. Once aborted,
+   * no other book starts and the batch rejects with the reason, without a summary.
+   */
+  signal?: { readonly aborted: boolean; throwIfAborted: () => void };
+  /** Replaces the optimization of a book in this process, which is the default. */
+  runBook?: (
+    book: Args,
+    options: { onReport: (report: PipelineReport) => void }
+  ) => Promise<unknown>;
 }
 interface BatchPlan {
   inputDirectory: string;
@@ -68,7 +90,8 @@ export async function planBatch(args: Args): Promise<BatchPlan> {
   const entries = await fs.readdir(inputDirectory, { withFileTypes: true });
   const inputs: string[] = [];
   for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
-    if (!/\.epub$/i.test(entry.name)) continue;
+    // macOS adds "._" companions to files on external drives: they are not books.
+    if (!/\.epub$/i.test(entry.name) || entry.name.startsWith("._")) continue;
     if (entry.isSymbolicLink())
       throw new Error(`Refusing symbolic-link batch input: ${entry.name}`);
     if (entry.isFile()) inputs.push(path.join(inputDirectory, entry.name));
@@ -113,8 +136,10 @@ export function renderBatchReport(report: BatchReport): string {
   );
 }
 
-export async function runBatch(args: Args): Promise<BatchReport> {
+export async function runBatch(args: Args, options: BatchOptions = {}): Promise<BatchReport> {
   const plan = await planBatch(args);
+  // Loaded on demand: the local interface runs each book in a process of its own.
+  const runBook = options.runBook ?? (await import("./optimization.js")).runOptimization;
   const report: BatchReport = {
     inputDirectory: plan.inputDirectory,
     outputDirectory: plan.outputDirectory,
@@ -127,16 +152,19 @@ export async function runBatch(args: Args): Promise<BatchReport> {
   };
   await fs.ensureDir(plan.outputDirectory);
   const limit = pLimit(args.jobs ?? 1);
-  report.books = await Promise.all(
+  const books = await Promise.all(
     plan.books.map((book, index) =>
       limit(async () => {
+        if (options.signal?.aborted) return;
         reportInfo(
           `\n=== Batch book ${index + 1}/${plan.books.length}: ${path.basename(book.input)} ===`
         );
         const item: BatchItem = { ...book, success: false, outputPublished: false };
+        const name = path.basename(book.input);
+        options.onBook?.({ name, state: "running" });
         let detail: PipelineReport | undefined;
         try {
-          await runOptimization(
+          await runBook(
             {
               ...args,
               batch: undefined,
@@ -166,10 +194,20 @@ export async function runBatch(args: Args): Promise<BatchReport> {
         item.sizes = detail?.sizes;
         if (item.success) report.succeeded++;
         else report.failed++;
+        options.onBook?.({
+          name,
+          state: item.success ? "success" : "failed",
+          outputPublished: item.outputPublished,
+          sizes: item.sizes,
+          error: item.error,
+        });
         return item;
       })
     )
   );
+  // The books that were running have ended: nothing writes in the output directory any more.
+  options.signal?.throwIfAborted();
+  report.books = books.filter((book) => book !== undefined);
   report.completedAt = new Date().toISOString();
   report.success = report.failed === 0;
   await fs.ensureDir(path.dirname(plan.reportJson));

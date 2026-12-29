@@ -1,7 +1,8 @@
 # Command-line reference
 
 Every option of `epub-optimizer`, with the JSON configuration file, image settings and
-the typed Node.js API. For a first run, see the [README](../README.md#quick-start).
+the typed Node.js API. For a first run, see the [README](../README.md#quick-start). The
+[macOS application](DESKTOP.md#use-it-in-the-terminal) contains this command too.
 
 ## Modern Workflow
 
@@ -372,10 +373,14 @@ epub-optimizer book.epub --target-size 25
 ```
 
 - The book is first optimized with your usual settings. If it fits, nothing else changes.
-- Otherwise it is optimized again from the original with the next smaller image limit:
-  1600, 1200, 1000, then 800 pixels for the longest side, starting below your
-  `--max-image-dim`. The first version that fits is kept. Images are never compressed twice,
-  and JPEG and PNG quality settings stay the same.
+- Otherwise it is optimized again from the original with a smaller image limit: 1600, 1200,
+  1000 or 800 pixels for the longest side, below your `--max-image-dim`. The version with the
+  largest images that fits is kept. Images are never compressed twice, and JPEG and PNG
+  quality settings stay the same.
+- From version 3.34.0, limits that look far too large for the target are skipped: a target
+  out of reach usually takes two versions instead of four. When a smaller limit fits, the one
+  above it is tried too, so that images do not get smaller than needed. If the quality guard
+  makes sizes unpredictable, every limit is tried.
 - The target is a best effort. When even 800 pixels is not enough, the lightest version is
   still written, the command succeeds, and a message says that the target was not reached.
   From version 3.32.0, the message also says when [`--convert-webp`](#webp-conversion) may

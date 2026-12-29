@@ -53,10 +53,27 @@ describe("batch optimization", () => {
     await fs.writeFile(path.join(args.batch!, "b.EPUB"), "book");
     await fs.writeFile(path.join(args.batch!, "a.epub"), "book");
     await fs.writeFile(path.join(args.batch!, "notes.txt"), "notes");
+    // Companion file written by macOS on external drives.
+    await fs.writeFile(path.join(args.batch!, "._a.epub"), "metadata");
     await fs.ensureDir(path.join(args.batch!, "nested.epub"));
     const plan = await planBatch(args);
     expect(plan.books.map((book) => path.basename(book.input))).toEqual(["a.epub", "b.EPUB"]);
     expect(await fs.pathExists(args.outputDir!)).toBe(false);
+  });
+  it("stops before the next book, once the running one has ended", async () => {
+    for (const name of ["a.epub", "b.epub"]) await fs.writeFile(path.join(args.batch!, name), name);
+    const stop = new AbortController();
+    const runBook = vi.fn(async (book: Args) => {
+      stop.abort(new Error("Stopped by the user."));
+      await new Promise((resolve) => setImmediate(resolve));
+      await fs.writeFile(book.output, "result");
+    });
+    await expect(runBatch(args, { runBook, signal: stop.signal })).rejects.toThrow(
+      "Stopped by the user."
+    );
+    expect(runBook).toHaveBeenCalledTimes(1);
+    expect(runOptimization).not.toHaveBeenCalled();
+    expect(await fs.readdir(args.outputDir!)).toEqual(["a-optimized.epub"]);
   });
   it("continues after a failed book and records only this invocation's publication state", async () => {
     for (const name of ["a.epub", "b.epub", "c.epub"])
@@ -77,7 +94,20 @@ describe("batch optimization", () => {
       options?.onReport?.(detail as import("./utils/run-report.js").PipelineReport);
       if (failed) throw new Error("<script>blocked</script>");
     });
-    const report = await runBatch(args);
+    const onBook = vi.fn();
+    const report = await runBatch(args, { onBook });
+    expect(onBook.mock.calls.map(([{ name, state }]) => `${name} ${state}`)).toEqual([
+      ...["a.epub running", "a.epub success", "b.epub running", "b.epub failed"],
+      ...["c.epub running", "c.epub success"],
+    ]);
+    expect(onBook.mock.calls[1]![0]).toMatchObject({
+      outputPublished: true,
+      sizes: { inputBytes: 100, outputBytes: 112 },
+    });
+    expect(onBook.mock.calls[3]![0]).toMatchObject({
+      outputPublished: false,
+      error: "<script>blocked</script>",
+    });
     expect(report).toMatchObject({ success: false, total: 3, succeeded: 2, failed: 1 });
     expect(report.books.map((book) => book.outputPublished)).toEqual([true, false, true]);
     expect(new Set(temps).size).toBe(3);

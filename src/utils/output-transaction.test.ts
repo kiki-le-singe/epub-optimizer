@@ -2,10 +2,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import fs from "fs-extra";
 import os from "node:os";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import {
   assertDistinctInputOutput,
   assertSafeOutputTarget,
   assertSafeReportPath,
+  cleanInterruptedOutput,
   commitCandidateOutput,
   createCandidateOutputPath,
 } from "./output-transaction.js";
@@ -132,6 +134,39 @@ describe("output transaction", () => {
     expect(await fs.readFile(output, "utf8")).toBe(
       String(results.findIndex((result) => result.status === "fulfilled"))
     );
+  });
+
+  it("cleans what a killed run left, and nothing of the other runs", async () => {
+    const [mine, other] = [randomUUID(), randomUUID()];
+    const [first, second] = [path.join(root, "a.epub"), path.join(root, "b.epub")];
+    const candidate = async (output: string, run?: string) => {
+      vi.stubEnv("EPUB_OPTIMIZER_RUN_ID", run);
+      const file = await createCandidateOutputPath(output);
+      vi.unstubAllEnvs();
+      await fs.writeFile(file, "candidate");
+      return path.basename(file);
+    };
+    await candidate(first, mine);
+    // A run can try several versions of a book.
+    await candidate(first, mine);
+    const kept = [
+      await candidate(first, other),
+      await candidate(first),
+      await candidate(first, "../elsewhere"),
+      await candidate(second, mine),
+    ];
+    // Killed between the two renames of a replacement: only the backup holds the old book.
+    await fs.writeFile(path.join(root, `.a.backup-${mine}-3.epub`), "old a");
+    await cleanInterruptedOutput(first, mine);
+    expect(await fs.readFile(first, "utf8")).toBe("old a");
+    expect((await fs.readdir(root)).sort()).toEqual([...kept, "a.epub"].sort());
+    // Killed just after them: the new book is complete.
+    await fs.writeFile(path.join(root, `.a.backup-${mine}-4.epub`), "older a");
+    await cleanInterruptedOutput(first, mine);
+    expect(await fs.readFile(first, "utf8")).toBe("old a");
+    expect((await fs.readdir(root)).sort()).toEqual([...kept, "a.epub"].sort());
+    // A folder that was never created holds nothing to clean.
+    await cleanInterruptedOutput(path.join(root, "missing", "a.epub"), mine);
   });
 
   it("publishes a candidate only when explicitly committed", async () => {
