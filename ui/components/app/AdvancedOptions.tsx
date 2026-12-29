@@ -25,7 +25,6 @@ const DEFAULTS = {
   jpgQuality: 70,
   pngQuality: 60,
   minSsim: 0.85,
-  concurrency: 1,
   minutes: DEFAULT_MINUTES,
 } as const satisfies Partial<Record<NumberName, number>>;
 
@@ -35,6 +34,7 @@ export function AdvancedOptions({
   options,
   change,
   busy,
+  imageConcurrency,
   language,
   t,
 }: {
@@ -42,6 +42,8 @@ export function AdvancedOptions({
   options: UiOptions;
   change: (changed: Partial<UiOptions>) => void;
   busy: boolean;
+  /** Images processed at the same time when the field is empty. */
+  imageConcurrency: number;
   language: UiLanguage;
   t: Translate;
 }): ReactNode {
@@ -50,19 +52,20 @@ export function AdvancedOptions({
   const allowed = (name: keyof UiOptions) => isAllowed(name, preset);
   const used = allowedOptions(options, preset);
   const changed = ADVANCED.filter((name) => used[name] !== NO_OPTIONS[name]).length;
-  const number = (name: keyof typeof DEFAULTS, label: UiKey, description: UiKey, invalid: UiKey) =>
+  const defaults = { ...DEFAULTS, concurrency: imageConcurrency };
+  const number = (name: keyof typeof defaults, label: UiKey, description: UiKey, invalid: UiKey) =>
     allowed(name) && (
       <OptionField
         id={name}
         label={t(label)}
-        description={t(description, { value: DEFAULTS[name].toLocaleString(language) })}
+        description={t(description, { value: defaults[name].toLocaleString(language) })}
         disabled={busy}
       >
         <NumberInput
           id={name}
           range={NUMBERS[name]}
           value={options[name]}
-          placeholder={DEFAULTS[name]}
+          placeholder={defaults[name]}
           invalid={t(invalid)}
           disabled={busy}
           onChange={(value) => change({ [name]: value })}

@@ -113,6 +113,8 @@ that has no effect with the chosen preset is hidden.
 - The three image quality settings, the conversion to JPEG and the background color are not
   available with the Lossless images preset. The label language and the settings file belong to
   the Author workflow preset, which always repairs the pages.
+- The [Mac application](DESKTOP.md) processes 4 images at the same time by default, or fewer on a
+  Mac with fewer processor cores. The default stays 1 in a browser and in Docker, to use less memory.
 - The maximum time covers all the work on one book, EPUBCheck included. It also applies to an
   analysis and to an EPUBCheck check.
 - The settings file is read by the page and sent to the local server only. Your browser does not

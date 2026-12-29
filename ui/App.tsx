@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { MAX_BOOKS } from "../src/ui/limits.js";
+import { imagesPerBook, MAX_BOOKS } from "../src/ui/limits.js";
 import { allowedOptions, NO_OPTIONS, pickOptions } from "../src/ui/options.js";
 import { uiMessages } from "../src/ui/translations.js";
 import { Alert, AlertDescription } from "./components/ui/alert.js";
@@ -38,10 +38,13 @@ type FormError = {
 export function App({
   token,
   maxUpload,
+  imageConcurrency = 1,
   folders: foldersAvailable = false,
 }: {
   token: string;
   maxUpload: number;
+  /** Images of a book processed at the same time, unless the user chooses. */
+  imageConcurrency?: number;
   /** The desktop application can process a folder of this computer. */
   folders?: boolean;
 }): ReactNode {
@@ -346,6 +349,11 @@ export function App({
                 busy={busy}
                 books={files.length}
                 folder={folder && folderChoices.task}
+                imageConcurrency={
+                  folder && folderChoices.task === "once"
+                    ? imagesPerBook(imageConcurrency, folderChoices.jobs)
+                    : imageConcurrency
+                }
                 start={(mode) => {
                   void start(mode);
                 }}

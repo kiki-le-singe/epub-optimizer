@@ -513,6 +513,9 @@ it("applies the advanced settings, and writes the author configuration beside th
   expect(plain).toContain("--strict");
   expect(after(plain, "--image-concurrency")).toBe("1");
   expect(plain).not.toContain("--validation-timeout");
+  const onProcess = vi.fn();
+  expect(after(await run({ imageConcurrency: 3, onProcess }), "--image-concurrency")).toBe("3");
+  expect(onProcess).toHaveBeenCalledOnce();
 
   const authorConfig = '{"summaryHref":"sommaire.xhtml"}';
   const chosen = { concurrency: 4, minutes: 60, warnings: true, authorConfig };

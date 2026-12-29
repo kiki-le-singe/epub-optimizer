@@ -13,6 +13,8 @@ import type { BookChoices, FolderView, StorageView, WatchView } from "./folder-t
 import { watchFolder, type WatchChoices } from "./folder-watch.js";
 import { HttpError } from "./http.js";
 import type { JobStore } from "./jobs.js";
+import { imagesPerBook } from "./limits.js";
+import type { RunSettings } from "./process.js";
 
 /** What only the desktop application can do. The page never chooses a path by itself. */
 export interface FolderHost {
@@ -142,17 +144,17 @@ async function supportsLinks(directory: string): Promise<boolean> {
 export class FolderRuns {
   private readonly host: FolderHost;
   private readonly store: JobStore;
-  private readonly pipelinePath?: string;
+  private readonly settings: RunSettings;
   private readonly closed = new AbortController();
   private folder?: Folder;
   /** A dialog is open, or the folder is being checked before a run. */
   private preparing = false;
   private run?: { stop: AbortController; finished: Promise<void> };
 
-  constructor(host: FolderHost, store: JobStore, pipelinePath?: string) {
+  constructor(host: FolderHost, store: JobStore, settings: RunSettings = {}) {
     this.host = host;
     this.store = store;
-    this.pipelinePath = pipelinePath;
+    this.settings = settings;
   }
 
   view(): FolderView | null {
@@ -299,8 +301,10 @@ export class FolderRuns {
   private plan(): string {
     return path.join(this.store.directory, PLAN);
   }
-  private context(signal: AbortSignal): RunContext {
-    return { store: this.store, pipelinePath: this.pipelinePath, signal };
+  /** `books` is how many of them are processed at the same time. */
+  private context(signal: AbortSignal, books = 1): RunContext {
+    const imageConcurrency = imagesPerBook(this.settings.imageConcurrency ?? 1, books);
+    return { ...this.settings, imageConcurrency, store: this.store, signal };
   }
 
   /** Starts one task on the folder once `prepare` accepted it. The task never rejects. */
@@ -369,7 +373,7 @@ export class FolderRuns {
               throw new Error(`Output already exists: ${path.basename(target.output)}`);
             const extra = exclusive ? ["--no-overwrite"] : [];
             try {
-              await optimizeBook(this.context(signal), target, choices, extra, onReport);
+              await optimizeBook(this.context(signal, jobs), target, choices, extra, onReport);
             } catch (error) {
               if (error instanceof StoppedBook && error.reason === "timeout")
                 books.find(({ name }) => name === path.basename(target.input))!.errorCode =

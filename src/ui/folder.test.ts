@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { FolderRuns, type FolderHost } from "./folder.js";
+import type { RunSettings } from "./process.js";
 import type { FolderView } from "./folder-types.js";
 import { JobStore } from "./jobs.js";
 import { NO_OPTIONS } from "./options.js";
@@ -63,7 +64,7 @@ else {
 }
 `;
 
-async function setup(names: string[] = []) {
+async function setup(names: string[] = [], settings: RunSettings = {}) {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "epub-ui-folder-test-")));
   roots.push(root);
   const input = path.join(root, "books");
@@ -79,6 +80,7 @@ async function setup(names: string[] = []) {
     tempParent: root,
     folders: { choose, reveal },
     pipelinePath,
+    ...settings,
   });
   apps.push(app);
   const home = await fetch(app.url);
@@ -193,6 +195,32 @@ it("optimizes a whole folder with the command line and follows each book", async
   expect(reveal).toHaveBeenCalledWith(output);
   expect((await post("forget")).body).toBeNull();
   expect((await post("reveal")).status).toBe(404);
+});
+
+it("shares the images processed at the same time between the books of a folder", async () => {
+  const ends: Array<Promise<unknown>> = [];
+  const kit = await setup(["a.epub", "b.epub"], {
+    imageConcurrency: 4,
+    onProcess: (ended) => ends.push(ended),
+  });
+  const images = async () => {
+    const { args } = await kit.received("a");
+    return args[args.indexOf("--image-concurrency") + 1];
+  };
+  await kit.post("input");
+  for (const [choice, expected] of [
+    ["jobs=1", "4"],
+    ["jobs=2", "2"],
+    ["jobs=3", "1"],
+    ["jobs=2&images=6", "6"],
+  ]) {
+    await kit.post(`${START}&replace=1&${choice}`);
+    expect((await kit.settled()).state).toBe("success");
+    expect(await images(), choice).toBe(expected);
+  }
+  // Each process is announced, and its end too: the application keeps the computer awake.
+  expect(ends).toHaveLength(8);
+  await Promise.all(ends);
 });
 
 it("replaces earlier results only when the user accepts it", async () => {
@@ -336,11 +364,9 @@ it("refuses unusable folders", async () => {
 it("applies the time limit to each book, without stopping the others", async () => {
   const { input, output, root } = await setup(["a.epub", "stalled.epub", "z.epub"]);
   const store = await JobStore.create({ tempParent: root, maxUpload: 1024 });
-  const runs = new FolderRuns(
-    { choose: async () => input, reveal: async () => {} },
-    store,
-    path.join(root, "pipeline.cjs")
-  );
+  const runs = new FolderRuns({ choose: async () => input, reveal: async () => {} }, store, {
+    pipelinePath: path.join(root, "pipeline.cjs"),
+  });
   await runs.choose("input");
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const until = async (condition: () => boolean | Promise<boolean>) => {
@@ -372,11 +398,9 @@ it("applies the time limit to a watched book too", async () => {
   const { input, root } = await setup();
   await fs.writeFile(path.join(input, "slow.epub"), "stalled");
   const store = await JobStore.create({ tempParent: root, maxUpload: 1024 });
-  const runs = new FolderRuns(
-    { choose: async () => input, reveal: async () => {} },
-    store,
-    path.join(root, "pipeline.cjs")
-  );
+  const runs = new FolderRuns({ choose: async () => input, reveal: async () => {} }, store, {
+    pipelinePath: path.join(root, "pipeline.cjs"),
+  });
   await runs.choose("input");
   // Only the limit of the process: the watcher keeps its own clock.
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -403,11 +427,9 @@ it("applies the time limit to a watched book too", async () => {
 it("keeps the folder while its run is being prepared", async () => {
   const { input, output, root } = await setup(["a.epub"]);
   const store = await JobStore.create({ tempParent: root, maxUpload: 1024 });
-  const runs = new FolderRuns(
-    { choose: async () => input, reveal: async () => {} },
-    store,
-    path.join(root, "pipeline.cjs")
-  );
+  const runs = new FolderRuns({ choose: async () => input, reveal: async () => {} }, store, {
+    pipelinePath: path.join(root, "pipeline.cjs"),
+  });
   await runs.choose("input");
   const choices = { preset: "balanced", options: NO_OPTIONS, jobs: 1, replace: false } as const;
   const started = runs.start(choices);

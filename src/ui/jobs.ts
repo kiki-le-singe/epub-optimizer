@@ -9,6 +9,7 @@ import type { JobView } from "./job-view.js";
 import { MAX_BOOKS } from "./limits.js";
 import { pickOptions, type UiOptions } from "./options.js";
 import type { UiKey } from "./translations.js";
+import type { RunSettings } from "./process.js";
 import { runUiWorker, type UiMode, type UiResult, type UiWorker } from "./worker.js";
 
 /** Half of the temporary storage given to the Docker service; the rest is for the current book. */
@@ -49,7 +50,7 @@ export interface Upload {
   length: number;
   content: AsyncIterable<Buffer | string>;
 }
-export interface JobStoreOptions {
+export interface JobStoreOptions extends Pick<RunSettings, "imageConcurrency" | "onProcess"> {
   maxUpload: number;
   tempParent?: string;
   maxKeptBytes?: number;
@@ -362,6 +363,8 @@ export class JobStore {
         mode: job.mode,
         ...pickOptions(job),
         webp: job.webp || job.previous !== undefined,
+        imageConcurrency: this.options.imageConcurrency,
+        onProcess: this.options.onProcess,
         onStage: (stage) => {
           if (job.state === "running") job.stage = stage;
         },

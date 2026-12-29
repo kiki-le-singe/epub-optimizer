@@ -5,11 +5,13 @@ import {
   dialog,
   Menu,
   net,
+  powerSaveBlocker,
   session,
   shell,
   type MessageBoxOptions,
   type WebContents,
 } from "electron";
+import os from "node:os";
 import path from "node:path";
 import type { JobView } from "../src/ui/job-view.js";
 import type { FolderHost } from "../src/ui/folder.js";
@@ -34,6 +36,9 @@ const PORT = 48787;
 // Books stay on the disk of this computer: only the free space limits a series.
 const MAX_BOOK_BYTES = 2 * 1024 ** 3;
 const MAX_SERIES_BYTES = 8 * 1024 ** 3;
+
+// Faster without much more memory; more images at a time gain nothing.
+const imageConcurrency = Math.min(4, os.availableParallelism());
 
 const resources = process.resourcesPath;
 process.env.JAVA_HOME = path.join(resources, "java");
@@ -67,8 +72,22 @@ const folders: FolderHost = {
   },
 };
 
+/** A Mac left alone would fall asleep in the middle of a book. Its screen can still turn off. */
+let working = 0;
+let awake: number | undefined;
+function stayAwake(ended: Promise<unknown>): void {
+  if (working++ === 0) awake = powerSaveBlocker.start("prevent-app-suspension");
+  const finish = (): void => {
+    if (--working === 0) powerSaveBlocker.stop(awake!);
+  };
+  ended.then(finish, finish);
+}
+
 async function startServer(): Promise<typeof server> {
-  const options = { folders, maxUploadBytes: MAX_BOOK_BYTES, maxKeptBytes: MAX_SERIES_BYTES };
+  const options = {
+    ...{ folders, maxUploadBytes: MAX_BOOK_BYTES, maxKeptBytes: MAX_SERIES_BYTES },
+    ...{ imageConcurrency, onProcess: stayAwake },
+  };
   try {
     return await startLocalUi({ ...options, port: PORT });
   } catch (error) {

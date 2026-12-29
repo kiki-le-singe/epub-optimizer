@@ -1216,8 +1216,11 @@ it("optimizes a whole folder, asks before replacing results and details every bo
     }
     return folder;
   });
-  render(<App token="private-session" maxUpload={2 * 1024 ** 3} folders />);
+  render(<App token="private-session" maxUpload={2 * 1024 ** 3} imageConcurrency={4} folders />);
   expect(screen.getByText("Up to 20 books · 2 GiB maximum each")).toBeTruthy();
+  const images = () =>
+    screen.getByLabelText<HTMLInputElement>("Images processed at the same time").placeholder;
+  expect(images()).toBe("4");
   await choose(user);
   await user.click(screen.getByRole("button", { name: "Choose a folder" }));
   // The folder takes the place of the book.
@@ -1235,7 +1238,10 @@ it("optimizes a whole folder, asks before replacing results and details every bo
   const start = screen.getByRole("button", { name: "Optimize the whole folder" });
   await user.click(start);
   expect(await screen.findByText(/already contains files with the same names/)).toBeTruthy();
+  expect(images()).toBe("4");
   await user.selectOptions(screen.getByLabelText("Books processed at the same time"), "3");
+  // The books share the images, and so the memory.
+  expect(images()).toBe("1");
   await user.click(screen.getByRole("checkbox", { name: "Replace the existing results" }));
   await user.click(start);
   expect(await screen.findByText("Books processed: 1 of 3")).toBeTruthy();
