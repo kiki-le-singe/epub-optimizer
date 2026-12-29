@@ -63,6 +63,11 @@ adds a few things:
   Double-clicking a book still opens your usual reading application.
 - **Optimize a whole folder** with **Choose a folder**, as explained [below](#a-whole-folder), or
   [watch it](#watch-a-folder) to optimize each book that you add.
+- **Work faster on books full of images**: 4 images are processed at the same time, instead of 1 in
+  a browser. This needs more memory; **Images processed at the same time**, in the advanced
+  settings, changes it.
+- **Let it work**: the Mac does not fall asleep by itself while a book is processed. The screen can
+  still turn off. Closing the lid of a laptop, or choosing Sleep, still puts it to sleep.
 - **Save the result** where you want: the Downloads folder is suggested.
 - **Open larger books**: up to 2 GiB each, instead of 256 MiB in a browser.
 - **Close the window** to quit. The application asks first if a book or a folder is still being
@@ -83,6 +88,8 @@ original books never change.
 - **Replace the existing results** appears when files with these names are already there. Without
   it, nothing starts and nothing is replaced.
 - **Books processed at the same time** goes from 1 to 4. More is faster but needs more memory.
+  These books share the images processed at the same time: with 2 books, 2 images for each one,
+  unless you choose another number in the advanced settings.
 - The preset and all the settings of the page apply to every book. A book that fails does not stop
   the others: the list shows the reason. The maximum time of the advanced settings applies to each
   book, not to the whole folder.
@@ -97,7 +104,8 @@ Choose a folder, even an empty one, then **Watch** and **Start watching**. The a
 the books already there, then each EPUB that you add, one at a time, until you click **Stop**. Your
 original books never change.
 
-- The watch works while the application is open and the Mac is awake. It does not start again by
+- The watch works while the application is open and the Mac is awake. The Mac stays awake during a
+  book, but can fall asleep while the watch waits for the next one. It does not start again by
   itself: after a restart, choose the folder again. Books already optimized with the same settings
   are recognized and not processed twice.
 - **Results folder**: it must be outside the watched folder. The application suggests a new folder

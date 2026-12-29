@@ -19,6 +19,7 @@ import { KEPT_VERSIONS, MAX_FOLDER_JOBS, SETTLE_SECONDS } from "./limits.js";
 import { InvalidOption, isInRange, readOptions, readSwitch, type NumberRange } from "./options.js";
 import { resolveAuthorWorkflowConfig } from "../utils/author-workflow-config.js";
 import { uiHtml } from "./page.js";
+import type { RunSettings } from "./process.js";
 import type { runUiWorker, UiMode } from "./worker.js";
 
 const MAX_UPLOAD = 256 * 1024 * 1024;
@@ -99,8 +100,7 @@ export async function startLocalUi(
     worker?: typeof runUiWorker;
     /** Given by the desktop application only: a browser must not reach the folders. */
     folders?: FolderHost;
-    pipelinePath?: string;
-  } = {}
+  } & RunSettings = {}
 ): Promise<{ url: string; directory: string; close: () => Promise<void> }> {
   if (options.host !== undefined && !["127.0.0.1", "0.0.0.0"].includes(options.host))
     throw new Error("Unsupported local UI host.");
@@ -110,7 +110,7 @@ export async function startLocalUi(
   // Loaded for the desktop application only: browsers and Docker do not need the batch code.
   const folders =
     options.folders &&
-    new (await import("./folder.js")).FolderRuns(options.folders, store, options.pipelinePath);
+    new (await import("./folder.js")).FolderRuns(options.folders, store, options);
   const token = randomBytes(32).toString("hex");
   const assets =
     options.assetsDirectory ?? fileURLToPath(new URL("../../ui-assets/", import.meta.url));
@@ -123,7 +123,7 @@ export async function startLocalUi(
         `${sessionCookie(url)}=${token}; HttpOnly; SameSite=Strict; Path=/`
       );
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-      res.end(uiHtml(token, maxUpload, folders !== undefined));
+      res.end(uiHtml(token, maxUpload, options.imageConcurrency, folders !== undefined));
       return true;
     }
     const type = { "/app.js": "text/javascript", "/app.css": "text/css" }[url.pathname];

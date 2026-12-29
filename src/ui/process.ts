@@ -14,13 +14,23 @@ export interface PipelineProcess {
   stop: (reason: UiKey) => Promise<void>;
 }
 
+/** How this copy of the interface runs the command line. */
+export interface RunSettings {
+  pipelinePath?: string;
+  /** Images of a book processed at the same time, unless the user chooses; 1 by default. */
+  imageConcurrency?: number;
+  /** Receives the end of every process that starts. */
+  onProcess?: (ended: Promise<unknown>) => void;
+}
+
 /** Command-line arguments that apply the choices of the page to a book. */
 export function optimizationArguments(
   /** Private directory of the run, where the process starts. */
   directory: string,
-  options: { preset: Preset } & Partial<UiOptions>
+  options: { preset: Preset } & Partial<UiOptions>,
+  imageConcurrency = 1
 ): string[] {
-  const { authorConfig, concurrency = 1 } = options;
+  const { authorConfig, concurrency = imageConcurrency } = options;
   if (authorConfig !== undefined)
     writeFileSync(path.join(directory, AUTHOR_CONFIG_FILE), authorConfig, {
       flag: "wx",
@@ -43,6 +53,7 @@ export function startPipeline(options: {
   /** Marks the working files that the process writes beside its output. */
   runId?: string;
   pipelinePath?: string;
+  onProcess?: RunSettings["onProcess"];
   timeoutMs: number;
   killGraceMs?: number;
 }): PipelineProcess {
@@ -132,5 +143,6 @@ export function startPipeline(options: {
     if (stopping) await stopping;
     return { code, reason };
   });
+  options.onProcess?.(ended);
   return { ended, stop };
 }

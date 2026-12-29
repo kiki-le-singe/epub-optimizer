@@ -183,6 +183,11 @@ const lastResult = (app: Running): ReturnType<typeof lastJob> =>
     "the book was not processed",
     60
   );
+/** The application asks macOS not to fall asleep, as "pmset" lists it. */
+const keepsAwake = (app: Running): boolean =>
+  spawnSync("pmset", ["-g", "assertions"], { encoding: "utf8" })
+    .stdout.split("\n")
+    .some((line) => line.includes(`pid ${app.child.pid}(`) && line.includes("IdleSleep"));
 const quit = (app: Running): Promise<void> =>
   app.main.run<void>(
     `(() => { const { app } = require("electron"); setTimeout(() => app.quit(), 50); })()`
@@ -259,6 +264,11 @@ async function checkBook(): Promise<void> {
 async function checkAdvancedSettings(): Promise<void> {
   const app = await start();
   await openFromFinder(app, [fontBook], "Polices.epub");
+  // Several images at a time, unlike the interface in a container.
+  assert.equal(
+    await app.page.run(`document.getElementById("concurrency").placeholder`),
+    String(Math.min(4, os.availableParallelism()))
+  );
   for (const id of ["fonts", "repair"])
     await app.page.run(`document.getElementById(${JSON.stringify(id)}).click()`);
   await click(app, "Optimiser mon EPUB");
@@ -476,6 +486,7 @@ async function checkWatch(): Promise<void> {
   await fs.copyFile(book, path.join(inbox, "Un.epub"));
   await fs.writeFile(path.join(inbox, "Abîmé.epub"), "not a book");
   await watchUntil(["Abîmé.epub failed", "Un.epub success"]);
+  await waitFor(async () => !keepsAwake(app), "the Mac cannot sleep while the watch waits");
   await click(app, "Ouvrir le dossier des résultats");
   assert.equal(
     await waitFor(() => app.main.run<string | undefined>("revealed.at(-1)"), "not shown"),
@@ -601,8 +612,10 @@ async function checkInterruption(): Promise<void> {
   const app = await start();
   await openFromFinder(app, [book], "Livre d’essai.epub");
   await app.main.run(`globalThis.answer = 0; undefined`);
+  assert.ok(!keepsAwake(app), "The Mac cannot sleep while nothing is processed.");
   await click(app, "Optimiser mon EPUB");
   await waitFor(async () => (await lastJob(app))?.state === "running", "the book did not start");
+  await waitFor(async () => keepsAwake(app), "the Mac can sleep in the middle of a book");
   await quit(app);
   await expectClosed(app);
   console.log("✓ stops cleanly in the middle of a book");

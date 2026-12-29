@@ -7,13 +7,12 @@ import type { PipelineReport } from "../utils/run-report.js";
 import type { BookChoices } from "./folder-types.js";
 import { createOwned, type JobStore } from "./jobs.js";
 import { DEFAULT_MINUTES } from "./options.js";
-import { optimizationArguments, startPipeline } from "./process.js";
+import { optimizationArguments, startPipeline, type RunSettings } from "./process.js";
 import type { UiKey } from "./translations.js";
 
 /** Where the command line runs, and what can stop it. */
-export interface RunContext {
+export interface RunContext extends RunSettings {
   store: JobStore;
-  pipelinePath?: string;
   signal: AbortSignal;
 }
 
@@ -42,7 +41,7 @@ async function readReport(file: string, startedAt: string): Promise<PipelineRepo
 
 /** Runs the command line in a private directory, until it ends or the user stops it. */
 export async function runCommand(
-  { store, pipelinePath, signal }: RunContext,
+  { store, pipelinePath, onProcess, signal }: RunContext,
   options: { args: (directory: string) => readonly string[]; minutes?: number; runId?: string }
 ): Promise<{ code: number | null; reason?: UiKey; directory: string }> {
   const owned = await createOwned(path.join(store.directory, "folder-"));
@@ -52,6 +51,7 @@ export async function runCommand(
       directory: owned.directory,
       runId: options.runId,
       pipelinePath,
+      onProcess,
       timeoutMs: (options.minutes ?? DEFAULT_MINUTES) * 60_000,
       args: options.args(owned.directory),
     });
@@ -81,7 +81,7 @@ export async function optimizeBook(
       ...["-i", target.input, "-o", target.output],
       ...["--report-json", target.reportJson!, "--report-html", target.reportHtml!],
       ...extra,
-      ...optimizationArguments(own, { ...options, preset }),
+      ...optimizationArguments(own, { ...options, preset }, context.imageConcurrency),
     ],
   });
   // A process that was killed could not clean its files.
