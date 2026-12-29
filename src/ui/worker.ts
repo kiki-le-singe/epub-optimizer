@@ -3,7 +3,7 @@ import { constants } from "node:fs";
 import path from "node:path";
 import type { Preset } from "../types.js";
 import { DEFAULT_MINUTES, optionArguments, type UiOptions } from "./options.js";
-import { optimizationArguments, startPipeline } from "./process.js";
+import { optimizationArguments, startPipeline, type RunSettings } from "./process.js";
 import type { TargetSizeReport } from "../utils/target-size.js";
 import type { UiKey } from "./translations.js";
 import { listImagePairs, type UiImagePair } from "./images.js";
@@ -414,10 +414,10 @@ export function runUiWorker(
     /** "inspect" runs the read-only doctor instead of optimizing. */
     mode?: UiMode;
     onStage: (name: string) => void;
-    pipelinePath?: string;
     timeoutMs?: number;
     killGraceMs?: number;
-  } & Partial<UiOptions>
+  } & RunSettings &
+    Partial<UiOptions>
 ): UiWorker {
   const inspect = options.mode === "inspect";
   const validate = options.mode === "validate";
@@ -425,6 +425,7 @@ export function runUiWorker(
   const { ended, stop } = startPipeline({
     directory: options.directory,
     pipelinePath: options.pipelinePath,
+    onProcess: options.onProcess,
     onStage: options.onStage,
     timeoutMs: options.timeoutMs ?? (minutes ?? DEFAULT_MINUTES) * 60_000,
     killGraceMs: options.killGraceMs,
@@ -438,7 +439,7 @@ export function runUiWorker(
         : [
             ...["-i", "input.epub", "-o", "optimized.epub"],
             ...["--report-json", "report.json", "--report-html", "report.html"],
-            ...optimizationArguments(options.directory, options),
+            ...optimizationArguments(options.directory, options, options.imageConcurrency),
           ],
   });
   const done = ended.then(async ({ code, reason }) => {

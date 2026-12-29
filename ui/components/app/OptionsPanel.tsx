@@ -38,6 +38,7 @@ export function OptionsPanel({
   busy,
   books,
   folder,
+  imageConcurrency,
   start,
   language,
   t,
@@ -53,6 +54,8 @@ export function OptionsPanel({
   books: number;
   /** What to do with the selected folder: it can only be optimized. */
   folder: FolderChoices["task"] | null;
+  /** Images of each book processed at the same time, unless the user chooses. */
+  imageConcurrency: number;
   start: (mode: Mode) => void;
   language: UiLanguage;
   t: Translate;
@@ -181,6 +184,7 @@ export function OptionsPanel({
         options={options}
         change={change}
         busy={busy}
+        imageConcurrency={imageConcurrency}
         language={language}
         t={t}
       />
