@@ -126,6 +126,34 @@ Original books, failed runs, and any file that the application does not recogniz
 stay in place. The rules are those of
 [`--storage` on the command line](WATCH.md#storage-inventory-and-controlled-purge).
 
+### Use it in the terminal
+
+The application also contains the complete [command line](CLI.md), with every option and nothing else
+to install. It is for those who like the terminal: the window needs none of this.
+
+1. In the **EPUB Optimizer** menu, choose **Terminal Command…**, then **Add**. macOS may ask for the
+   password of an administrator, because the command goes into `/usr/local/bin`, a protected folder
+   where the terminal looks for commands.
+2. Open a new terminal window and try it:
+
+   ```bash
+   epub-optimizer --help
+   epub-optimizer YourBook.epub
+   ```
+
+- The command works whether the application is open or not, and follows its new versions.
+- It uses the Java and EPUBCheck of the application. To use another EPUBCheck, set `EPUBCHECK_PATH`.
+- If you also installed EPUB Optimizer with npm, the terminal uses the first command it finds:
+  `which -a epub-optimizer` lists them in that order. The application never replaces a command that it
+  did not add.
+- Without an administrator password, use the full path of the command:
+
+  ```bash
+  "/Applications/EPUB Optimizer.app/Contents/Resources/bin/epub-optimizer" YourBook.epub
+  ```
+
+**Terminal Command…** in the same menu also removes the command.
+
 ## New versions
 
 The application does not update itself. When it starts, and at most once a day, it asks GitHub
@@ -141,7 +169,8 @@ address. Nothing else is sent. To turn it off, uncheck **Check at Startup** in t
 
 ## Remove it
 
-Quit the application and move it to the Trash. Its settings are in
+If you added the terminal command, first remove it with **Terminal Command…** in the
+**EPUB Optimizer** menu. Then quit the application and move it to the Trash. Its settings are in
 `~/Library/Application Support/EPUB Optimizer`, which you can remove too.
 
 ## Licenses

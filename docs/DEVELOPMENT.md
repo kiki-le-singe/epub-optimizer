@@ -154,7 +154,8 @@ Publishing a prerelease promotes its tested image to the version tag without cha
 
 `desktop/` contains the [macOS application](DESKTOP.md): an Electron window that starts the local
 interface server and shows its page. Electron also runs the command line for each book, so the
-application needs no separate Node.js. Its dependencies have their own lockfile, apart from the npm
+application needs no separate Node.js. `epub-optimizer.sh` gives the terminal the same command line.
+Its dependencies have their own lockfile, apart from the npm
 package and the Docker image.
 
 Building it needs a Mac, a JDK from [Eclipse Temurin 21](https://adoptium.net) and EPUBCheck. The
@@ -171,8 +172,9 @@ pnpm test:desktop
 
 `pnpm build:desktop --app-only` skips the installer, whose compression takes about a minute.
 `pnpm test:desktop` opens the application several times with a generated book: it selects a book
-sent by the Finder, optimizes it, saves it, and checks the questions before closing, the new version
-notice and the cleanup. Pass the path of another copy of the application to test that one. Windows
+sent by the Finder, optimizes it, saves it, and checks the questions before closing, folders, the new
+version notice, the terminal command and the cleanup. It adds this command to its own temporary folder,
+never to `/usr/local/bin`. Pass the path of another copy of the application to test that one. Windows
 appear on the screen during the test.
 
 The application is not signed with an Apple certificate; see

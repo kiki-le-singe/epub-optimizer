@@ -14,6 +14,7 @@ import path from "node:path";
 import type { JobView } from "../src/ui/job-view.js";
 import type { FolderHost } from "../src/ui/folder.js";
 import { startLocalUi } from "../src/ui/server.js";
+import { manageCommand } from "./command.js";
 import { OpenedBooks } from "./open-books.js";
 import { SavedResults } from "./results.js";
 import { fill, textsFor, type DesktopTexts } from "./texts.js";
@@ -183,6 +184,20 @@ async function checkForUpdates(asked: boolean): Promise<void> {
   await saveUpdateSettings(updateFile(), { ...(await readUpdateSettings(updateFile())), next });
 }
 
+/** Asks one thing at a time, even if the menu is used again. */
+let managingCommand = false;
+async function openCommand(): Promise<void> {
+  if (managingCommand) return;
+  managingCommand = true;
+  try {
+    await readLanguage();
+    const launcher = path.join(resources, "bin", "epub-optimizer");
+    await manageCommand({ launcher, installed: app.isInApplicationsFolder(), texts, ask });
+  } finally {
+    managingCommand = false;
+  }
+}
+
 async function setMenu(): Promise<void> {
   const { atStart } = await readUpdateSettings(updateFile());
   Menu.setApplicationMenu(
@@ -201,6 +216,7 @@ async function setMenu(): Promise<void> {
             click: ({ checked }) =>
               void saveUpdateSettings(updateFile(), { atStart: checked, next: 0 }),
           },
+          { id: "command", label: texts.command, click: () => void openCommand() },
           {
             label: texts.licenses,
             click: () => void shell.openPath(path.join(resources, "licenses")),
