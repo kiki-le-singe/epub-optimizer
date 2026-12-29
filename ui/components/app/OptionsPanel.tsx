@@ -4,7 +4,6 @@ import { Alert, AlertDescription } from "../ui/alert.js";
 import { Badge } from "../ui/badge.js";
 import { Button } from "../ui/button.js";
 import { Label } from "../ui/label.js";
-import { NativeSelect, NativeSelectOption } from "../ui/native-select.js";
 import { RadioGroup, RadioGroupItem } from "../ui/radio-group.js";
 import {
   allowedOptions,
@@ -14,10 +13,14 @@ import {
   TARGET_SIZES,
   type UiOptions,
 } from "../../../src/ui/options.js";
+import type { UiLanguage } from "../../../src/ui/translations.js";
 import type { Mode, Preset } from "../../lib/api.js";
 import type { Translate } from "../../lib/i18n.js";
 import { DEFAULT_PRESET } from "../../lib/preferences.js";
 import { cn } from "../../lib/utils.js";
+import { AdvancedOptions } from "./AdvancedOptions.js";
+import type { FolderChoices } from "./FolderSettings.js";
+import { OptionCheckbox, OptionNumberChoice } from "./OptionControls.js";
 import { PanelHeading } from "./PanelHeading.js";
 
 const presets = [
@@ -25,108 +28,6 @@ const presets = [
   ["lossless", "lossless", "losslessDescription"],
   ["author", "author", "authorDescription"],
 ] as const;
-
-function OptionCheckbox({
-  id,
-  label,
-  description,
-  checked,
-  disabled,
-  onChange,
-}: {
-  id: string;
-  label: string;
-  description: string;
-  checked: boolean;
-  disabled: boolean;
-  onChange: (checked: boolean) => void;
-}): ReactNode {
-  return (
-    <label
-      htmlFor={id}
-      className={cn(
-        "mt-2.5 flex cursor-pointer items-start gap-3 rounded-lg border p-3.5 transition-colors",
-        checked && "border-primary bg-accent",
-        disabled && "cursor-not-allowed opacity-60"
-      )}
-    >
-      <input
-        id={id}
-        type="checkbox"
-        className="mt-0.5 size-4 shrink-0 accent-[var(--primary-text)]"
-        checked={checked}
-        disabled={disabled}
-        aria-labelledby={id + "-label"}
-        aria-describedby={id + "-description"}
-        onChange={(event) => onChange(event.target.checked)}
-      />
-      <span>
-        <span id={id + "-label"} className="block text-xs font-semibold">
-          {label}
-        </span>
-        <span
-          id={id + "-description"}
-          className="mt-1 block text-[11px] leading-relaxed font-normal text-muted-foreground"
-        >
-          {description}
-        </span>
-      </span>
-    </label>
-  );
-}
-
-/** A list of numbers, after a first choice that sets no value. */
-function OptionSelect<T extends number>({
-  id,
-  label,
-  description,
-  choices,
-  choiceLabel,
-  value,
-  disabled,
-  onChange,
-}: {
-  id: string;
-  label: string;
-  description: string;
-  choices: readonly T[];
-  choiceLabel: (value: T | undefined) => string;
-  value: T | undefined;
-  disabled: boolean;
-  onChange: (value: T | undefined) => void;
-}): ReactNode {
-  return (
-    <div className={cn("mt-2.5 rounded-lg border p-3.5", disabled && "opacity-60")}>
-      <Label htmlFor={id} className="mb-2 block text-xs font-semibold">
-        {label}
-      </Label>
-      <NativeSelect
-        id={id}
-        size="sm"
-        className="text-xs"
-        aria-describedby={id + "-description"}
-        value={value ?? ""}
-        disabled={disabled}
-        onChange={(event) =>
-          onChange(choices.find((choice) => String(choice) === event.target.value))
-        }
-      >
-        <NativeSelectOption value="">{choiceLabel(undefined)}</NativeSelectOption>
-        {choices.map((choice) => (
-          <NativeSelectOption key={choice} value={choice}>
-            {choiceLabel(choice)}
-          </NativeSelectOption>
-        ))}
-      </NativeSelect>
-      <p
-        id={id + "-description"}
-        className="mt-2 text-[11px] leading-relaxed text-muted-foreground"
-      >
-        {description}
-      </p>
-    </div>
-  );
-}
 
 export function OptionsPanel({
   preset,
@@ -136,7 +37,10 @@ export function OptionsPanel({
   reset,
   busy,
   books,
+  folder,
+  imageConcurrency,
   start,
+  language,
   t,
 }: {
   preset: Preset;
@@ -148,7 +52,12 @@ export function OptionsPanel({
   busy: boolean;
   /** Number of selected books; the options apply to all of them. */
   books: number;
+  /** What to do with the selected folder: it can only be optimized. */
+  folder: FolderChoices["task"] | null;
+  /** Images of each book processed at the same time, unless the user chooses. */
+  imageConcurrency: number;
   start: (mode: Mode) => void;
+  language: UiLanguage;
   t: Translate;
 }): ReactNode {
   const allowed = (name: keyof UiOptions) => isAllowed(name, preset);
@@ -193,8 +102,12 @@ export function OptionsPanel({
         ))}
       </RadioGroup>
       {allowed("imageSize") && (
-        <OptionSelect
+        <OptionNumberChoice
           id="image-size"
+          name="imageSize"
+          other={1000}
+          otherLabel={t("otherValue")}
+          invalid={t("imageSizeInvalid")}
           label={t("imageSizeOption")}
           description={t("imageSizeDescription")}
           choices={IMAGE_SIZES}
@@ -213,8 +126,12 @@ export function OptionsPanel({
         />
       )}
       {allowed("targetSize") && (
-        <OptionSelect
+        <OptionNumberChoice
           id="target-size"
+          name="targetSize"
+          other={20}
+          otherLabel={t("otherValue")}
+          invalid={t("targetSizeInvalid")}
           label={t("targetSizeOption")}
           description={t("targetSizeDescription")}
           choices={TARGET_SIZES}
@@ -262,6 +179,15 @@ export function OptionsPanel({
         disabled={busy}
         onChange={(cover) => change({ cover })}
       />
+      <AdvancedOptions
+        preset={preset}
+        options={options}
+        change={change}
+        busy={busy}
+        imageConcurrency={imageConcurrency}
+        language={language}
+        t={t}
+      />
       {preset === "author" && (
         <Alert className="mt-3 border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200">
           <AlertDescription className="text-xs">{t("authorNote")}</AlertDescription>
@@ -288,13 +214,19 @@ export function OptionsPanel({
       <Button
         id="start"
         className="mt-5 h-11 w-full justify-between"
-        disabled={busy || !books}
+        disabled={busy || !(books || folder)}
         type="submit"
       >
-        {books > 1 ? t("startSeveral", { count: books }) : t("start")}
+        {folder
+          ? t(folder === "watch" ? "watchStart" : "folderStart")
+          : books > 1
+            ? t("startSeveral", { count: books })
+            : t("start")}
         <ArrowRight aria-hidden="true" />
       </Button>
-      <p className="mt-2 text-center text-[10px] text-muted-foreground">{t("strictNote")}</p>
+      <p className="mt-2 text-center text-[10px] text-muted-foreground">
+        {t(options.warnings ? "warningsNote" : "strictNote")}
+      </p>
       <Button
         id="inspect"
         type="button"

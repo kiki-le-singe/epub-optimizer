@@ -6,7 +6,8 @@
 
 A Node.js utility to optimize EPUB files by compressing HTML, CSS, images and recompressing the archive. This tool can significantly reduce EPUB file sizes while maintaining compatibility with e-readers and ensuring EPUB specification compliance.
 
-Use it from the command line or from a [local interface](#local-graphical-interface) in your browser:
+Use it from the command line, from a [local interface](#local-graphical-interface) in your browser,
+or as a [macOS application](#macos-application):
 
 ![EPUB Optimizer local interface: drop your EPUBs and choose a preset](assets/epub-optimizer-ui.png)
 
@@ -59,6 +60,7 @@ process. Memory depends mainly on image dimensions and
 ## Table of Contents
 
 - [Quick Start](#quick-start)
+- [macOS Application](#macos-application)
 - [Local Graphical Interface](#local-graphical-interface)
 - [Features](#features)
 - [About This Project](#about-this-project)
@@ -80,14 +82,14 @@ process. Memory depends mainly on image dimensions and
 
 ```bash
 docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD:/epub-files" \
-  boopykiki/epub-optimizer:3.32.0 \
+  boopykiki/epub-optimizer:3.33.0 \
   -i YourBook.epub -o YourBook-optimized.epub --strict --clean
 ```
 
 This command uses a macOS/Linux shell and runs with your host UID/GID so the output folder stays writable.
 The image ships Node.js, Java, and EPUBCheck pre-installed and supports amd64 and arm64 (Apple Silicon).
 It is published on [Docker Hub](https://hub.docker.com/r/boopykiki/epub-optimizer)
-and GHCR (`ghcr.io/kiki-le-singe/epub-optimizer:3.32.0`). Both registries serve the
+and GHCR (`ghcr.io/kiki-le-singe/epub-optimizer:3.33.0`). Both registries serve the
 same tested release digest. No npm, Java or EPUBCheck installation is needed on
 the host when using Docker. For a background drop folder, see [Docker / NAS setup](docs/NAS.md).
 
@@ -129,14 +131,27 @@ docker compose run --rm optimizer \
   -i YourBook.epub -o YourBook-optimized.epub --preset author
 ```
 
+## macOS Application
+
+**[Download EPUB Optimizer for Mac](https://github.com/kiki-le-singe/epub-optimizer/releases/latest/download/EPUB-Optimizer-mac-arm64.dmg)**
+(about 200 MB), open the file and drag the application onto **Applications**. Java and EPUBCheck are
+included; no terminal, Docker or Node.js is needed. It also offers the
+[`epub-optimizer` command](docs/DESKTOP.md#use-it-in-the-terminal) to those who want it.
+
+This early version is available from version 3.34.0, for Macs with an Apple chip (M1 or later) and
+macOS 13 or later. macOS blocks its first start because the project has no paid Apple membership:
+[the application guide](docs/DESKTOP.md) shows how to allow it.
+
 ## Local Graphical Interface
 
 The local browser interface supports one or several EPUBs, three presets, progress,
 cancellation, strict EPUBCheck validation, and EPUB/HTML/JSON downloads. It can also
-analyze a book without changing it (what takes up space, optimization hints and accessibility checks),
-aim for a maximum file size, and optionally convert images to WebP or to black and
-white. It offers French, English, Italian, Spanish and German, with light, dark and
-system themes.
+analyze a book without changing it (what takes up space, optimization hints and
+accessibility checks), aim for a maximum file size, and optionally convert images to
+WebP or to black and white. From version 3.34.0, its [advanced
+settings](docs/LOCAL-UI.md#advanced-settings) cover image quality, fonts, repairs and
+time limits. It offers French, English, Italian, Spanish and German, with light, dark
+and system themes.
 Your browser remembers the language, the theme, the preset and the options; the language
 choice does not change the book's language.
 
@@ -413,6 +428,7 @@ Applicable CLI options override preset defaults. For example, `--preset balanced
 | [Doctor mode and reports](docs/REPORTS.md)          | Inspecting a book without changing it, accessibility checks, JSON and HTML reports, profiling                  |
 | [Batch, watched folders and storage](docs/WATCH.md) | Whole directories, the background watcher (native or Docker Compose), lock recovery, purging stored results    |
 | [Docker](docs/DOCKER.md)                            | Published images, Compose usage, permissions and Docker troubleshooting                                        |
+| [macOS application](docs/DESKTOP.md)                | Installing the application, allowing its first start, new versions and removal                                 |
 | [Local interface](docs/LOCAL-UI.md)                 | The browser interface: requirements, limits, analysis and shutdown                                             |
 | [Docker / NAS setup](docs/NAS.md)                   | Step-by-step watched-folder installation on a NAS                                                              |
 | [Development](docs/DEVELOPMENT.md)                  | Project structure, build, tests, validation and customization                                                  |

@@ -1,3 +1,7 @@
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+
 export interface ImageRecord {
   schema: 1;
   version: string;
@@ -47,6 +51,21 @@ export function validateRecord(
     throw new Error("Both tested AMD64 and ARM64 image digests are required.");
   }
   Object.values(record.platforms).forEach(assertDigest);
+}
+
+/** Path of the macOS installer that was tested for this exact commit. */
+export function testedInstaller(directory: string, sha: string): string {
+  const record = JSON.parse(fs.readFileSync(path.join(directory, "desktop.json"), "utf8")) as {
+    sha: string;
+    file: string;
+    sha256: string;
+  };
+  if (record.sha !== sha || !/^EPUB-Optimizer-mac-(arm64|x64)\.dmg$/.test(record.file))
+    throw new Error("The tested macOS installer does not match this commit.");
+  const installer = path.join(directory, record.file);
+  const actual = createHash("sha256").update(fs.readFileSync(installer)).digest("hex");
+  if (actual !== record.sha256) throw new Error("The macOS installer changed after it was tested.");
+  return installer;
 }
 
 export function parseRemoteTag(status: number | null, stdout: string): string | undefined {

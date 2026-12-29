@@ -13,9 +13,13 @@ import {
   sessionCookie,
   setSecurityHeaders,
 } from "./http.js";
+import type { FolderHost } from "./folder.js";
 import { describeJob, JobStore, type Upload } from "./jobs.js";
-import { InvalidOption, readOptions, readSwitch } from "./options.js";
+import { KEPT_VERSIONS, MAX_FOLDER_JOBS, SETTLE_SECONDS } from "./limits.js";
+import { InvalidOption, isInRange, readOptions, readSwitch, type NumberRange } from "./options.js";
+import { resolveAuthorWorkflowConfig } from "../utils/author-workflow-config.js";
 import { uiHtml } from "./page.js";
+import type { RunSettings } from "./process.js";
 import type { runUiWorker, UiMode } from "./worker.js";
 
 const MAX_UPLOAD = 256 * 1024 * 1024;
@@ -32,12 +36,36 @@ function readUploadQuery(
   const mode = query.get("mode") ?? "optimize";
   if (!MODES.includes(mode) || query.getAll("mode").length > 1)
     throw new HttpError(400, "unknownMode");
+  const options = readOptions(query, preset as Preset, mode === "optimize");
+  if (options.authorConfig !== undefined)
+    try {
+      resolveAuthorWorkflowConfig(JSON.parse(options.authorConfig));
+    } catch {
+      throw new HttpError(400, "authorConfigInvalid");
+    }
   return {
     preset: preset as Preset,
     mode: mode as UiMode,
-    options: readOptions(query, preset as Preset, mode === "optimize"),
+    options,
     keep: readSwitch(query, "keep"),
   };
+}
+
+/** The preset and options that a folder applies to all its books. */
+function readBookChoices(query: URLSearchParams): Pick<Upload, "preset" | "options"> {
+  const { preset, mode, options } = readUploadQuery(query);
+  if (mode !== "optimize") throw new HttpError(400, "unknownMode");
+  return { preset, options };
+}
+
+function readNumber(
+  query: URLSearchParams,
+  name: string,
+  range: NumberRange & { usual: number }
+): number {
+  const value = Number(query.get(name) ?? range.usual);
+  if (!isInRange(range, value)) throw new HttpError(400, "invalidOption");
+  return value;
 }
 
 /** Reads the name and size of an uploaded book before its content. */
@@ -70,13 +98,19 @@ export async function startLocalUi(
     maxUploadBytes?: number;
     maxKeptBytes?: number;
     worker?: typeof runUiWorker;
-  } = {}
+    /** Given by the desktop application only: a browser must not reach the folders. */
+    folders?: FolderHost;
+  } & RunSettings = {}
 ): Promise<{ url: string; directory: string; close: () => Promise<void> }> {
   if (options.host !== undefined && !["127.0.0.1", "0.0.0.0"].includes(options.host))
     throw new Error("Unsupported local UI host.");
   const maxUpload = options.maxUploadBytes ?? MAX_UPLOAD;
   if (!Number.isSafeInteger(maxUpload) || maxUpload <= 0) throw new Error("Invalid upload limit.");
   const store = await JobStore.create({ ...options, maxUpload });
+  // Loaded for the desktop application only: browsers and Docker do not need the batch code.
+  const folders =
+    options.folders &&
+    new (await import("./folder.js")).FolderRuns(options.folders, store, options);
   const token = randomBytes(32).toString("hex");
   const assets =
     options.assetsDirectory ?? fileURLToPath(new URL("../../ui-assets/", import.meta.url));
@@ -89,7 +123,7 @@ export async function startLocalUi(
         `${sessionCookie(url)}=${token}; HttpOnly; SameSite=Strict; Path=/`
       );
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-      res.end(uiHtml(token, maxUpload));
+      res.end(uiHtml(token, maxUpload, options.imageConcurrency, folders !== undefined));
       return true;
     }
     const type = { "/app.js": "text/javascript", "/app.css": "text/css" }[url.pathname];
@@ -107,6 +141,65 @@ export async function startLocalUi(
     sendJson(res, 202, describeJob(await store.add({ ...choices, ...book, content })));
   };
 
+  /** Requests about the folder of the desktop application; unknown elsewhere. */
+  const handleFolder = async (
+    req: IncomingMessage,
+    res: ServerResponse,
+    url: URL
+  ): Promise<void> => {
+    if (!folders) throw new HttpError(404, "notFound");
+    const action = url.pathname.slice("/api/folder".length);
+    if (req.method !== (action ? "POST" : "GET")) throw new HttpError(405, "methodNotAllowed");
+    switch (action) {
+      case "":
+        break;
+      case "/input":
+      case "/output":
+      case "/watch-output":
+        await folders.choose(
+          action === "/input" ? "input" : action === "/output" ? "output" : "watch"
+        );
+        break;
+      case "/start": {
+        const jobs = Number(url.searchParams.get("jobs") ?? 1);
+        if (!Number.isInteger(jobs) || jobs < 1 || jobs > MAX_FOLDER_JOBS)
+          throw new HttpError(400, "invalidOption");
+        const replace = readSwitch(url.searchParams, "replace");
+        await folders.start({ ...readBookChoices(url.searchParams), jobs, replace });
+        break;
+      }
+      case "/watch": {
+        const settle = readNumber(url.searchParams, "settle", SETTLE_SECONDS);
+        await folders.watch({ ...readBookChoices(url.searchParams), settle });
+        break;
+      }
+      case "/versions":
+        await folders.findVersions(readNumber(url.searchParams, "keep", KEPT_VERSIONS));
+        break;
+      case "/versions/remove":
+        await folders.removeVersions();
+        break;
+      case "/unlock":
+        await folders.unlock();
+        break;
+      case "/cancel":
+        await folders.cancel();
+        break;
+      case "/reveal":
+        await folders.reveal("output");
+        break;
+      case "/watch/reveal":
+        await folders.reveal("watch", url.searchParams.get("book") ?? undefined);
+        break;
+      case "/forget":
+        folders.forget();
+        break;
+      default:
+        throw new HttpError(404, "notFound");
+    }
+    sendJson(res, 200, folders.view());
+  };
+
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     setSecurityHeaders(res);
     const url = localAddress(req);
@@ -119,6 +212,7 @@ export async function startLocalUi(
     if (url.pathname === "/api/jobs" && reading)
       return sendJson(res, 200, store.all().map(describeJob));
     if (url.pathname === "/api/jobs" && posting) return upload(req, res, url.searchParams);
+    if (/^\/api\/folder(\/|$)/.test(url.pathname)) return handleFolder(req, res, url);
     const allow = (allowed: boolean) => {
       if (!allowed) throw new HttpError(405, "methodNotAllowed");
     };
@@ -195,7 +289,7 @@ export async function startLocalUi(
         store.close();
         const stopped = new Promise<void>((resolve) => server.close(() => resolve()));
         server.closeAllConnections();
-        await store.stopAll();
+        await Promise.all([store.stopAll(), folders?.close()]);
         await Promise.allSettled([...requests]);
         await stopped;
         await store.removeAll();

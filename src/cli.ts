@@ -1,6 +1,5 @@
 import { readCliConfig, protectCliConfig } from "./utils/cli-config.js";
 import yargs from "yargs/yargs";
-import { hideBin } from "yargs/helpers";
 import config from "./utils/config.js";
 import type { Args } from "./types.js";
 import fs from "fs-extra";
@@ -76,7 +75,7 @@ function resolveBookPaths(
 async function parseArguments(): Promise<Args> {
   let bookPaths: BookPaths | undefined;
   let tempChosen = false;
-  const parsed = await yargs(hideBin(process.argv))
+  const parsed = await yargs(process.argv.slice(2))
     .parserConfiguration({ "parse-positional-numbers": false })
     .config(
       "config",
@@ -331,7 +330,7 @@ async function parseArguments(): Promise<Args> {
         if (argv[key] !== undefined && !argv[key]?.trim())
           throw new Error(`--${key} requires a non-empty path.`);
       }
-      const argvValues = hideBin(process.argv);
+      const argvValues = process.argv.slice(2);
       const separator = argvValues.indexOf("--");
       // Anything after a bare "--" is a file name, even when it starts with a dash.
       const explicit = separator < 0 ? argvValues : argvValues.slice(0, separator);

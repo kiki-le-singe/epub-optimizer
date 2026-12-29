@@ -4,8 +4,14 @@ import os from "node:os";
 import path from "node:path";
 // @ts-expect-error Native Node TypeScript requires the source extension.
 import * as releaseHelpers from "./release-helpers.ts";
-const { assertDigest, assertVersion, parseRemoteTag, stableVersionAtLeast, validateRecord } =
-  releaseHelpers;
+const {
+  assertDigest,
+  assertVersion,
+  parseRemoteTag,
+  stableVersionAtLeast,
+  testedInstaller,
+  validateRecord,
+} = releaseHelpers;
 import type { ImageRecord } from "./release-helpers.js";
 // @ts-expect-error Native Node TypeScript requires the source extension.
 import { mergeCheckedPullRequest, prepareBranch, repository } from "./release-pr.ts";
@@ -21,11 +27,11 @@ interface Release {
   html_url: string;
 }
 
-function run(command: string, args: string[], input?: string): string {
+function run(command: string, args: string[], input?: string, timeout = 120_000): string {
   const result = spawnSync(command, args, {
     encoding: "utf8",
     input,
-    timeout: 120_000,
+    timeout,
     maxBuffer: 16 * 1024 * 1024,
   });
   if (result.status !== 0)
@@ -255,6 +261,8 @@ async function main(): Promise<void> {
     assertDigest(item.digest);
     platforms[arch] = item.digest;
   }
+  // Checked before anything is pushed, tagged or created.
+  const installer = testedInstaller("desktop-installer", sha);
   const candidate = `${image}:candidate-${sha}-${process.env.GITHUB_RUN_ID}-index`;
   run("docker", [
     "buildx",
@@ -298,6 +306,9 @@ async function main(): Promise<void> {
       prerelease,
     });
   }
+  // The image record comes last: a retry without it uploads the installer again.
+  const upload = ["release", "upload", tag, installer, "--clobber", "--repo", repo!];
+  run("gh", upload, undefined, 900_000);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "epub-release-"));
   try {
     const filename = path.join(dir, "release-image.json");

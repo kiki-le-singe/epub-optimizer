@@ -15,6 +15,20 @@ describe("CLI options", () => {
     process.argv.push("--no-overwrite");
     expect((await parseArguments()).overwrite).toBe(false);
   });
+  it("reads the same options when the desktop application runs the command line", async () => {
+    // yargs skips one argument less there, and took the script itself for a second book.
+    const versions = Object.getOwnPropertyDescriptor(process, "versions")!;
+    Object.defineProperty(process, "versions", {
+      ...versions,
+      value: { ...process.versions, electron: "45.8.2" },
+    });
+    try {
+      process.argv = ["EPUB Optimizer", "/app/dist/src/pipeline.js", "-i", "input.epub", "--clean"];
+      expect(await parseArguments()).toMatchObject({ input: "input.epub", clean: true });
+    } finally {
+      Object.defineProperty(process, "versions", versions);
+    }
+  });
   it("uses distinct temporary paths for independent default invocations", async () => {
     process.argv = ["node", "epub-optimizer"];
     const first = await parseArguments();

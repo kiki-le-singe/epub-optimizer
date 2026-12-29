@@ -4,7 +4,11 @@ import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import type { Stats } from "node:fs";
-import { acquireKernelWatchLock, clearRecoverableWatchRecord } from "./utils/watch-lock.js";
+import {
+  acquireKernelWatchLock,
+  clearRecoverableWatchRecord,
+  WATCH_LOCK,
+} from "./utils/watch-lock.js";
 import { refreshWatchSummary } from "./utils/watch-summary.js";
 
 const JOB = /^[a-zA-Z0-9_-]+-[a-f0-9]{16}-([a-f0-9]{64})-[a-f0-9]{16}$/;
@@ -14,7 +18,12 @@ const FILES = new Set([
   "report.json",
   "report.html",
   "watch-status.json",
+  // Written by the macOS Finder in the folders that it shows.
+  ".DS_Store",
 ]);
+/** macOS adds "._" companions to files on external drives; they go away with their file. */
+const isKnownFile = (name: string): boolean =>
+  FILES.has(name.startsWith("._") ? name.slice(2) : name);
 export interface StorageRevision {
   job: string;
   input: string;
@@ -96,7 +105,7 @@ async function inspectRevision(root: string, job: string): Promise<StorageRevisi
     !names.includes("optimized.epub") ||
     !names.includes("completed.json") ||
     !names.includes("report.json") ||
-    names.some((name) => !FILES.has(name))
+    names.some((name) => !isKnownFile(name))
   )
     throw new Error("Incomplete revision or unrecognized files preserved");
   const parts: string[] = [identity(owner)];
@@ -235,7 +244,7 @@ export async function applyStoragePlan(
   const directory = saved.directory;
   await assertOwner(directory, saved.identity);
   const kernel = await acquireKernelWatchLock(directory),
-    lockPath = path.join(directory, ".epub-watch.lock");
+    lockPath = path.join(directory, WATCH_LOCK);
   let lock;
   try {
     if (kernel) await clearRecoverableWatchRecord(lockPath, kernel.identity);
@@ -276,7 +285,7 @@ export async function applyStoragePlan(
       try {
         for (const name of names) {
           const stat = await fs.lstat(path.join(quarantine, name));
-          if (!FILES.has(name) || !stat.isFile() || stat.nlink !== 1)
+          if (!isKnownFile(name) || !stat.isFile() || stat.nlink !== 1)
             throw new Error("Changed quarantine resource preserved");
         }
       } catch (error) {
@@ -285,13 +294,19 @@ export async function applyStoragePlan(
         throw error;
       }
       for (const name of names) {
-        if (!FILES.has(name)) throw new Error("Unexpected quarantine file preserved");
+        if (!isKnownFile(name)) throw new Error("Unexpected quarantine file preserved");
         await assertOwner(quarantine, identity(before));
         const target = path.join(quarantine, name),
-          stat = await fs.lstat(target);
-        if (!stat.isFile() || stat.nlink !== 1)
-          throw new Error("Changed quarantine resource preserved");
-        await fs.unlink(target);
+          companion = name.startsWith("._");
+        try {
+          const stat = await fs.lstat(target);
+          if (!stat.isFile() || stat.nlink !== 1)
+            throw new Error("Changed quarantine resource preserved");
+          await fs.unlink(target);
+        } catch (error) {
+          // The system removes a companion with its file, and the reverse never happens.
+          if (!companion || (error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        }
       }
       await fs.rmdir(quarantine);
       removed.push(item.job);

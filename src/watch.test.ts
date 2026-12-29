@@ -132,6 +132,54 @@ describe("watched folder", () => {
       await running;
     }
   });
+  it("tells what happens to each book, and runs it another way when asked", async () => {
+    await add("a.epub");
+    await add("b.epub", "broken");
+    await add("._a.epub", "companion of an external drive");
+    const seen: string[] = [];
+    const interrupted: string[] = [];
+    const watch = async (settings: Record<string, unknown>, done: number) => {
+      seen.length = 0;
+      const c = controller();
+      const running = runWatch(args, {
+        signal: c.signal,
+        pollIntervalMs: 5,
+        settings,
+        onBook: ({ name, state, directory, bytes, error }) =>
+          seen.push(
+            [name, state, directory ? "directory" : "", bytes, error].filter(Boolean).join(" ")
+          ),
+        runBook: async ({ input, output }) => {
+          const text = await fs.readFile(input, "utf8");
+          if (text === "broken") throw new Error("Not a book");
+          if (settings.interrupt) {
+            interrupted.push(output);
+            return false;
+          }
+          return fs.writeFile(output, "validated");
+        },
+      });
+      void running.catch(() => undefined);
+      await vi.waitFor(() => expect(seen).toHaveLength(done), { timeout: 3000, interval: 5 });
+      c.abort();
+      return running;
+    };
+    expect(await watch({ interrupt: true }, 4)).toMatchObject({ succeeded: 0, failed: 1 });
+    expect(seen).toEqual([
+      ...["a.epub running directory 8", "a.epub interrupted 8"],
+      ...["b.epub running directory 6", "b.epub failed directory 6 Not a book"],
+    ]);
+    // Nothing remains of an interrupted book.
+    expect(await fs.pathExists(path.dirname(interrupted[0]!))).toBe(false);
+    expect(runOptimization).not.toHaveBeenCalled();
+
+    expect(await watch({ quality: 80 }, 4)).toMatchObject({ succeeded: 1, failed: 1 });
+    expect(seen[1]).toBe("a.epub success directory 8");
+    expect(await watch({ quality: 80 }, 3)).toMatchObject({ skipped: 1, failed: 1 });
+    expect(seen[0]).toBe("a.epub known directory 8");
+    // Other settings make another version.
+    expect(await watch({ quality: 60 }, 4)).toMatchObject({ succeeded: 1, failed: 1 });
+  });
   it("recognizes completed books after restart and processes new content without replacing old outputs", async () => {
     // The settling interval alone exceeds the old 120 ms session cutoff.
     args.watchSettleMs = 150;

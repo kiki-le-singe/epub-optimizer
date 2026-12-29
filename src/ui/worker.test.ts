@@ -413,6 +413,35 @@ it("passes WebP conversion to the optimizer only when asked, never to the doctor
   expect(await args({ grayscale: true, mode: "validate" })).not.toContain("--grayscale");
 });
 
+it("makes the desktop application run the worker as Node.js, and nothing else", async () => {
+  const mode = async () => {
+    const { dir } = await fixture();
+    const script = path.join(dir, "fixture.cjs");
+    await fs.writeFile(
+      script,
+      "require('node:fs').writeFileSync('mode.txt',process.env.ELECTRON_RUN_AS_NODE??'none');"
+    );
+    await runUiWorker({
+      directory: dir,
+      preset: "balanced",
+      onStage: () => {},
+      pipelinePath: script,
+    }).done;
+    return fs.readFile(path.join(dir, "mode.txt"), "utf8");
+  };
+  expect(await mode()).toBe("none");
+  const versions = Object.getOwnPropertyDescriptor(process, "versions")!;
+  Object.defineProperty(process, "versions", {
+    ...versions,
+    value: { ...process.versions, electron: "45.8.2" },
+  });
+  try {
+    expect(await mode()).toBe("1");
+  } finally {
+    Object.defineProperty(process, "versions", versions);
+  }
+});
+
 it("passes the cover and PNG options to the optimizer only when asked", async () => {
   const args = async (options: {
     cover?: boolean;
@@ -461,6 +490,63 @@ it("passes the cover and PNG options to the optimizer only when asked", async ()
   ]);
 });
 
+it("applies the advanced settings, and writes the author configuration beside the book", async () => {
+  const { dir } = await fixture();
+  const script = path.join(dir, "args.cjs");
+  await fs.writeFile(
+    script,
+    `require('node:fs').writeFileSync('args.json',JSON.stringify(process.argv.slice(2)));`
+  );
+  const run = async (options: Partial<Parameters<typeof runUiWorker>[0]>) => {
+    const worker = runUiWorker({
+      directory: dir,
+      preset: "author",
+      onStage: vi.fn(),
+      pipelinePath: script,
+      ...options,
+    });
+    await worker.done;
+    return JSON.parse(await fs.readFile(path.join(dir, "args.json"), "utf8")) as string[];
+  };
+  const after = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
+  const plain = await run({});
+  expect(plain).toContain("--strict");
+  expect(after(plain, "--image-concurrency")).toBe("1");
+  expect(plain).not.toContain("--validation-timeout");
+  const onProcess = vi.fn();
+  expect(after(await run({ imageConcurrency: 3, onProcess }), "--image-concurrency")).toBe("3");
+  expect(onProcess).toHaveBeenCalledOnce();
+
+  const authorConfig = '{"summaryHref":"sommaire.xhtml"}';
+  const chosen = { concurrency: 4, minutes: 60, warnings: true, authorConfig };
+  const args = await run(chosen);
+  expect(args).not.toContain("--strict");
+  expect(args.filter((arg) => arg === "--image-concurrency")).toHaveLength(1);
+  expect(after(args, "--image-concurrency")).toBe("4");
+  expect(after(args, "--validation-timeout")).toBe("3600000");
+  expect(await fs.readFile(path.join(dir, after(args, "--author-config")!), "utf8")).toBe(
+    authorConfig
+  );
+  // An EPUBCheck check only follows the time limit.
+  const check = await run({ ...chosen, mode: "validate" });
+  expect(after(check, "--validation-timeout")).toBe("3600000");
+  expect(check).not.toContain("--author-config");
+  expect(check).not.toContain("--image-concurrency");
+});
+it("accepts EPUBCheck warnings on request only, and never errors", async () => {
+  const { dir, report } = await fixture();
+  const read = async (totals: object) => {
+    const validation = { ...report.validation, totals: { ...report.validation.totals, ...totals } };
+    await fs.writeFile(path.join(dir, "report.json"), JSON.stringify({ ...report, validation }));
+    return readUiReport(dir, 0, true);
+  };
+  const accepted = await read({ warnings: 2 });
+  expect(accepted.success).toBe(true);
+  expect(accepted.summary?.warnings).toBe(2);
+  expect((await readUiReport(dir, 0)).success).toBe(false);
+  for (const totals of [{ errors: 1 }, { fatals: 1 }, { warnings: -1 }, { warnings: "2" }])
+    expect((await read(totals)).success).toBe(false);
+});
 it("reduces a validation-only report to EPUBCheck totals and the checked size", async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "epub-ui-worker-test-"));
   roots.push(dir);

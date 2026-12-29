@@ -10,6 +10,7 @@ for automated agents are in [AGENTS.md](../AGENTS.md); releases are in
 epub-optimizer/
 ├── .github/workflows/
 │   ├── ci.yml                 # Audit, shared quality/Docker checks, and Required CI gate
+│   ├── desktop-check.yml      # macOS application: build, installer and user journey
 │   ├── docker-check.yml       # Shared native AMD64/ARM64 Docker E2E and image scans
 │   ├── epubcheck-watch.yml    # Weekly check for new EPUBCheck releases (opens an issue)
 │   ├── npm-publish.yml        # Stage a verified release on npm for maintainer approval
@@ -21,7 +22,8 @@ epub-optimizer/
 ├── compose.yaml            # Recommended cross-platform Docker interface
 ├── Dockerfile              # Multi-stage production container image
 ├── docker-entrypoint.sh    # Docker defaults and CLI entrypoint
-├── docs/                   # Guides: CLI, reports, watch, Docker, interface, NAS, development, releases
+├── desktop/                # macOS application: Electron window, build script and test
+├── docs/                   # Guides: CLI, reports, watch, Docker, interface, macOS application, NAS, development, releases
 ├── dist/                   # Compiled JavaScript (production code)
 ├── package.json            # Package configuration
 ├── README.md               # Overview, quick start and links to the guides
@@ -147,6 +149,36 @@ CI validates Node 22 and 24, coverage, formatting, EPUBCheck and Docker workflow
 The production dependency audit is required by every CI and release run, including
 release retries; it also runs weekly and can be started manually.
 Publishing a prerelease promotes its tested image to the version tag without changing `latest`.
+
+### macOS Application
+
+`desktop/` contains the [macOS application](DESKTOP.md): an Electron window that starts the local
+interface server and shows its page. Electron also runs the command line for each book, so the
+application needs no separate Node.js. `epub-optimizer.sh` gives the terminal the same command line.
+Its dependencies have their own lockfile, apart from the npm
+package and the Docker image.
+
+Building it needs a Mac, a JDK from [Eclipse Temurin 21](https://adoptium.net) and EPUBCheck. The
+result is for the kind of Mac that builds it; only Apple chips are tested.
+
+```bash
+pnpm install --frozen-lockfile
+pnpm --dir desktop install --frozen-lockfile --ignore-workspace
+bash scripts/install-epubcheck.sh epubcheck
+pnpm build
+JAVA_HOME=/path/to/temurin-21/Contents/Home pnpm build:desktop
+pnpm test:desktop
+```
+
+`pnpm build:desktop --app-only` skips the installer, whose compression takes about a minute.
+`pnpm test:desktop` opens the application several times with a generated book: it selects a book
+sent by the Finder, optimizes it, saves it, and checks the questions before closing, folders, the new
+version notice, the terminal command and the cleanup. It adds this command to its own temporary folder,
+never to `/usr/local/bin`. Pass the path of another copy of the application to test that one. Windows
+appear on the screen during the test.
+
+The application is not signed with an Apple certificate; see
+[Allow the first start](DESKTOP.md#allow-the-first-start).
 
 ### Release Validation
 

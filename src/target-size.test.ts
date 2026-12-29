@@ -127,8 +127,9 @@ it("reduces images from the source book until it fits, and validates only that v
   // The same bytes as a direct run: images were not compressed several times.
   expect({ bytes, width }).toEqual({ bytes: expected.bytes, width: 1000 });
   expect(report.targetSize).toMatchObject({ reached: true, maxImageDim: 1000 });
+  // The estimate skips 1200 pixels, which is then tried because 1000 pixels fits.
   expect(report.targetSize!.attempts.map((attempt) => attempt.maxImageDim)).toEqual([
-    1600, 1200, 1000,
+    1600, 1000, 1200,
   ]);
   expect(validateEPUB).toHaveBeenCalledOnce();
   // The report describes one version, without duplicated steps or images.
@@ -137,7 +138,11 @@ it("reduces images from the source book until it fits, and validates only that v
   expect(report.sizes!.outputBytes).toBe(bytes);
   // The local interface reads these headers to tell the user about the new tries.
   const stages = vi.mocked(console.log).mock.calls.map(([line]) => String(line).trim());
-  expect(stages.filter((line) => line === "=== Reduce Images Further ===")).toHaveLength(2);
+  expect(stages.filter((line) => /Images (Further )?===$/.test(line))).toEqual([
+    "=== Reduce Images Further ===",
+    "=== Try Larger Images ===",
+  ]);
+  expect(stages.at(-1)).toContain("Optimized book");
 });
 
 it("starts from the original dimensions when asked to", async () => {
@@ -151,12 +156,25 @@ it("starts from the original dimensions when asked to", async () => {
   ]);
 });
 
-it("publishes the lightest version when the target is out of reach", async () => {
+it("says when the kept temporary files are not those of the published version", async () => {
+  const input = await makeBook();
+  const logged = () => vi.mocked(console.log).mock.calls.flat().join("\n");
+  const note = "They belong to the last version tried, not to the published one.";
+  const { bytes } = await optimize(input, { clean: false, maxImageDim: 1000 });
+  expect(logged()).toContain("Temporary files were kept in");
+  expect(logged()).not.toContain(note);
+  await fs.remove(path.join(root, "work"));
+  const { width } = await optimize(input, { clean: false, ...limit(bytes) });
+  expect(width).toBe(1000);
+  expect(logged()).toContain(note);
+});
+
+it("goes straight to the lightest version when the target is out of reach", async () => {
   const input = await makeBook();
   const { report, width } = await optimize(input, { targetSize: 0.000001 });
   expect(report.success).toBe(true);
   expect(report.targetSize).toMatchObject({ bytes: 1, reached: false, maxImageDim: 800 });
-  expect(report.targetSize!.attempts).toHaveLength(4);
+  expect(report.targetSize!.attempts.map((attempt) => attempt.maxImageDim)).toEqual([1600, 800]);
   expect(width).toBe(800);
   // No candidate or temporary directory is left behind.
   expect((await fs.readdir(root)).sort()).toEqual(["book", "input.epub", "output.epub"]);

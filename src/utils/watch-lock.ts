@@ -3,6 +3,7 @@ import path from "node:path";
 import { open } from "node:fs/promises";
 import { constants } from "node:fs";
 import { spawnSync } from "node:child_process";
+import type { FileHandle } from "node:fs/promises";
 
 export interface KernelWatchLock {
   identity: string;
@@ -75,6 +76,22 @@ export async function acquireKernelWatchLock(output: string): Promise<KernelWatc
   }
 }
 
+async function readLockRecord(handle: FileHandle): Promise<{ owner: fs.Stats; text: string }> {
+  const owner = await handle.stat();
+  if (!owner.isFile() || owner.size > 65536 || owner.nlink !== 1)
+    throw new Error("Unsafe watch lock record");
+  const bytes = Buffer.alloc(65537);
+  const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
+  if (bytesRead > 65536) throw new Error("Oversized watch lock record");
+  return { owner, text: bytes.subarray(0, bytesRead).toString("utf8") };
+}
+async function removeSameLock(lock: string, owner: fs.Stats): Promise<void> {
+  const current = await fs.lstat(lock);
+  if (!current.isFile() || current.dev !== owner.dev || current.ino !== owner.ino)
+    throw new Error("Watch lock identity changed");
+  await fs.unlink(lock);
+}
+
 /** Only modern kernel-backed records can be recovered while holding the same guard. */
 export async function clearRecoverableWatchRecord(
   lock: string,
@@ -83,13 +100,8 @@ export async function clearRecoverableWatchRecord(
   let handle;
   try {
     handle = await open(lock, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    const owner = await handle.stat();
-    if (!owner.isFile() || owner.size > 65536 || owner.nlink !== 1)
-      throw new Error("Unsafe watch lock record");
-    const bytes = Buffer.alloc(65537);
-    const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
-    if (bytesRead > 65536) throw new Error("Oversized watch lock record");
-    const record: unknown = JSON.parse(bytes.subarray(0, bytesRead).toString("utf8"));
+    const { owner, text } = await readLockRecord(handle);
+    const record: unknown = JSON.parse(text);
     if (
       !record ||
       typeof record !== "object" ||
@@ -101,13 +113,56 @@ export async function clearRecoverableWatchRecord(
       throw new Error(
         "Legacy or unknown watch lock requires manual recovery after confirming inactivity"
       );
-    const current = await fs.lstat(lock);
-    if (!current.isFile() || current.dev !== owner.dev || current.ino !== owner.ino)
-      throw new Error("Watch lock identity changed");
-    await fs.unlink(lock);
+    await removeSameLock(lock, owner);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   } finally {
     await handle?.close();
+  }
+}
+
+export const WATCH_LOCK = ".epub-watch.lock";
+
+export const hasWatchLock = (directory: string): Promise<boolean> =>
+  fs.lstat(path.join(directory, WATCH_LOCK)).then(
+    () => true,
+    () => false
+  );
+
+/** A process number can be used again: a program of another kind does not hold the folder. */
+function isWatcherRunning(pid: unknown): boolean {
+  if (typeof pid !== "number" || !Number.isSafeInteger(pid) || pid < 1 || pid === process.pid)
+    return false;
+  try {
+    process.kill(pid, 0);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ESRCH") return false;
+  }
+  const { status, stdout } = spawnSync("ps", ["-o", "command=", "-p", String(pid)], {
+    encoding: "utf8",
+    timeout: 5000,
+  });
+  return status !== 0 || /node|epub/i.test(stdout);
+}
+
+/**
+ * Removes the lock left by a watcher that was killed, on systems where the kernel cannot tell. Only
+ * for a user who confirmed that no program, on any computer, still watches into this directory.
+ */
+export async function removeAbandonedWatchLock(directory: string): Promise<void> {
+  const lock = path.join(directory, WATCH_LOCK);
+  const handle = await open(lock, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const { owner, text } = await readLockRecord(handle);
+    let pid: unknown;
+    try {
+      pid = (JSON.parse(text) as { pid?: unknown } | null)?.pid;
+    } catch {
+      // The watcher was killed before it wrote its record.
+    }
+    if (isWatcherRunning(pid)) throw new Error("A running program still holds the watch lock");
+    await removeSameLock(lock, owner);
+  } finally {
+    await handle.close();
   }
 }
