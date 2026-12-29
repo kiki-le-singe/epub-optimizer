@@ -39,16 +39,21 @@ jobs:
     if: ${{ always() }}
     needs: [audit, quality, docker, desktop]
     runs-on: ubuntu-24.04
-    timeout-minutes: 2
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      # Tell a macOS job that failed from one that never got a Mac.
+      actions: read
+      checks: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.x
       - name: Require the production audit, quality, Docker and macOS jobs to succeed
         env:
-          AUDIT: ${{ needs.audit.result }}
-          QUALITY: ${{ needs.quality.result }}
-          DOCKER: ${{ needs.docker.result }}
-          DESKTOP: ${{ needs.desktop.result }}
-        run: |
-          if [[ "$AUDIT" != success || "$QUALITY" != success || "$DOCKER" != success || "$DESKTOP" != success ]]; then
-            echo "Required checks failed or were skipped: audit=$AUDIT quality=$QUALITY docker=$DOCKER desktop=$DESKTOP" >&2
-            exit 1
-          fi
+          GH_TOKEN: ${{ github.token }}
+          NEEDS: ${{ toJSON(needs) }}
+        run: node --experimental-strip-types scripts/require-checks.ts
