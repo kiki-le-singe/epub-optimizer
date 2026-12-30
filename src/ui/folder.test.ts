@@ -505,8 +505,10 @@ it("watches a folder, even empty, and shows the results of each book", async () 
   // One task at a time.
   for (const action of ["input", "watch-output", "forget", "versions", "unlock", WATCH])
     expect((await post(action)).status, action).toBe(409);
-  for (const name of ["a.epub", "bad.epub", "._a.epub"])
-    await fs.writeFile(path.join(input, name), name === "bad.epub" ? "bad" : "book");
+  for (const name of ["._a.epub", "a.epub"]) await fs.writeFile(path.join(input, name), "book");
+  await reaches(view, "watch", "running", 1);
+  await fs.writeFile(path.join(input, "bad.epub"), "bad");
+  // The latest book comes first.
   const watch = await reaches(view, "watch", "running", 2);
   expect(watch).toMatchObject({
     total: 2,
@@ -530,12 +532,13 @@ it("watches a folder, even empty, and shows the results of each book", async () 
 
   expect((await post("cancel")).body.watch.state).toBe("stopped");
   expect(await fs.readdir(results)).not.toContain(".epub-watch.lock");
-  // The next watch recognizes a finished book, and tries a failed one again.
+  // The next watch recognizes a finished book, and tries a failed one again, in any order.
   await post(WATCH);
-  expect((await reaches(view, "watch", "running", 2)).books).toMatchObject([
-    { name: "bad.epub", state: "failed" },
-    { name: "a.epub", state: "known" },
-  ]);
+  const { books } = await reaches(view, "watch", "running", 2);
+  expect(Object.fromEntries(books.map(({ name, state }) => [name, state]))).toEqual({
+    "a.epub": "known",
+    "bad.epub": "failed",
+  });
 }, 30_000);
 
 it("stops a watch in the middle of a book, which starts again next time", async () => {

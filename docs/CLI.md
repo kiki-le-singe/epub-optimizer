@@ -212,7 +212,7 @@ to the current working directory. Unknown keys and mistyped values fail before
 processing. The file must be regular JSON, at most 64 KiB. Optimization options,
 paths, batch/watch settings and `jobs` are supported; help/version, storage/purge
 commands, nested config and short/camelCase aliases are deliberately excluded.
-The [local interface](LOCAL-UI.md#share-your-settings) saves and loads the same files from version 3.34.0.
+The [local interface](LOCAL-UI.md#share-your-settings) saves and loads the same files from version 3.34.1.
 Storage maintenance cannot be combined with `--config`. The settings file cannot
 alias an output/report target and must stay outside batch/watch output directories.
 
@@ -378,7 +378,7 @@ epub-optimizer book.epub --target-size 25
   1000 or 800 pixels for the longest side, below your `--max-image-dim`. The version with the
   largest images that fits is kept. Images are never compressed twice, and JPEG and PNG
   quality settings stay the same.
-- From version 3.34.0, limits that look far too large for the target are skipped: a target
+- From version 3.34.1, limits that look far too large for the target are skipped: a target
   out of reach usually takes two versions instead of four. When a smaller limit fits, the one
   above it is tried too, so that images do not get smaller than needed. If the quality guard
   makes sizes unpredictable, every limit is tried.
