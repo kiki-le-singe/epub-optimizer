@@ -171,10 +171,10 @@ pnpm test:desktop
 
 `pnpm build:desktop --app-only` skips the installer, whose compression takes about a minute.
 `pnpm test:desktop` opens the application several times with a generated book: it selects a book
-sent by the Finder, optimizes it, saves it, and checks the questions before closing, folders, the new
-version notice, the terminal command and the cleanup. It adds this command to its own temporary folder,
-never to `/usr/local/bin`. Pass the path of another copy of the application to test that one. Windows
-appear on the screen during the test.
+sent by the Finder, optimizes it, saves it, and checks the questions before closing, folders, the
+working folder, the settings file, the new version notice, the terminal command and the cleanup. It adds this command to its own temporary folder,
+never to `/usr/local/bin`. Pass the path of another copy of the application to test that one. The
+application stays in the background during the test; with `--front`, as on GitHub, its windows appear.
 
 The application is not signed with an Apple certificate; see
 [Allow the first start](DESKTOP.md#allow-the-first-start).

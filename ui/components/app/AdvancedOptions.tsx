@@ -36,6 +36,7 @@ export function AdvancedOptions({
   busy,
   imageConcurrency,
   language,
+  children,
   t,
 }: {
   preset: Preset;
@@ -45,6 +46,8 @@ export function AdvancedOptions({
   /** Images processed at the same time when the field is empty. */
   imageConcurrency: number;
   language: UiLanguage;
+  /** Settings that do not only depend on the options. */
+  children: ReactNode;
   t: Translate;
 }): ReactNode {
   const [refused, setRefused] = useState(false);
@@ -190,7 +193,7 @@ export function AdvancedOptions({
             id="author-config"
             label={t("authorConfigOption")}
             description={t(refused ? "authorConfigInvalid" : "authorConfigDescription")}
-            error={refused}
+            status={refused ? "error" : undefined}
             disabled={busy}
           >
             <input
@@ -238,6 +241,7 @@ export function AdvancedOptions({
         {number("concurrency", "concurrencyOption", "concurrencyDescription", "concurrencyInvalid")}
         {number("minutes", "minutesOption", "minutesDescription", "minutesInvalid")}
         {checkbox("warnings", "warningsOption", "warningsDescription")}
+        {children}
       </div>
     </details>
   );

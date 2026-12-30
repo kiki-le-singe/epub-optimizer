@@ -5,7 +5,7 @@ import type { Args } from "../types.js";
 import { cleanInterruptedOutput } from "../utils/output-transaction.js";
 import type { PipelineReport } from "../utils/run-report.js";
 import type { BookChoices } from "./folder-types.js";
-import { createOwned, type JobStore } from "./jobs.js";
+import type { JobStore } from "./jobs.js";
 import { DEFAULT_MINUTES } from "./options.js";
 import { optimizationArguments, startPipeline, type RunSettings } from "./process.js";
 import type { UiKey } from "./translations.js";
@@ -44,7 +44,7 @@ export async function runCommand(
   { store, pipelinePath, onProcess, signal }: RunContext,
   options: { args: (directory: string) => readonly string[]; minutes?: number; runId?: string }
 ): Promise<{ code: number | null; reason?: UiKey; directory: string }> {
-  const owned = await createOwned(path.join(store.directory, "folder-"));
+  const owned = await store.createDirectory("folder-");
   try {
     if (signal.aborted) return { code: null, reason: "cancelled", directory: owned.directory };
     const { ended, stop } = startPipeline({
@@ -68,12 +68,15 @@ export async function runCommand(
 export async function optimizeBook(
   context: RunContext,
   target: Args,
+  /** Name of the book, for the files that the user keeps. */
+  name: string,
   { preset, options }: BookChoices,
   extra: readonly string[],
   onReport: (report: PipelineReport) => void
 ): Promise<void> {
   const runId = randomUUID();
   const startedAt = new Date().toISOString();
+  const keptDirectory = options.keepFiles ? context.store.keptDirectory(name) : undefined;
   const { code, reason, directory } = await runCommand(context, {
     runId,
     minutes: options.minutes,
@@ -81,7 +84,11 @@ export async function optimizeBook(
       ...["-i", target.input, "-o", target.output],
       ...["--report-json", target.reportJson!, "--report-html", target.reportHtml!],
       ...extra,
-      ...optimizationArguments(own, { ...options, preset }, context.imageConcurrency),
+      ...optimizationArguments(
+        own,
+        { ...options, preset, keptDirectory },
+        context.imageConcurrency
+      ),
     ],
   });
   // A process that was killed could not clean its files.

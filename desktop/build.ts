@@ -37,12 +37,9 @@ async function prepareApp(): Promise<void> {
   await fs.rm(path.join(appFiles, "node_modules/.bin"), { recursive: true, force: true });
   await copy(path.join(root, "dist"), path.join(appFiles, "dist"));
   run("pnpm", ["exec", "tsc", "-p", "desktop"]);
-  await fs.mkdir(path.join(appFiles, "dist/desktop"));
-  for (const file of ["main", "command", "open-books", "results", "texts", "updates"])
-    await fs.copyFile(
-      path.join(build, `compiled/desktop/${file}.js`),
-      path.join(appFiles, `dist/desktop/${file}.js`)
-    );
+  await copy(path.join(build, "compiled/desktop"), path.join(appFiles, "dist/desktop"));
+  // The application does not need its own tools.
+  for (const tool of ["build.js", "e2e.js"]) await fs.rm(path.join(appFiles, "dist/desktop", tool));
   const { name, version, description, author, license, type } = await readJson(
     path.join(root, "package.json")
   );
