@@ -222,10 +222,9 @@ async function openFromFinder(app: Running, files: string[], title: string): Pro
 
 async function checkFirstVisit(): Promise<void> {
   const app = await start();
-  assert.equal(
-    await app.main.run(`require("electron").BrowserWindow.getAllWindows()[0].isVisible()`),
-    front
-  );
+  const isVisible = `require("electron").BrowserWindow.getAllWindows()[0].isVisible()`;
+  if (front) await waitFor(() => app.main.run<boolean>(isVisible), "the window did not appear");
+  else assert.equal(await app.main.run(isVisible), false);
   assert.equal(await app.page.run("typeof require + typeof process"), "undefinedundefined");
   await app.page.run(`localStorage.setItem("epub-optimizer-language", "fr"); undefined`);
   await quit(app);
