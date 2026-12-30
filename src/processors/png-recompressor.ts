@@ -6,7 +6,8 @@ import fs from "fs-extra";
 import pLimit from "p-limit";
 import { reportError, reportInfo } from "../utils/diagnostics.js";
 import { describeDamagedImage } from "../utils/image-check.js";
-import { collectFiles, formatBytes, toContentRel } from "./image-converter.js";
+import { collectFiles } from "../utils/files.js";
+import { formatBytes, toContentRel } from "./image-converter.js";
 
 const inflate = promisify(zlib.inflate);
 const deflate = promisify(zlib.deflate);

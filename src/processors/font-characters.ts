@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { isMacCompanion } from "../utils/files.js";
 import * as cheerio from "cheerio";
 import { decodeXML } from "entities";
 import { hasInternalDtdInText } from "../utils/xml-dtd.js";
@@ -114,6 +115,7 @@ export async function collectFontCharacters(root: string): Promise<string> {
   }
   async function walk(dir: string): Promise<void> {
     for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+      if (entry.isFile() && (await isMacCompanion(path.join(dir, entry.name)))) continue;
       if (++visited > 4096) throw new Error("Font resource count limit exceeded");
       const file = path.join(dir, entry.name);
       const stat = await fs.lstat(file);

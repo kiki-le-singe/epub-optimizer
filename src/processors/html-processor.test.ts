@@ -5,6 +5,9 @@ import os from "node:os";
 import { Script, runInNewContext } from "node:vm";
 import * as cheerio from "cheerio";
 import { minifyHTML, processHTML } from "./html-processor.js";
+import * as structure from "../utils/xhtml-structure.js";
+
+vi.mock("../utils/xhtml-structure.js", { spy: true });
 
 const sampleHTML = `<!DOCTYPE html>
 <html>
@@ -73,17 +76,84 @@ describe("minifyHTML", () => {
     return { output, $: cheerio.load(output, { xmlMode: true }) };
   };
 
+  // An HTML parser would move or close some of these elements.
   it.each([
     '<p>A<meta itemprop="name" content="B"/>C</p>',
     "<table><col/><tr><td>A</td></tr></table>",
-  ])("keeps the original XHTML when HTML rules change its element tree: %s", async (body) => {
-    const original = xhtml(body, "<!-- This comment must also remain on fallback. -->");
+    "<p>A<ruby>B<rt>C<col/>D</rt></ruby></p>",
+    "<p>A<span>B<div>C</div></span><p>D</p></p>",
+    '<a href="a.xhtml">A<a href="b.xhtml">B</a></a>',
+  ])("only removes the comments of XHTML that HTML rules would restructure: %s", async (body) => {
+    const { output } = await minifyXhtml(`${body}<!-- a > b -->`, "<!-- remove me -->");
+    expect(output).toBe(xhtml(body));
+  });
+
+  it("keeps the original XHTML if minification ever changes its structure", async () => {
+    const original = xhtml("<p>A</p><!-- also kept -->");
     const file = path.join(tempDir, "structure.xhtml");
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.mocked(structure.xhtmlStructure).mockReturnValueOnce("another structure");
     await fs.writeFile(file, original);
     await minifyHTML(file);
     expect(await fs.readFile(file, "utf8")).toBe(original);
     expect(log).toHaveBeenCalledWith(expect.stringContaining("changed document structure"));
+  });
+
+  it("removes comments everywhere except in code, and keeps the important ones", async () => {
+    const kept =
+      "<!--! License --><!--[if IE]><p>x</p><![endif]--><style><!-- p{} --></style><script><!-- a --></script>";
+    const file = path.join(tempDir, "comments.xhtml");
+    await fs.writeFile(file, `<!-- first -->${xhtml(`<p>A<!-- b -->B</p>${kept}`)}<!-- last -->`);
+    await minifyHTML(file);
+    expect(await fs.readFile(file, "utf8")).toBe(xhtml(`<p>AB</p>${kept}`));
+  });
+
+  it("keeps the code of drawings, prefixed or in a CDATA section", async () => {
+    const drawings = [
+      '<svg xmlns="http://www.w3.org/2000/svg"><style><![CDATA[a > b { fill: url("x&y"); }]]></style></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg"><script><![CDATA[if (a < b && c) d();]]></script></svg>',
+      '<s:svg xmlns:s="http://www.w3.org/2000/svg"><s:style><![CDATA[a > b {}]]></s:style></s:svg>',
+    ].join("");
+    expect((await minifyXhtml(drawings)).output).toBe(xhtml(drawings));
+  });
+
+  it("changes only the values that carry styles, scripts or classes", async () => {
+    const { output } = await minifyXhtml(
+      `<p class=" a  b " title="  c  d " style=" color: red; " onclick=" go( 'e' ) ; ">x</p>`,
+      '<link rel="stylesheet" href="a.css" media="screen and (min-width: 9px)"/>'
+    );
+    expect(output).toBe(
+      xhtml(
+        `<p class="a b" title="  c  d " style="color:red" onclick="go('e');">x</p>`,
+        '<link rel="stylesheet" href="a.css" media="screen and (min-width:9px)"/>'
+      )
+    );
+  });
+
+  it("keeps scripts that are not JavaScript, and code that would not get smaller", async () => {
+    const code = [
+      '<script type="application/json">{ "a" : 1 }</script>',
+      '<script type="text/template">a  b</script>',
+      "<script>go(1)</script>",
+      "<script>not ( valid</script>",
+    ].join("");
+    expect((await minifyXhtml(code)).output).toBe(xhtml(code));
+  });
+
+  it("does not let the code of an HTML page end its element early", async () => {
+    const style = 'p::before { content: "\\3c/style>\\3cimg src=x>"; }';
+    const script = 'var a = "\\x3c/script>" ; go( a ) ;';
+    await fs.writeFile(
+      tempFile,
+      `<!DOCTYPE html><html><head><title>t</title><style>${style}</style></head><body><p onclick="go( 1 ) ; ">x</p><script>${script}</script></body></html>`
+    );
+    await minifyHTML(tempFile);
+    const output = await fs.readFile(tempFile, "utf8");
+    const $ = cheerio.load(output);
+    expect($("img")).toHaveLength(0);
+    expect($("p").attr("onclick")).toBe("go(1);");
+    expect(output.match(/<\/style>/g)).toHaveLength(1);
+    expect(output.match(/<\/script>/g)).toHaveLength(1);
   });
 
   it("still minifies ordinary XHTML with a stable tree", async () => {

@@ -14,7 +14,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 import type { JobView } from "../src/ui/job-view.js";
-import type { FolderHost } from "../src/ui/folder.js";
+import type { FolderHost } from "../src/ui/host.js";
 import { startLocalUi } from "../src/ui/server.js";
 import { manageCommand } from "./command.js";
 import { OpenedBooks } from "./open-books.js";
@@ -29,6 +29,7 @@ import {
   shouldCheck,
   tomorrow,
 } from "./updates.js";
+import { readWorkFolder, saveWorkFolder } from "./work-folder.js";
 
 // The page remembers its settings per address, so the port must not change between two starts.
 const PORT = 48787;
@@ -45,6 +46,10 @@ process.env.JAVA_HOME = path.join(resources, "java");
 process.env.PATH = [path.join(resources, "java", "bin"), process.env.PATH].join(path.delimiter);
 process.env.EPUBCHECK_PATH = path.join(resources, "epubcheck", "epubcheck.jar");
 
+/** For tests on a Mac in use: no window and no Dock icon, so nothing takes the screen or the keyboard. */
+const background = app.commandLine.hasSwitch("background");
+if (background) app.setActivationPolicy("accessory");
+
 const books = new OpenedBooks();
 const results = new SavedResults();
 let server: Awaited<ReturnType<typeof startLocalUi>>;
@@ -56,10 +61,12 @@ const folders: FolderHost = {
   choose: async (kind, current) => {
     await readLanguage();
     const options: Electron.OpenDialogOptions = {
-      message: kind === "input" ? texts.chooseBooks : texts.chooseResults,
+      message: { input: texts.chooseBooks, output: texts.chooseResults, work: texts.chooseWork }[
+        kind
+      ],
       buttonLabel: texts.choose,
       defaultPath: current,
-      properties: ["openDirectory", ...(kind === "output" ? (["createDirectory"] as const) : [])],
+      properties: ["openDirectory", ...(kind === "input" ? [] : (["createDirectory"] as const))],
     };
     const { canceled, filePaths } = await (window
       ? dialog.showOpenDialog(window, options)
@@ -70,7 +77,9 @@ const folders: FolderHost = {
     const problem = await shell.openPath(directory);
     if (problem) throw new Error(problem);
   },
+  saveWorkFolder: (directory) => saveWorkFolder(workFolderFile(), directory),
 };
+const workFolderFile = (): string => path.join(app.getPath("userData"), "work-folder.json");
 
 /** A Mac left alone would fall asleep in the middle of a book. Its screen can still turn off. */
 let working = 0;
@@ -84,6 +93,7 @@ function stayAwake(ended: Promise<unknown>): void {
 }
 
 async function startServer(): Promise<typeof server> {
+  folders.workFolder = await readWorkFolder(workFolderFile());
   const options = {
     ...{ folders, maxUploadBytes: MAX_BOOK_BYTES, maxKeptBytes: MAX_SERIES_BYTES },
     ...{ imageConcurrency, onProcess: stayAwake },
@@ -297,7 +307,7 @@ async function open(): Promise<void> {
   });
   window = main;
   let leaving = false;
-  main.once("ready-to-show", () => main.show());
+  if (!background) main.once("ready-to-show", () => main.show());
   main.on("close", (event) => {
     event.preventDefault();
     if (leaving) return;
@@ -316,6 +326,7 @@ async function open(): Promise<void> {
 }
 
 function focus(): void {
+  if (background) return;
   if (window?.isMinimized()) window.restore();
   window?.focus();
 }

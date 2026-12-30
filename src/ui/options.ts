@@ -1,6 +1,8 @@
 import type { Preset } from "../types.js";
 import type { UiKey } from "./translations.js";
 
+export const PRESETS: readonly Preset[] = ["balanced", "lossless", "author"];
+export const DEFAULT_PRESET: Preset = "balanced";
 /**
  * Image limits suggested by the interface besides the preset's own one (1600 pixels), in
  * pixels; 0 keeps the original dimensions. Any other value can be typed.
@@ -31,6 +33,8 @@ export interface UiOptions {
   repair: boolean;
   /** Accept a book with warnings, as the command line does without --strict. */
   warnings: boolean;
+  /** Keep the extracted files of each book in the working folder that the user chose. */
+  keepFiles: boolean;
   /** Longest image side; undefined keeps the preset's limit. */
   imageSize?: number;
   /** Best-effort maximum size in megabytes. */
@@ -67,7 +71,7 @@ const author: PresetRule = (preset) => preset === "author";
  * What the page, the local server and the optimizer need to know about each option. A new
  * option needs an entry here, a control in the options panel and its translations.
  */
-const SWITCHES = {
+export const SWITCHES = {
   webp: { flag: "--convert-webp", allowed: lossy, refusal: "webpLossless" },
   grayscale: { flag: "--grayscale", allowed: lossy, refusal: "invalidOption" },
   cover: { flag: "--preserve-cover", allowed: always, refusal: "invalidOption" },
@@ -80,6 +84,7 @@ const SWITCHES = {
   },
   // Without --strict, a warning no longer stops the optimization.
   warnings: { flag: "--no-strict", allowed: always, refusal: "invalidOption" },
+  keepFiles: { flag: "--no-clean", allowed: always, refusal: "invalidOption" },
 } as const satisfies Record<string, { flag: string; allowed: PresetRule; refusal: UiKey }>;
 
 export interface NumberRange {
@@ -89,12 +94,14 @@ export interface NumberRange {
   /** A value outside the range that has a meaning of its own. */
   also?: number;
 }
-interface NumberRule extends NumberRange {
+export interface NumberRule extends NumberRange {
   parameter: string;
   flag: string;
   allowed: PresetRule;
   /** Converts the value shown in the page to the one of the command line. */
   toArgument?: (value: number) => number;
+  /** Converts it back; a value that the page cannot show is then refused. */
+  fromArgument?: (value: number) => number;
 }
 export const NUMBERS = {
   imageSize: {
@@ -111,7 +118,10 @@ export const NUMBERS = {
   },
   pngQuality: {
     ...{ parameter: "pngquality", flag: "--png-quality", allowed: lossy },
-    ...{ min: 0, max: 100, decimals: 0, toArgument: (percent: number) => percent / 100 },
+    ...{ min: 0, max: 100, decimals: 0 },
+    toArgument: (percent: number) => percent / 100,
+    // 0.57 * 100 is not exactly 57.
+    fromArgument: (quality: number) => Number((quality * 100).toFixed(6)),
   },
   minSsim: {
     ...{ parameter: "ssim", flag: "--min-image-ssim", allowed: lossy },
@@ -123,19 +133,21 @@ export const NUMBERS = {
   },
   minutes: {
     ...{ parameter: "minutes", flag: "--validation-timeout", allowed: always },
-    ...{ min: 1, max: 1440, decimals: 0, toArgument: (minutes: number) => minutes * 60_000 },
+    ...{ min: 1, max: 1440, decimals: 0 },
+    toArgument: (minutes: number) => minutes * 60_000,
+    fromArgument: (milliseconds: number) => Math.ceil(milliseconds / 60_000),
   },
 } as const satisfies Record<string, NumberRule>;
 export type NumberName = keyof typeof NUMBERS;
 
 /** Options that follow the preset until the user decides. */
-const DECISIONS = {
+export const DECISIONS = {
   convertPng: { parameter: "jpeg", flag: "convert-png", allowed: lossy },
   lazyLoading: { parameter: "lazy", flag: "lazy-loading", allowed: always },
 } as const satisfies Record<string, { parameter: string; flag: string; allowed: PresetRule }>;
 export type DecisionName = keyof typeof DECISIONS;
 
-const TEXTS = {
+export const TEXTS = {
   background: {
     ...{ parameter: "background", flag: "--png-background", allowed: lossy },
     isValid: (text: string) => /^#[0-9a-f]{6}$/.test(text),
@@ -165,7 +177,7 @@ const valueNames = Object.keys(VALUES) as Array<keyof typeof VALUES>;
 export const ADVANCED = [
   ...(["jpgQuality", "pngQuality", "minSsim", "convertPng", "background"] as const),
   ...(["fonts", "repair", "lazyLoading", "labels", "authorConfig"] as const),
-  ...(["concurrency", "minutes", "warnings"] as const),
+  ...(["concurrency", "minutes", "warnings", "keepFiles"] as const),
 ] satisfies Array<keyof UiOptions>;
 
 /** File of the job directory that receives the author configuration. */
@@ -179,6 +191,7 @@ export const NO_OPTIONS: UiOptions = {
   fonts: false,
   repair: false,
   warnings: false,
+  keepFiles: false,
 };
 
 /** A request that the interface never sends: `code` names the message to show. */

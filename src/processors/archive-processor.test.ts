@@ -218,6 +218,34 @@ describe("Archive Processor", () => {
     expect(stats.size).toBeGreaterThan(0);
   });
 
+  it("leaves out the files that macOS adds beside those of the book", async () => {
+    const companion = "\0\x05\x16\x07metadata";
+    const source = path.join(tempDir, "source.epub");
+    await writeRawZip(source, [
+      { name: "mimetype", data: "application/epub+zip" },
+      { name: "a.xhtml", data: "<p/>" },
+      // These two came with the book.
+      { name: "__MACOSX/._a.xhtml", data: companion },
+      { name: "._note.txt", data: "a file of the author" },
+    ]);
+    await extractEPUB(source, extractDir);
+    await fs.writeFile(path.join(extractDir, "._a.xhtml"), companion);
+    await fs.writeFile(path.join(extractDir, "__MACOSX", "._b.xhtml"), companion);
+    const names = async (original?: string) => {
+      await compressEPUB(outputEpub, extractDir, original);
+      const packed = path.join(tempDir, "packed");
+      await fs.remove(packed);
+      await extractEPUB(outputEpub, packed);
+      const found = (await fs.readdir(packed, { recursive: true })).map(String);
+      return found.filter((name) => name !== TEMP_DIR_MARKER).sort();
+    };
+    const kept = ["._note.txt", "__MACOSX", "__MACOSX/._a.xhtml", "a.xhtml", "mimetype"];
+    expect(await names(source)).toEqual(kept);
+    expect(await names()).toEqual(
+      kept.filter((name) => name !== "__MACOSX/._a.xhtml" && name !== "__MACOSX")
+    );
+  });
+
   it("rejects archives that exceed configured entry limits", async () => {
     await createMockEpub(mockEpubPath);
 

@@ -79,6 +79,8 @@ adds a few things:
   still turn off. Closing the lid of a laptop, or choosing Sleep, still puts it to sleep.
 - **Save the result** where you want: the Downloads folder is suggested.
 - **Open larger books**: up to 2 GiB each, instead of 256 MiB in a browser.
+- **Choose where the books are processed**, for example on a larger drive, and keep the working files,
+  as explained [below](#choose-the-working-folder).
 - **Close the window** to quit. The application asks first if a book or a folder is still being
   processed or if an optimized book was not saved, because closing removes them. It also asks if a
   folder is being watched, because closing stops the watch.
@@ -142,6 +144,27 @@ it would delete and how much space this frees. Nothing is deleted until you clic
 Original books, failed runs, and any file that the application does not recognize or that has changed
 stay in place. The rules are those of
 [`--storage` on the command line](WATCH.md#storage-inventory-and-controlled-purge).
+
+### Choose the working folder
+
+While a book is processed, its pages and images are unpacked in a private folder of macOS, on the
+internal drive, and removed when you quit. This suits most books. Two settings at the end of the
+**Advanced settings** change it:
+
+- **Working folder** uses another folder, for example on an external drive when the internal one is
+  almost full. It applies to the next books, whole folders and watched folders included, and is
+  remembered. The application works in its own subfolders there and never touches your files. If the
+  drive is missing at the next start, the page says so and the usual folder is used.
+- **Keep the working files** is for those who want to look inside a book, or find out why it failed.
+  It needs a chosen working folder. Each book leaves a folder there, such as
+  `Title-files-1a2b3c4d`, with its pages, images and styles as they were at the end, even when it
+  failed or was stopped. The application never deletes these folders: put them in the Trash when you
+  no longer need them. They can take more space than the book.
+- If the application or the drive is cut off abruptly, a folder whose name starts with `epub-ui-` can stay
+  in the working folder. You can delete it when the application is closed.
+
+These are `--temp` and `--no-clean` on the [command line](CLI.md#debugging-with-temporary-files).
+You can also [save your settings in a file](LOCAL-UI.md#share-your-settings) to use them elsewhere.
 
 ### Use it in the terminal
 

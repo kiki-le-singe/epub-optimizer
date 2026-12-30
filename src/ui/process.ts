@@ -27,10 +27,10 @@ export interface RunSettings {
 export function optimizationArguments(
   /** Private directory of the run, where the process starts. */
   directory: string,
-  options: { preset: Preset } & Partial<UiOptions>,
+  options: { preset: Preset; keptDirectory?: string } & Partial<UiOptions>,
   imageConcurrency = 1
 ): string[] {
-  const { authorConfig, concurrency = imageConcurrency } = options;
+  const { authorConfig, concurrency = imageConcurrency, keptDirectory } = options;
   if (authorConfig !== undefined)
     writeFileSync(path.join(directory, AUTHOR_CONFIG_FILE), authorConfig, {
       flag: "wx",
@@ -39,8 +39,9 @@ export function optimizationArguments(
   return [
     ...["--preset", options.preset],
     ...(options.warnings ? [] : ["--strict"]),
-    ...["--accept-adaptations", "--clean"],
-    ...optionArguments({ ...options, concurrency }),
+    "--accept-adaptations",
+    ...(keptDirectory ? ["--temp", keptDirectory] : ["--clean"]),
+    ...optionArguments({ ...options, concurrency, keepFiles: keptDirectory !== undefined }),
   ];
 }
 

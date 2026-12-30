@@ -109,6 +109,9 @@ that has no effect with the chosen preset is hidden.
 | Images processed at the same time        | 1 to 64, 1 by default            | `--image-concurrency`    |
 | Maximum time per book                    | 1 to 1440 minutes, 15 by default | `--validation-timeout`   |
 | Accept a book with warnings              | Off by default                   | Leaves out `--strict`    |
+| Working folder                           | Mac application only             | `--temp`                 |
+| Keep the working files                   | Mac application only             | `--no-clean`             |
+| Settings file                            | A JSON file, up to 64 KiB        | `--config`               |
 
 - The three image quality settings, the conversion to JPEG and the background color are not
   available with the Lossless images preset. The label language and the settings file belong to
@@ -122,6 +125,30 @@ that has no effect with the chosen preset is hidden.
   [Author Workflow Configuration](CLI.md#optional-author-workflow-configuration).
 - With **Accept a book with warnings**, the result shows the number of EPUBCheck warnings. A book
   with errors is still refused.
+- A browser and a container cannot choose a folder of your computer: the
+  [working folder](DESKTOP.md#choose-the-working-folder) and the files kept there are only in the
+  Mac application.
+
+#### Share Your Settings
+
+**Settings file**, at the end of the advanced settings, works in a browser, with Docker and in the
+Mac application:
+
+- **Save my settings** downloads `epub-optimizer-settings.json`, with the preset and the settings you
+  changed. Use it on another computer, or with the [command line](CLI.md#json-configuration):
+
+  ```bash
+  epub-optimizer YourBook.epub --config epub-optimizer-settings.json
+  ```
+
+- **Load settings** reads such a file, or one that you wrote for `--config`. It replaces all the
+  settings of the page: those missing from the file go back to their defaults.
+- Paths and folder settings of the command line, such as `input` or `watch`, mean nothing in the page.
+  It names those it left aside, and any setting with a wrong value. A file with an unknown setting is
+  refused, and nothing changes.
+- The Author workflow settings file is not included: choose it again after loading.
+- The page always gives a book 15 minutes unless you choose another time, while the command line stops
+  EPUBCheck after 2 minutes. For a very large book in the terminal, choose a maximum time before saving.
 
 After an optimization, the result shows how many images the
 [image quality guard](CLI.md#image-quality-guard) checked, the lowest

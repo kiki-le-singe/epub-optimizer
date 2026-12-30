@@ -168,7 +168,8 @@ choose a fresh output directory to rerun it safely.
 
 From version 3.34.0, the watcher ignores the `._` companion files that macOS writes beside books on
 external drives. The exported `runWatch(args, { signal, onBook })` API also calls `onBook` when each
-book starts and ends, with its file name, state, results directory, sizes and error.
+book starts and ends, with its file name, state, results directory, sizes and error. Its `tempParent`
+option chooses where the private snapshots are made, instead of the temporary directory of the system.
 
 ### Watch lock recovery
 
