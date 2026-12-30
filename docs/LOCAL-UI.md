@@ -45,7 +45,7 @@ not count resizing as a loss: open the result on your reader. The choice is hidd
 the Lossless images preset, which never resizes. Images of fixed-layout books, such as
 comics, always keep their dimensions. This choice is available from version 3.30.0 and
 matches `--max-image-dim` on the [command line](CLI.md#command-line-options). From version
-3.34.0, **Other value…** accepts any limit from 100 to 10000 pixels.
+3.34.1, **Other value…** accepts any limit from 100 to 10000 pixels.
 
 **Maximum size** sets a limit for each optimized book: 50, 25, 15, 10 or 5 MB
 (1 MB = 1,000,000 bytes). A book that already fits is not changed further. Otherwise it is
@@ -54,7 +54,7 @@ best effort: when the limit cannot be reached, you still get the lightest versio
 under the result gives its size. Attachments grow by about a third when sent by email: for a
 mailbox limit of 25 MB, choose 15 MB. The choice is hidden with the Lossless images preset. It
 is available from version 3.31.0 and matches
-[`--target-size`](CLI.md#target-size) on the command line. From version 3.34.0,
+[`--target-size`](CLI.md#target-size) on the command line. From version 3.34.1,
 **Other value…** accepts any size from 0.1 to 2000 MB.
 
 **Try again with WebP** appears under the result when a book stays above its maximum size
@@ -90,7 +90,7 @@ The cover option is available from version 3.27.0.
 
 ### Advanced Settings
 
-From version 3.34.0, **Advanced settings** opens the other settings of the command line. Most
+From version 3.34.1, **Advanced settings** opens the other settings of the command line. Most
 books do not need them. The number next to the title counts the settings you changed. A setting
 that has no effect with the chosen preset is hidden.
 

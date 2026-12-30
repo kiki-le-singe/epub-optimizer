@@ -4,7 +4,7 @@ The macOS application is the [local interface](LOCAL-UI.md) in its own window. J
 EPUBCheck are included: there is nothing else to install, and no terminal or browser to
 open. Your books stay on your Mac.
 
-It is available from version 3.34.0 as an early version, for Macs with an Apple chip (M1 or
+It is available from version 3.34.1 as an early version, for Macs with an Apple chip (M1 or
 later) and macOS 13 or later. For other computers, use [Docker or npm](../README.md#installation).
 
 ## Install
