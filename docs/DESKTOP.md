@@ -4,7 +4,7 @@ The macOS application is the [local interface](LOCAL-UI.md) in its own window. J
 EPUBCheck are included: there is nothing else to install, and no terminal or browser to
 open. Your books stay on your Mac.
 
-It is available from version 3.34.0 as an early version, for Macs with an Apple chip (M1 or
+It is available from version 3.34.1 as an early version, for Macs with an Apple chip (M1 or
 later) and macOS 13 or later. For other computers, use [Docker or npm](../README.md#installation).
 
 ## Install
@@ -28,16 +28,25 @@ Apple only checks applications whose developer pays for a yearly membership. Thi
 does not have one, so macOS cannot tell you whether the application is safe. **Continue only if
 you downloaded it from this project's GitHub page.**
 
-1. Click **Done**, not **Move to Trash**.
+1. Click the gray button, **Done**. It only closes the message: the application stays blocked until
+   the next steps. Do not click the blue button, **Move to Trash** (**Move to Bin** in British
+   English): it removes the application.
 2. Open **System Settings**, choose **Privacy & Security** and scroll down to **Security**.
 3. Next to the message about EPUB Optimizer, click **Open Anyway**. The button stays there for
-   about an hour after the refused start.
+   about an hour after the refused start. If you do not see it, open the application again from your
+   Applications folder, click **Done**, then come back here.
 
    ![Privacy & Security settings with the Open Anyway button](../assets/desktop-allow.png)
 
-4. Confirm with **Open Anyway**, then with your password or Touch ID.
+4. macOS asks one last time. Click **Open Anyway** again, not the blue button, then confirm with your
+   password or Touch ID.
 
-The pictures of macOS above are drawings with the texts of macOS 27: yours may look a little
+   ![Last macOS message, with Open Anyway between Move to Trash and Done](../assets/desktop-confirm.png)
+
+**If you clicked the blue button**, nothing is lost: open the downloaded file again, drag
+**EPUB Optimizer** onto **Applications** and start again from step 1.
+
+The pictures of macOS on this page are drawings with the texts of macOS 27: yours may look a little
 different. macOS remembers your choice: the next starts are normal. A new version may ask again. Apple
 describes the same steps in
 [Open a Mac app from an unknown developer](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac).
@@ -70,6 +79,8 @@ adds a few things:
   still turn off. Closing the lid of a laptop, or choosing Sleep, still puts it to sleep.
 - **Save the result** where you want: the Downloads folder is suggested.
 - **Open larger books**: up to 2 GiB each, instead of 256 MiB in a browser.
+- **Choose where the books are processed**, for example on a larger drive, and keep the working files,
+  as explained [below](#choose-the-working-folder).
 - **Close the window** to quit. The application asks first if a book or a folder is still being
   processed or if an optimized book was not saved, because closing removes them. It also asks if a
   folder is being watched, because closing stops the watch.
@@ -134,15 +145,44 @@ Original books, failed runs, and any file that the application does not recogniz
 stay in place. The rules are those of
 [`--storage` on the command line](WATCH.md#storage-inventory-and-controlled-purge).
 
+### Choose the working folder
+
+While a book is processed, its pages and images are unpacked in a private folder of macOS, on the
+internal drive, and removed when you quit. This suits most books. Two settings at the end of the
+**Advanced settings** change it:
+
+- **Working folder** uses another folder, for example on an external drive when the internal one is
+  almost full. It applies to the next books, whole folders and watched folders included, and is
+  remembered. The application works in its own subfolders there and never touches your files. If the
+  drive is missing at the next start, the page says so and the usual folder is used.
+- **Keep the working files** is for those who want to look inside a book, or find out why it failed.
+  It needs a chosen working folder. Each book leaves a folder there, such as
+  `Title-files-1a2b3c4d`, with its pages, images and styles as they were at the end, even when it
+  failed or was stopped. The application never deletes these folders: put them in the Trash when you
+  no longer need them. They can take more space than the book.
+- If the application or the drive is cut off abruptly, a folder whose name starts with `epub-ui-` can stay
+  in the working folder. You can delete it when the application is closed.
+
+These are `--temp` and `--no-clean` on the [command line](CLI.md#debugging-with-temporary-files).
+You can also [save your settings in a file](LOCAL-UI.md#share-your-settings) to use them elsewhere.
+
 ### Use it in the terminal
 
-The application also contains the complete [command line](CLI.md), with every option and nothing else
-to install. It is for those who like the terminal: the window needs none of this.
+**This part is optional**: the window already does everything. The application also contains the
+complete [command line](CLI.md), with nothing else to install, for those who prefer typing commands or
+want to use them in their own scripts.
 
-1. In the **EPUB Optimizer** menu, choose **Terminal Command…**, then **Add**. macOS may ask for the
-   password of an administrator, because the command goes into `/usr/local/bin`, a protected folder
-   where the terminal looks for commands.
-2. Open a new terminal window and try it:
+1. In the **EPUB Optimizer** menu, choose **Terminal Command…**, then **Add**.
+2. macOS may then ask for the password of an administrator:
+
+   ![macOS message: allow administrator access for a script](../assets/desktop-password.png)
+
+   macOS shows this general warning because the command goes into `/usr/local/bin`, a protected folder
+   where the terminal looks for commands. The application only adds one link there, named
+   `epub-optimizer`, to its own command. It does not touch your books or your settings, and it never
+   sees your password: macOS checks it. With **Don’t Allow**, nothing changes.
+
+3. Open a new terminal window and try it:
 
    ```bash
    epub-optimizer --help

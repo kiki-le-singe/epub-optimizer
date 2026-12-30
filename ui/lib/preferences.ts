@@ -1,4 +1,4 @@
-import { restoreOptions, type UiOptions } from "../../src/ui/options.js";
+import { DEFAULT_PRESET, PRESETS, restoreOptions, type UiOptions } from "../../src/ui/options.js";
 import { languages, type UiLanguage } from "../../src/ui/translations.js";
 import type { Preset } from "./api.js";
 
@@ -35,9 +35,6 @@ export function initialTheme(): Theme {
   if (saved === "light" || saved === "dark") saved += "-green";
   return themes.includes(saved as Theme) ? (saved as Theme) : "system";
 }
-const presets: readonly Preset[] = ["balanced", "lossless", "author"];
-export const DEFAULT_PRESET: Preset = "balanced";
-
 /** The preset and options of the last visit, or the defaults. */
 export function initialSettings(): { preset: Preset; options: UiOptions } {
   let saved: Record<string, unknown> = {};
@@ -47,7 +44,7 @@ export function initialSettings(): { preset: Preset; options: UiOptions } {
     /* Not written by this page. */
   }
   return {
-    preset: presets.find((preset) => preset === saved.preset) ?? DEFAULT_PRESET,
+    preset: PRESETS.find((preset) => preset === saved.preset) ?? DEFAULT_PRESET,
     options: restoreOptions(saved),
   };
 }

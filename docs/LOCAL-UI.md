@@ -45,7 +45,7 @@ not count resizing as a loss: open the result on your reader. The choice is hidd
 the Lossless images preset, which never resizes. Images of fixed-layout books, such as
 comics, always keep their dimensions. This choice is available from version 3.30.0 and
 matches `--max-image-dim` on the [command line](CLI.md#command-line-options). From version
-3.34.0, **Other value…** accepts any limit from 100 to 10000 pixels.
+3.34.1, **Other value…** accepts any limit from 100 to 10000 pixels.
 
 **Maximum size** sets a limit for each optimized book: 50, 25, 15, 10 or 5 MB
 (1 MB = 1,000,000 bytes). A book that already fits is not changed further. Otherwise it is
@@ -54,7 +54,7 @@ best effort: when the limit cannot be reached, you still get the lightest versio
 under the result gives its size. Attachments grow by about a third when sent by email: for a
 mailbox limit of 25 MB, choose 15 MB. The choice is hidden with the Lossless images preset. It
 is available from version 3.31.0 and matches
-[`--target-size`](CLI.md#target-size) on the command line. From version 3.34.0,
+[`--target-size`](CLI.md#target-size) on the command line. From version 3.34.1,
 **Other value…** accepts any size from 0.1 to 2000 MB.
 
 **Try again with WebP** appears under the result when a book stays above its maximum size
@@ -90,7 +90,7 @@ The cover option is available from version 3.27.0.
 
 ### Advanced Settings
 
-From version 3.34.0, **Advanced settings** opens the other settings of the command line. Most
+From version 3.34.1, **Advanced settings** opens the other settings of the command line. Most
 books do not need them. The number next to the title counts the settings you changed. A setting
 that has no effect with the chosen preset is hidden.
 
@@ -109,6 +109,9 @@ that has no effect with the chosen preset is hidden.
 | Images processed at the same time        | 1 to 64, 1 by default            | `--image-concurrency`    |
 | Maximum time per book                    | 1 to 1440 minutes, 15 by default | `--validation-timeout`   |
 | Accept a book with warnings              | Off by default                   | Leaves out `--strict`    |
+| Working folder                           | Mac application only             | `--temp`                 |
+| Keep the working files                   | Mac application only             | `--no-clean`             |
+| Settings file                            | A JSON file, up to 64 KiB        | `--config`               |
 
 - The three image quality settings, the conversion to JPEG and the background color are not
   available with the Lossless images preset. The label language and the settings file belong to
@@ -122,6 +125,30 @@ that has no effect with the chosen preset is hidden.
   [Author Workflow Configuration](CLI.md#optional-author-workflow-configuration).
 - With **Accept a book with warnings**, the result shows the number of EPUBCheck warnings. A book
   with errors is still refused.
+- A browser and a container cannot choose a folder of your computer: the
+  [working folder](DESKTOP.md#choose-the-working-folder) and the files kept there are only in the
+  Mac application.
+
+#### Share Your Settings
+
+**Settings file**, at the end of the advanced settings, works in a browser, with Docker and in the
+Mac application:
+
+- **Save my settings** downloads `epub-optimizer-settings.json`, with the preset and the settings you
+  changed. Use it on another computer, or with the [command line](CLI.md#json-configuration):
+
+  ```bash
+  epub-optimizer YourBook.epub --config epub-optimizer-settings.json
+  ```
+
+- **Load settings** reads such a file, or one that you wrote for `--config`. It replaces all the
+  settings of the page: those missing from the file go back to their defaults.
+- Paths and folder settings of the command line, such as `input` or `watch`, mean nothing in the page.
+  It names those it left aside, and any setting with a wrong value. A file with an unknown setting is
+  refused, and nothing changes.
+- The Author workflow settings file is not included: choose it again after loading.
+- The page always gives a book 15 minutes unless you choose another time, while the command line stops
+  EPUBCheck after 2 minutes. For a very large book in the terminal, choose a maximum time before saving.
 
 After an optimization, the result shows how many images the
 [image quality guard](CLI.md#image-quality-guard) checked, the lowest

@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { Preset } from "../types.js";
+import { safeStem } from "./file-names.js";
 import { HttpError } from "./http.js";
 import type { JobView } from "./job-view.js";
 import { MAX_BOOKS } from "./limits.js";
@@ -14,6 +15,7 @@ import { runUiWorker, type UiMode, type UiResult, type UiWorker } from "./worker
 
 /** Half of the temporary storage given to the Docker service; the rest is for the current book. */
 const MAX_KEPT = 512 * 1024 * 1024;
+const ROOT_PREFIX = "epub-ui-";
 const JOB_FILES = new Set(["input.epub", "optimized.epub", "report.json", "report.html"]);
 
 /** A directory created by this process; `owner` tells when it was replaced by another one. */
@@ -66,6 +68,10 @@ export async function createOwned(prefix: string): Promise<OwnedDirectory> {
   const directory = await fs.mkdtemp(prefix);
   return { directory, owner: await fs.lstat(directory) };
 }
+async function removeOwned(target: OwnedDirectory): Promise<void> {
+  await checkOwned(target);
+  await fs.rm(target.directory, { recursive: true });
+}
 const failure = (errorCode: UiKey): UiResult => ({
   success: false,
   errorCode,
@@ -110,7 +116,11 @@ export function describeJob(job: Job): JobView {
 /** The books of the current series and their files, in a private temporary directory. */
 export class JobStore {
   readonly directory: string;
-  private readonly root: OwnedDirectory;
+  /** Private directories of this process: the usual one first, then those of chosen folders. */
+  private readonly roots: [OwnedDirectory, ...OwnedDirectory[]];
+  /** Where new books go. */
+  private root: OwnedDirectory;
+  private chosen?: string;
   private readonly options: JobStoreOptions;
   /** In upload order; one job at most is active. */
   private readonly jobs = new Map<string, Job>();
@@ -119,14 +129,61 @@ export class JobStore {
 
   private constructor(root: OwnedDirectory, options: JobStoreOptions) {
     this.directory = root.directory;
+    this.roots = [root];
     this.root = root;
     this.options = options;
   }
 
   static async create(options: JobStoreOptions): Promise<JobStore> {
-    const directory = await fs.mkdtemp(path.join(options.tempParent ?? os.tmpdir(), "epub-ui-"));
-    await fs.chmod(directory, 0o700);
-    return new JobStore({ directory, owner: await fs.lstat(directory) }, options);
+    const root = await createOwned(path.join(options.tempParent ?? os.tmpdir(), ROOT_PREFIX));
+    await fs.chmod(root.directory, 0o700);
+    return new JobStore(root, options);
+  }
+
+  /** Folder chosen by the user for the working files. */
+  get workFolder(): string | undefined {
+    return this.chosen;
+  }
+
+  /** Private directory for the working files of the moment. */
+  get workingDirectory(): string {
+    return this.root.directory;
+  }
+
+  /** Processes the next books in another folder; the results already there stay in place. */
+  async setWorkFolder(folder: string | undefined): Promise<void> {
+    if (folder === undefined) {
+      this.root = this.roots[0];
+      this.chosen = undefined;
+    } else {
+      try {
+        const parent = await fs.realpath(folder);
+        this.root = await createOwned(path.join(parent, ROOT_PREFIX));
+        this.chosen = parent;
+      } catch {
+        throw new HttpError(400, "workFolderRefused");
+      }
+      this.roots.push(this.root);
+    }
+    // A chosen folder that no longer holds any book is left clean.
+    for (const root of this.roots.slice(1)) {
+      if (root === this.root || this.all().some((job) => this.rootOf(job) === root)) continue;
+      this.roots.splice(this.roots.indexOf(root), 1);
+      if (await this.isPresent(root)) await removeOwned(root);
+    }
+  }
+
+  /** Creates a private directory where the next book is processed. */
+  async createDirectory(prefix: string, root = this.root): Promise<OwnedDirectory> {
+    await this.checkRoot(root);
+    return createOwned(path.join(root.directory, prefix));
+  }
+
+  /** A new place in the chosen folder for the extracted files that the user wants to keep. */
+  keptDirectory(book: string): string | undefined {
+    if (!this.chosen) return undefined;
+    const name = safeStem(book).slice(0, 80).trim().replace(/^\.+/, "_") || "book";
+    return path.join(this.chosen, `${name}-files-${randomUUID().slice(0, 8)}`);
   }
 
   all(): Job[] {
@@ -150,7 +207,7 @@ export class JobStore {
   }
 
   async checkFiles(job: Job): Promise<void> {
-    await checkOwned(this.root);
+    await this.checkRoot(this.rootOf(job));
     await checkOwned(job);
   }
 
@@ -195,7 +252,7 @@ export class JobStore {
     const earlier = this.all();
     let job: Job | undefined;
     try {
-      await checkOwned(this.root);
+      await this.checkRoot(this.root);
       if (keep) await this.makeRoom(length);
       job = {
         id: randomUUID(),
@@ -203,7 +260,7 @@ export class JobStore {
         preset,
         mode,
         ...options,
-        ...(await createOwned(path.join(this.directory, "book-"))),
+        ...(await this.createDirectory("book-")),
         state: "uploading",
         stage: "Upload",
         downloads: 0,
@@ -232,7 +289,8 @@ export class JobStore {
       const input = path.join(job.directory, "input.epub");
       await this.checkFiles(job);
       await this.makeRoom((await fs.lstat(input)).size, job);
-      const next = await createOwned(path.join(this.directory, "book-"));
+      // Beside the first version: files cannot move from a drive to another.
+      const next = await this.createDirectory("book-", this.rootOf(job));
       await fs.rename(input, path.join(next.directory, "input.epub"));
       this.assertOpen();
       job.previous = { directory: job.directory, owner: job.owner, result: job.result! };
@@ -276,14 +334,35 @@ export class JobStore {
       }
   }
   async removeAll(): Promise<void> {
-    await checkOwned(this.root);
-    await fs.rm(this.directory, { recursive: true });
+    const results = await Promise.allSettled(
+      this.roots.map(async (root) => (await this.isPresent(root)) && removeOwned(root))
+    );
+    for (const result of results) if (result.status === "rejected") throw result.reason;
   }
 
   async remove(target: OwnedDirectory): Promise<void> {
-    await checkOwned(this.root);
-    await checkOwned(target);
-    await fs.rm(target.directory, { recursive: true });
+    const root = this.rootOf(target);
+    if (!(await this.isPresent(root))) return;
+    await checkOwned(root);
+    await removeOwned(target);
+  }
+
+  private rootOf({ directory }: OwnedDirectory): OwnedDirectory {
+    return this.roots.find((root) => root.directory === path.dirname(directory)) ?? this.roots[0];
+  }
+
+  /** The drive of a chosen folder can go away; whatever took its place is never touched. */
+  private async isPresent(root: OwnedDirectory): Promise<boolean> {
+    if (root === this.roots[0]) return true;
+    return checkOwned(root).then(
+      () => true,
+      () => false
+    );
+  }
+
+  private async checkRoot(root: OwnedDirectory): Promise<void> {
+    if (!(await this.isPresent(root))) throw new HttpError(409, "workFolderLost");
+    await checkOwned(root);
   }
 
   /** Drops the results of the previous series. */
@@ -363,6 +442,7 @@ export class JobStore {
         mode: job.mode,
         ...pickOptions(job),
         webp: job.webp || job.previous !== undefined,
+        keptDirectory: job.keepFiles ? this.keptDirectory(job.name) : undefined,
         imageConcurrency: this.options.imageConcurrency,
         onProcess: this.options.onProcess,
         onStage: (stage) => {

@@ -11,18 +11,12 @@ import { optimizeBook, StoppedBook, type RunContext } from "./folder-book.js";
 import { findOldVersions, removeOldVersions } from "./folder-storage.js";
 import type { BookChoices, FolderView, StorageView, WatchView } from "./folder-types.js";
 import { watchFolder, type WatchChoices } from "./folder-watch.js";
+import { askFolder, shownPath, type FolderHost } from "./host.js";
 import { HttpError } from "./http.js";
 import type { JobStore } from "./jobs.js";
 import { imagesPerBook } from "./limits.js";
 import type { RunSettings } from "./process.js";
 
-/** What only the desktop application can do. The page never chooses a path by itself. */
-export interface FolderHost {
-  /** Shows the folder dialog of the system; undefined when the user cancels it. */
-  choose: (kind: "input" | "output", current: string | undefined) => Promise<string | undefined>;
-  /** Shows a folder in the file manager. */
-  reveal: (directory: string) => Promise<void>;
-}
 /** The folders that the user can choose; the results of a watched folder have their own. */
 export type FolderKind = "input" | "output" | "watch";
 type Directories = Record<FolderKind, string>;
@@ -49,10 +43,6 @@ const OUTPUT = "optimized";
 /** The last preview of the cleanup, private to the interface. */
 const PLAN = "storage-plan.json";
 
-const shown = (directory: string): string => {
-  const home = os.homedir() + path.sep;
-  return directory.startsWith(home) ? path.join("~", directory.slice(home.length)) : directory;
-};
 const batchArguments = ({ input, output }: Directories) =>
   ({
     batch: input,
@@ -104,9 +94,9 @@ async function readFolder(directories: Directories): Promise<Folder> {
     ...{ directories, targets, results: new Map() },
     refused: books.length > 0 && !plan,
     view: {
-      input: shown(input),
-      output: shown(output),
-      watchOutput: shown(watch),
+      input: shownPath(input),
+      output: shownPath(output),
+      watchOutput: shownPath(watch),
       replaces: await someExist(targets),
       state: "ready",
       books: await Promise.all(
@@ -168,7 +158,12 @@ export class FolderRuns {
     if (this.isBusy()) throw new HttpError(409, "busy");
     this.preparing = true;
     try {
-      const chosen = await this.ask(kind === "input" ? "input" : "output", current?.[kind]);
+      const chosen = await askFolder(
+        this.host,
+        this.closed.signal,
+        kind === "input" ? "input" : "output",
+        current?.[kind]
+      );
       if (!chosen) return;
       // A link chosen by the user leads to a real folder; the command line refuses links.
       const directory = await fs.realpath(chosen).catch(() => {
@@ -332,19 +327,6 @@ export class FolderRuns {
     }
   }
 
-  private ask(kind: "input" | "output", current?: string): Promise<string | undefined> {
-    const { signal } = this.closed;
-    return new Promise((resolve, reject) => {
-      const stop = () => reject(new HttpError(503, "shutdown"));
-      if (signal.aborted) return stop();
-      signal.addEventListener("abort", stop, { once: true });
-      this.host
-        .choose(kind, current)
-        .then(resolve, reject)
-        .finally(() => signal.removeEventListener("abort", stop));
-    });
-  }
-
   /** Optimizes every book with the batch of the command line, and a process for each one. */
   private async process(
     { view, directories, targets }: Folder,
@@ -373,7 +355,15 @@ export class FolderRuns {
               throw new Error(`Output already exists: ${path.basename(target.output)}`);
             const extra = exclusive ? ["--no-overwrite"] : [];
             try {
-              await optimizeBook(this.context(signal, jobs), target, choices, extra, onReport);
+              const name = path.basename(target.input);
+              await optimizeBook(
+                this.context(signal, jobs),
+                target,
+                name,
+                choices,
+                extra,
+                onReport
+              );
             } catch (error) {
               if (error instanceof StoppedBook && error.reason === "timeout")
                 books.find(({ name }) => name === path.basename(target.input))!.errorCode =

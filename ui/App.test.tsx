@@ -457,6 +457,102 @@ it("reads the settings file of the author workflow, without keeping it for the n
     screen.getByLabelText<HTMLSelectElement>("Language of the labels added to the book").value
   ).toBe("en");
 });
+it("saves the settings in a file and loads them back, in a browser too", async () => {
+  const user = userEvent.setup({ applyAccept: false });
+  const saved: Blob[] = [];
+  const names: string[] = [];
+  vi.stubGlobal(
+    "URL",
+    Object.assign(URL, {
+      createObjectURL: (blob: Blob) => "blob:" + saved.push(blob),
+      revokeObjectURL: vi.fn(),
+    })
+  );
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+    this: HTMLAnchorElement
+  ) {
+    names.push(this.download);
+  });
+  const first = show();
+  expect(screen.queryByText("Working folder")).toBeNull();
+  expect(screen.queryByRole("checkbox", { name: "Keep the working files" })).toBeNull();
+  await user.click(screen.getByRole("radio", { name: /Lossless/ }));
+  await user.click(screen.getByRole("checkbox", { name: "Make fonts lighter" }));
+  await user.click(screen.getByRole("button", { name: "Save my settings" }));
+  click.mockRestore();
+  expect(names).toEqual(["epub-optimizer-settings.json"]);
+  const text = await saved[0]!.text();
+  expect(JSON.parse(text)).toEqual({ preset: "lossless", fonts: true, strict: true, clean: true });
+  first.unmount();
+
+  localStorage.removeItem("epub-optimizer-settings");
+  show();
+  const load = (content: string) =>
+    user.upload(
+      document.getElementById("settings-file") as HTMLInputElement,
+      new File([content], "settings.json")
+    );
+  await load(text);
+  expect((await screen.findByText("Settings loaded.")).role).toBe("status");
+  expect(screen.getByRole("radio", { name: /Lossless/ }).ariaChecked).toBe("true");
+  // What the file does not say goes back to its default.
+  await load('{"grayscale":true,"input":"book.epub","clean":false}');
+  const left = "Settings loaded, except those that cannot be used here: input, clean.";
+  expect(await screen.findByText(left)).toBeTruthy();
+  expect(screen.getByRole("radio", { name: /Balanced/ }).ariaChecked).toBe("true");
+  const gray = screen.getByRole<HTMLInputElement>("checkbox", { name: "Black-and-white images" });
+  expect(gray.checked).toBe(true);
+  for (const wrong of ["not JSON", '{"books":1}', "{}" + " ".repeat(65_536)]) {
+    await load(wrong);
+    const refused = await screen.findByText("This file does not contain EPUB Optimizer settings.");
+    expect(refused.role).toBe("alert");
+    expect(gray.checked).toBe(true);
+    await load('{"grayscale":true}');
+    await screen.findByText("Settings loaded.");
+  }
+});
+it("chooses the working folder of the application, where files can then be kept", async () => {
+  const user = userEvent.setup();
+  let view: { path?: string; lost?: string } = { lost: "/Volumes/Old" };
+  const actions: string[] = [];
+  requestMock.mockImplementation(async (_token, url) => {
+    if (url === "/api/jobs") return [];
+    if (url === "/api/folder") return null;
+    const action = url.slice("/api/work-folder".length);
+    if (action) actions.push(action);
+    if (action === "/choose") view = { path: "/Volumes/New" };
+    if (action === "/reset") view = {};
+    return view;
+  });
+  localStorage.setItem("epub-optimizer-settings", '{"keepFiles":true}');
+  render(<App token="private-session" maxUpload={1024 * 1024} folders />);
+  const keep = () =>
+    screen.getByRole<HTMLInputElement>("checkbox", { name: "Keep the working files" });
+  const missing = "/Volumes/Old cannot be found today: the usual folder is used.";
+  expect((await screen.findByText(missing)).role).toBe("alert");
+  // The missing folder can also be forgotten.
+  expect(screen.getByRole("button", { name: "Usual folder" })).toBeTruthy();
+  // Without a chosen folder, the kept choice has no effect.
+  expect([keep().checked, keep().disabled]).toEqual([false, true]);
+  expect(screen.getByText("First choose a working folder.")).toBeTruthy();
+  const buttons = () => within(screen.getByRole("group", { name: "Working folder" }));
+  await user.click(buttons().getByRole("button", { name: "Choose another folder" }));
+  expect(await screen.findByText("/Volumes/New")).toBeTruthy();
+  expect([keep().checked, keep().disabled]).toEqual([true, false]);
+  await choose(user);
+  uploadMock.mockResolvedValue(success);
+  await user.click(screen.getByRole("button", { name: "Optimize my EPUB" }));
+  expect(uploadMock.mock.lastCall![5]).toEqual({ ...NO_OPTIONS, keepFiles: true });
+  await user.click(buttons().getByRole("button", { name: "Open" }));
+  await user.click(buttons().getByRole("button", { name: "Usual folder" }));
+  await waitFor(() => expect(screen.queryByText("/Volumes/New")).toBeNull());
+  expect(keep().disabled).toBe(true);
+  expect(actions).toEqual(["/choose", "/reveal", "/reset"]);
+
+  requestMock.mockRejectedValueOnce(new ApiError("Refused", "workFolderRefused"));
+  await user.click(buttons().getByRole("button", { name: "Choose another folder" }));
+  expect(await screen.findByText(/^EPUB Optimizer cannot write in this folder/)).toBeTruthy();
+});
 it("offers PNG recompression with lossless images only", async () => {
   const user = userEvent.setup();
   show();
@@ -1376,6 +1472,7 @@ it("lists the old versions of the watched books before it deletes them", async (
   const actions: string[] = [];
   requestMock.mockImplementation(async (_token, url) => {
     if (url === "/api/jobs") return [];
+    if (url === "/api/work-folder") return {};
     const action = url.slice("/api/folder/".length);
     if (action) actions.push(action);
     if (action.startsWith("versions?"))
