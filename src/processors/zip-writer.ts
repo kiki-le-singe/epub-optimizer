@@ -27,13 +27,18 @@ interface WrittenData {
 /**
  * Lists the deflated, unencrypted entries of an EPUB that fit the classic ZIP format.
  * Ambiguous (duplicate) paths are dropped so they are always recompressed.
+ * `names` holds every path of the archive, reusable or not.
  */
-export async function readOriginalEntries(epubPath: string): Promise<Map<string, OriginalEntry>> {
+export async function readOriginalEntries(
+  epubPath: string
+): Promise<{ entries: Map<string, OriginalEntry>; names: Set<string> }> {
   const directory = await unzipper.Open.file(epubPath);
   const entries = new Map<string, OriginalEntry>();
+  const names = new Set<string>();
   const duplicates = new Set<string>();
   for (const file of directory.files) {
     const name = file.path.replace(/\\/g, "/");
+    names.add(name);
     if (entries.has(name)) duplicates.add(name);
     if (
       file.type !== "File" ||
@@ -52,7 +57,7 @@ export async function readOriginalEntries(epubPath: string): Promise<Map<string,
     });
   }
   for (const name of duplicates) entries.delete(name);
-  return entries;
+  return { entries, names };
 }
 
 function dosDateTime(date: Date): { time: number; date: number } {

@@ -5,7 +5,7 @@ import sharp, { type OutputInfo, type Sharp } from "sharp";
 import pLimit from "p-limit";
 import config from "../utils/config.js";
 import { randomUUID } from "node:crypto";
-import { DEFAULT_FILE_CONCURRENCY } from "../utils/files.js";
+import { collectFiles, DEFAULT_FILE_CONCURRENCY } from "../utils/files.js";
 import { isAnimatedPng } from "../utils/png-animation.js";
 import { describeDamagedImage } from "../utils/image-check.js";
 import {
@@ -44,23 +44,6 @@ export interface ImageOpts {
 
 const IMAGE_EXT_RE = /\.(jpe?g|png|webp|gif|avif|svg)$/i;
 
-async function collectImages(dir: string): Promise<string[]> {
-  const out: string[] = [];
-  const entries = await fs.readdir(dir);
-  await Promise.all(
-    entries.map(async (entry) => {
-      const fullPath = path.join(dir, entry);
-      const stat = await fs.stat(fullPath);
-      if (stat.isDirectory()) {
-        out.push(...(await collectImages(fullPath)));
-      } else if (IMAGE_EXT_RE.test(entry)) {
-        out.push(fullPath);
-      }
-    })
-  );
-  return out;
-}
-
 /**
  * Optimize images in a directory recursively, in parallel.
  * Combines resize (if `maxDim` is set) and re-encode into a single sharp pass.
@@ -68,7 +51,7 @@ async function collectImages(dir: string): Promise<string[]> {
  */
 async function optimizeImages(dir: string, opts: ImageOpts = {}): Promise<void> {
   try {
-    const files = await collectImages(dir);
+    const files = await collectFiles(dir, (file) => IMAGE_EXT_RE.test(file));
     const skip = opts.skip;
     const targets = skip ? files.filter((f) => !skip.has(f)) : files;
     const limit = pLimit(opts.concurrency ?? DEFAULT_FILE_CONCURRENCY);
