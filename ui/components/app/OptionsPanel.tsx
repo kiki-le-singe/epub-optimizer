@@ -7,6 +7,7 @@ import { Label } from "../ui/label.js";
 import { RadioGroup, RadioGroupItem } from "../ui/radio-group.js";
 import {
   allowedOptions,
+  DEFAULT_PRESET,
   IMAGE_SIZES,
   isAllowed,
   optionsQuery,
@@ -16,7 +17,6 @@ import {
 import type { UiLanguage } from "../../../src/ui/translations.js";
 import type { Mode, Preset } from "../../lib/api.js";
 import type { Translate } from "../../lib/i18n.js";
-import { DEFAULT_PRESET } from "../../lib/preferences.js";
 import { cn } from "../../lib/utils.js";
 import { AdvancedOptions } from "./AdvancedOptions.js";
 import type { FolderChoices } from "./FolderSettings.js";
@@ -41,6 +41,7 @@ export function OptionsPanel({
   imageConcurrency,
   start,
   language,
+  advanced,
   t,
 }: {
   preset: Preset;
@@ -58,6 +59,8 @@ export function OptionsPanel({
   imageConcurrency: number;
   start: (mode: Mode) => void;
   language: UiLanguage;
+  /** End of the advanced settings. */
+  advanced: ReactNode;
   t: Translate;
 }): ReactNode {
   const allowed = (name: keyof UiOptions) => isAllowed(name, preset);
@@ -187,7 +190,9 @@ export function OptionsPanel({
         imageConcurrency={imageConcurrency}
         language={language}
         t={t}
-      />
+      >
+        {advanced}
+      </AdvancedOptions>
       {preset === "author" && (
         <Alert className="mt-3 border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200">
           <AlertDescription className="text-xs">{t("authorNote")}</AlertDescription>

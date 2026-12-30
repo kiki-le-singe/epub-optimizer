@@ -13,17 +13,23 @@ import {
   sessionCookie,
   setSecurityHeaders,
 } from "./http.js";
-import type { FolderHost } from "./folder.js";
+import type { FolderHost } from "./host.js";
 import { describeJob, JobStore, type Upload } from "./jobs.js";
 import { KEPT_VERSIONS, MAX_FOLDER_JOBS, SETTLE_SECONDS } from "./limits.js";
-import { InvalidOption, isInRange, readOptions, readSwitch, type NumberRange } from "./options.js";
+import {
+  InvalidOption,
+  isInRange,
+  PRESETS,
+  readOptions,
+  readSwitch,
+  type NumberRange,
+} from "./options.js";
 import { resolveAuthorWorkflowConfig } from "../utils/author-workflow-config.js";
 import { uiHtml } from "./page.js";
 import type { RunSettings } from "./process.js";
 import type { runUiWorker, UiMode } from "./worker.js";
 
 const MAX_UPLOAD = 256 * 1024 * 1024;
-const PRESETS: readonly string[] = ["balanced", "lossless", "author"] satisfies Preset[];
 const MODES: readonly string[] = ["optimize", "inspect", "validate"] satisfies UiMode[];
 
 /** Reads what to do with an uploaded book from the address of the request. */
@@ -31,7 +37,7 @@ function readUploadQuery(
   query: URLSearchParams
 ): Pick<Upload, "preset" | "mode" | "options" | "keep"> {
   const preset = query.get("preset") ?? "";
-  if (!PRESETS.includes(preset) || query.getAll("preset").length !== 1)
+  if (!PRESETS.some((name) => name === preset) || query.getAll("preset").length !== 1)
     throw new HttpError(400, "unknownPreset");
   const mode = query.get("mode") ?? "optimize";
   if (!MODES.includes(mode) || query.getAll("mode").length > 1)
@@ -111,6 +117,9 @@ export async function startLocalUi(
   const folders =
     options.folders &&
     new (await import("./folder.js")).FolderRuns(options.folders, store, options);
+  const workFolder =
+    options.folders && new (await import("./work-folder.js")).WorkFolder(options.folders, store);
+  await workFolder?.restore();
   const token = randomBytes(32).toString("hex");
   const assets =
     options.assetsDirectory ?? fileURLToPath(new URL("../../ui-assets/", import.meta.url));
@@ -133,8 +142,14 @@ export async function startLocalUi(
     return true;
   };
 
+  /** Files can only be kept in a folder that the user chose. */
+  const checkKeptFiles = <T extends Pick<Upload, "options">>(choices: T): T => {
+    if (choices.options.keepFiles && !store.workFolder) throw new HttpError(400, "invalidOption");
+    return choices;
+  };
+
   const upload = async (req: IncomingMessage, res: ServerResponse, query: URLSearchParams) => {
-    const choices = readUploadQuery(query);
+    const choices = checkKeptFiles(readUploadQuery(query));
     store.assertAvailable(choices.keep);
     const book = readUploadHeaders(req, maxUpload);
     const content = req.iterator({ destroyOnReturn: false });
@@ -165,12 +180,15 @@ export async function startLocalUi(
         if (!Number.isInteger(jobs) || jobs < 1 || jobs > MAX_FOLDER_JOBS)
           throw new HttpError(400, "invalidOption");
         const replace = readSwitch(url.searchParams, "replace");
-        await folders.start({ ...readBookChoices(url.searchParams), jobs, replace });
+        await folders.start({
+          ...checkKeptFiles(readBookChoices(url.searchParams)),
+          ...{ jobs, replace },
+        });
         break;
       }
       case "/watch": {
         const settle = readNumber(url.searchParams, "settle", SETTLE_SECONDS);
-        await folders.watch({ ...readBookChoices(url.searchParams), settle });
+        await folders.watch({ ...checkKeptFiles(readBookChoices(url.searchParams)), settle });
         break;
       }
       case "/versions":
@@ -200,6 +218,22 @@ export async function startLocalUi(
     sendJson(res, 200, folders.view());
   };
 
+  /** Requests about the working folder of the desktop application; unknown elsewhere. */
+  const handleWorkFolder = async (
+    req: IncomingMessage,
+    res: ServerResponse,
+    url: URL
+  ): Promise<void> => {
+    if (!workFolder) throw new HttpError(404, "notFound");
+    const action = url.pathname.slice("/api/work-folder".length);
+    if (req.method !== (action ? "POST" : "GET")) throw new HttpError(405, "methodNotAllowed");
+    if (action === "/choose") await workFolder.choose();
+    else if (action === "/reset") await workFolder.reset();
+    else if (action === "/reveal") await workFolder.reveal();
+    else if (action) throw new HttpError(404, "notFound");
+    sendJson(res, 200, workFolder.view());
+  };
+
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     setSecurityHeaders(res);
     const url = localAddress(req);
@@ -213,6 +247,7 @@ export async function startLocalUi(
       return sendJson(res, 200, store.all().map(describeJob));
     if (url.pathname === "/api/jobs" && posting) return upload(req, res, url.searchParams);
     if (/^\/api\/folder(\/|$)/.test(url.pathname)) return handleFolder(req, res, url);
+    if (/^\/api\/work-folder(\/|$)/.test(url.pathname)) return handleWorkFolder(req, res, url);
     const allow = (allowed: boolean) => {
       if (!allowed) throw new HttpError(405, "methodNotAllowed");
     };
@@ -289,6 +324,7 @@ export async function startLocalUi(
         store.close();
         const stopped = new Promise<void>((resolve) => server.close(() => resolve()));
         server.closeAllConnections();
+        workFolder?.close();
         await Promise.all([store.stopAll(), folders?.close()]);
         await Promise.allSettled([...requests]);
         await stopped;

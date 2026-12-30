@@ -51,6 +51,8 @@ export interface WatchOptions {
   runBook?: BatchOptions["runBook"];
   /** Identifies the settings that `runBook` applies, in place of the arguments. */
   settings?: Record<string, unknown>;
+  /** Existing directory for the private copies of the books; the system's one by default. */
+  tempParent?: string;
 }
 export interface WatchReport {
   succeeded: number;
@@ -221,7 +223,9 @@ export async function runWatch(args: Args, options: WatchOptions): Promise<Watch
           continue;
         prior.attempted = true;
         // Copy a stable, no-follow file descriptor into a private snapshot. Never extract the live drop file.
-        const snapshotDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "epub-watch-"));
+        const snapshotDirectory = await fs.mkdtemp(
+          path.join(options.tempParent ?? os.tmpdir(), "epub-watch-")
+        );
         const snapshotOwner = await fs.lstat(snapshotDirectory);
         const snapshot = path.join(snapshotDirectory, "input.epub");
         let directory: string | undefined;

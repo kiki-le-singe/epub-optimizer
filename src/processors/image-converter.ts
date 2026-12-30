@@ -5,7 +5,7 @@ import sharp from "sharp";
 import * as cheerio from "cheerio";
 import pLimit from "p-limit";
 import { getOPFPath, getContentPath } from "../utils/epub-utils.js";
-import { DEFAULT_FILE_CONCURRENCY } from "../utils/files.js";
+import { collectFiles, DEFAULT_FILE_CONCURRENCY } from "../utils/files.js";
 import { isAnimatedPng } from "../utils/png-animation.js";
 import { describeDamagedImage } from "../utils/image-check.js";
 import { resolvePngBackground } from "../utils/pipeline-options.js";
@@ -182,27 +182,6 @@ async function maybeConvertOne(
     );
     return null;
   }
-}
-
-async function collectFiles(
-  dir: string,
-  shouldInclude: (filePath: string) => boolean
-): Promise<string[]> {
-  const out: string[] = [];
-  const entries = await fs.readdir(dir, { withFileTypes: true });
-
-  await Promise.all(
-    entries.map(async (entry) => {
-      const fullPath = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        out.push(...(await collectFiles(fullPath, shouldInclude)));
-      } else if (shouldInclude(fullPath)) {
-        out.push(fullPath);
-      }
-    })
-  );
-
-  return out;
 }
 
 function toPosixPath(filePath: string): string {
@@ -880,4 +859,4 @@ function formatBytes(bytes: number, decimals = 2): string {
   return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + " " + sizes[i];
 }
 
-export { convertPngToJpeg, collectFiles, toPosixPath, toContentRel, formatBytes };
+export { convertPngToJpeg, toPosixPath, toContentRel, formatBytes };

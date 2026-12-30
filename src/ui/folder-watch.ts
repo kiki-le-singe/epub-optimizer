@@ -40,23 +40,26 @@ export async function watchFolder(
     };
     view.books = [book, ...others].slice(0, MAX_SHOWN_BOOKS);
   };
-  // The time limit and the number of images at a time do not change a result.
-  const settings = { ...choices.options, minutes: undefined, concurrency: undefined };
+  // These options do not change a result.
+  const unrelated = { minutes: undefined, concurrency: undefined, keepFiles: undefined };
+  const settings = { ...choices.options, ...unrelated };
   try {
     await runWatch(
       { watch: folder.input, outputDir: folder.output, watchSettleMs: settle * 1000 } as Args,
       {
         signal: context.signal,
+        tempParent: context.store.workingDirectory,
         settings: { preset: choices.preset, ...settings },
         onBook: follow,
         runBook: async (target, { onReport }) => {
+          const running = () => view.books.find(({ state }) => state === "running");
           try {
-            await optimizeBook(context, target, choices, [], onReport);
+            await optimizeBook(context, target, running()?.name ?? "", choices, [], onReport);
           } catch (error) {
             if (!(error instanceof StoppedBook)) throw error;
             // The book was not at fault: the next watch starts it again.
             if (error.reason === "cancelled") return false;
-            const book = view.books.find(({ state }) => state === "running");
+            const book = running();
             if (book) book.errorCode = error.reason;
             throw error;
           }

@@ -4,14 +4,13 @@ import sharp from "sharp";
 import pLimit from "p-limit";
 import { reportInfo, reportWarning } from "../utils/diagnostics.js";
 import { getContentPath, getOPFPath, parseOPF } from "../utils/epub-utils.js";
-import { DEFAULT_FILE_CONCURRENCY } from "../utils/files.js";
+import { collectFiles, DEFAULT_FILE_CONCURRENCY } from "../utils/files.js";
 import { DEFAULT_MIN_IMAGE_SSIM, imageSsim, toGrayscale } from "../utils/image-quality.js";
 import type { ImageQualityRecord } from "../utils/image-quality-record.js";
 import { findDeclaredCovers } from "../utils/epub-cover.js";
 import { isAnimatedPng } from "../utils/png-animation.js";
 import { describeDamagedImage } from "../utils/image-check.js";
 import {
-  collectFiles,
   commitConversions,
   formatBytes,
   toContentRel,

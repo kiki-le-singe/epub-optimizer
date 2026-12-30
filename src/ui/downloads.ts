@@ -4,6 +4,7 @@ import path from "node:path";
 import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import yazl from "yazl";
+import { safeStem } from "./file-names.js";
 import { attachment, HttpError } from "./http.js";
 import { readArchiveImage } from "./images.js";
 import { hasOutput, type Job, type JobStore } from "./jobs.js";
@@ -12,7 +13,7 @@ import { hasOutput, type Job, type JobStore } from "./jobs.js";
 export function archiveNames(books: string[]): string[] {
   const used = new Set<string>();
   return books.map((book) => {
-    const stem = book.replace(/\.epub$/i, "").replace(/[\p{Cc}\\/:*?"<>|]/gu, "_");
+    const stem = safeStem(book);
     for (let copy = 1; ; copy++) {
       const name = `${stem}-optimized${copy > 1 ? ` (${copy})` : ""}.epub`;
       // Some file systems ignore case and accent encoding.

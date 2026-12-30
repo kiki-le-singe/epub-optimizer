@@ -1,47 +1,12 @@
 import { assertDistinctInputOutput } from "./output-transaction.js";
 import fs from "node:fs";
 import path from "node:path";
-
-const paths = new Set([
-  "input",
-  "output",
-  "temp",
-  "batch",
-  "watch",
-  "output-dir",
-  "report-json",
-  "report-html",
-  "author-config",
-]);
-const strings = new Set([...paths, "preset", "lang", "png-background"]);
-const numbers = new Set([
-  "jpg-quality",
-  "png-quality",
-  "min-image-ssim",
-  "max-image-dim",
-  "target-size",
-  "image-concurrency",
-  "validation-timeout",
-  "watch-settle-ms",
-  "jobs",
-]);
-const booleans = new Set([
-  "fonts",
-  "repair",
-  "author-workflow",
-  "convert-png",
-  "preserve-cover",
-  "convert-webp",
-  "grayscale",
-  "recompress-png",
-  "lazy-loading",
-  "strict",
-  "profile",
-  "clean",
-  "overwrite",
-  "doctor",
-  "validate-only",
-]);
+import {
+  CONFIG_BOOLEANS as booleans,
+  CONFIG_NUMBERS as numbers,
+  CONFIG_PATHS as paths,
+  CONFIG_STRINGS as strings,
+} from "./cli-config-keys.js";
 
 /** JSON only: no executable configuration, includes, environment interpolation or purge actions. */
 export function readCliConfig(file: string): Record<string, unknown> {
