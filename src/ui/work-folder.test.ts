@@ -196,9 +196,14 @@ it.each([false, true])(
     await kit.work("choose");
     await kit.upload("Lost.epub");
     const lost = path.dirname(kit.worker.mock.lastCall![0].directory);
+    // Made before the other one goes away: Linux gives the number of a removed folder to the next one.
+    const another = await kit.made("Another");
     await fs.rm(drive, { recursive: true });
     // Another folder with the same name is not ours: nothing there may be removed.
-    if (replaced) await fs.mkdir(lost, { recursive: true });
+    if (replaced) {
+      await fs.mkdir(drive);
+      await fs.rename(another, lost);
+    }
     for (const answer of [await kit.upload("Next.epub", "&keep=1"), await kit.work("reveal")])
       expect([answer.status, answer.body.code]).toEqual([409, "workFolderLost"]);
     await kit.work("reset");
