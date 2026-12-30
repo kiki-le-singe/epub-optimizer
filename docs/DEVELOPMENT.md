@@ -49,7 +49,6 @@ epub-optimizer/
     ├── pipeline.ts         # CLI entry point for the shared optimization pipeline
     ├── cli.ts              # yargs-based argument parser
     ├── types.ts            # TypeScript type definitions
-    ├── types.d.ts          # Additional TypeScript declarations
     ├── processors/         # Content-processing modules
     │   ├── epub-processor.ts       # Extraction and content processing without publication
     │   ├── archive-processor.ts    # EPUB extraction/compression (zip-slip safe)
@@ -294,11 +293,10 @@ This project uses the following dependencies:
 
 ### Key npm Packages
 
-- **cheerio** - For robust HTML/XHTML DOM manipulation
+- **cheerio** - For robust HTML/XHTML DOM manipulation, including the minification of pages
 - **entities** - For resolving HTML named character references in XHTML
 - **clean-css** - For CSS minification
 - **fs-extra** - Enhanced file system operations
-- **html-minifier-terser** - For HTML minification
 - **sharp** - For image optimization (JPEG, PNG, WebP, GIF, AVIF, SVG)
 - **unzipper** - For extracting EPUB files
 - **yazl** - For cross-platform EPUB archive creation (pure JavaScript ZIP implementation)

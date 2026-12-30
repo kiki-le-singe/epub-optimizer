@@ -1,11 +1,9 @@
 import { reportInfo } from "../utils/diagnostics.js";
 import fs from "fs-extra";
 import path from "node:path";
-import { minify } from "html-minifier-terser";
 import CleanCSS from "clean-css";
 import * as cheerio from "cheerio";
 import { minify as terserMinify } from "terser";
-import config from "../utils/config.js";
 import { isXHTMLContent, normalizeNamedEntities, normalizeVoidElements } from "../utils/xhtml.js";
 import { collectFiles, forEachFileLimited, hasExtension } from "../utils/files.js";
 import { collectManifestResources } from "../utils/epub-utils.js";
@@ -17,18 +15,42 @@ const XHTML_QUERY = {
   mediaTypes: new Set(["application/xhtml+xml"]),
   extensions: new Set([".xhtml"]),
 };
-const RAW_TEXT_ELEMENTS: ReadonlySet<string> = new Set(["script", "style"]);
+/** Script types that contain JavaScript; others, such as JSON or templates, stay as written. */
+const JAVASCRIPT_TYPES: ReadonlySet<string> = new Set([
+  "",
+  "text/javascript",
+  "text/ecmascript",
+  "text/jscript",
+  "application/javascript",
+  "application/x-javascript",
+  "application/ecmascript",
+  "module",
+]);
+const EVENT_ATTRIBUTE_RE = /^on[a-z]{3,}$/;
+/** Conditional comments, and those marked as important with `!` or `#`. */
+const KEPT_COMMENT_RE = /^\[if\s[^\]]+]|\[endif]$|^!|^\s*#/;
 const XML_MARKUP_RE = /[<&]|\]\]>/;
+/** What would end a script or a style early, or hide its end, in a page that is not XHTML. */
+const HTML_MARKUP_RE = /<\/(?:script|style)|<!--/i;
+
+/** The part of a parsed node used here: cheerio does not export the node types. */
+interface MarkupNode {
+  type: string;
+  name?: string;
+  data?: string;
+  attribs?: Record<string, string>;
+  children?: MarkupNode[];
+}
 
 /**
  * CleanCSS reports unsupported syntax as warnings and may still return a
  * partial stylesheet. Accept only a complete, smaller result. Inline
  * declarations and media queries need a temporary rule for its CSS parser.
  */
-function minifyCssText(text: string, type?: string, xhtml = false): string {
+function minifyCssText(text: string, type?: string, markup?: RegExp): string {
   // Serialized XML references and CDATA are not raw CSS. Passing them through
-  // an HTML/CSS parser can truncate references or discard the CDATA wrapper.
-  if (xhtml && XML_MARKUP_RE.test(text)) return text;
+  // a CSS parser can truncate references or discard the CDATA wrapper.
+  if (markup?.test(text)) return text;
   const input =
     type === "inline" ? `*{${text}}` : type === "media" ? `@media ${text}{a{top:0}}` : text;
   const result = new CleanCSS({
@@ -46,48 +68,98 @@ function minifyCssText(text: string, type?: string, xhtml = false): string {
     if (match?.[1] === undefined) return text;
     styles = match[1];
   }
-  // A safe input can produce XML delimiters through CSS escape shortening.
-  if (xhtml && XML_MARKUP_RE.test(styles)) return text;
+  // A safe input can produce markup delimiters through CSS escape shortening.
+  if (markup?.test(styles)) return text;
   return Buffer.byteLength(styles) < Buffer.byteLength(text) ? styles : text;
 }
 
 /**
- * Minify a script body or event attribute of an XHTML document. There the code
- * is XML character data, so `<`, `&` and `]]>` are unsafe: CDATA-wrapped or
+ * Minify a script body or event attribute. In an XHTML document the code is XML
+ * character data, so `<`, `&` and `]]>` are unsafe: CDATA-wrapped or
  * entity-escaped code is kept byte for byte, and a result that would need
  * escaping (for example `a&&b()`) is discarded in favour of the original.
  */
-async function minifyXhtmlJS(text: string, inline?: boolean): Promise<string> {
-  if (XML_MARKUP_RE.test(text)) return text;
+async function minifyJsText(text: string, inline: boolean, markup: RegExp): Promise<string> {
+  if (markup.test(text)) return text;
   try {
-    const result = await terserMinify(text, { parse: { bare_returns: inline === true } });
+    const { code } = await terserMinify(text, {
+      parse: { bare_returns: inline },
+      // Attributes are written between double quotes.
+      format: { quote_style: inline ? 1 : 0 },
+    });
     // Terser retains semicolons that form a required empty statement, such as
     // the body of `while (poll());`. Keep its output syntactically complete.
-    const code = result.code;
-    return code === undefined || XML_MARKUP_RE.test(code) ? text : code;
+    if (code === undefined || markup.test(code)) return text;
+    return Buffer.byteLength(code) < Buffer.byteLength(text) ? code : text;
   } catch {
     return text;
   }
 }
 
+const escapeText = (text = ""): string =>
+  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
 /**
- * Re-express CDATA sections outside script/style as escaped character data,
- * which is equivalent XML. html-minifier parses HTML, where such a section is
- * a bogus comment and would be dropped together with its text.
+ * Remove the comments of an element, and re-express its CDATA sections as
+ * escaped character data, which is equivalent XML: the next steps can then read
+ * the page without taking the content of a section for markup. The list is
+ * rebuilt once, because a crafted page can contain a huge number of comments.
  */
-function escapeCdataSections($: cheerio.CheerioAPI): void {
-  $("*")
-    .contents()
-    .filter((_, node) => (node as { type?: string }).type === "cdata")
-    .each((_, node) => {
-      const parentName = (node.parent as { name?: string } | null)?.name ?? "";
-      if (RAW_TEXT_ELEMENTS.has(parentName.split(":").at(-1)?.toLowerCase() ?? "")) return;
-      // cheerio only wraps a bare CDATA node when it is given as a list.
-      const section = $([node]);
-      section.replaceWith(
-        section.text().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-      );
-    });
+function simplifyChildren(parent: MarkupNode): void {
+  const children = (parent.children ?? []).flatMap((node) => {
+    if (node.type === "comment") return KEPT_COMMENT_RE.test(node.data ?? "") ? [node] : [];
+    if (node.type !== "cdata") return [node];
+    return (node.children ?? []).map((text) =>
+      Object.assign(text, { data: escapeText(text.data) })
+    );
+  });
+  children.forEach((node, index) =>
+    Object.assign(node, {
+      parent,
+      prev: children[index - 1] ?? null,
+      next: children[index + 1] ?? null,
+    })
+  );
+  parent.children = children;
+}
+
+/**
+ * Remove comments and minify the styles and scripts of a parsed document. Its
+ * elements, their order and their text stay as they are: no HTML rule is
+ * applied, because they would move or close elements that XHTML allows.
+ */
+async function minifyMarkup($: cheerio.CheerioAPI, xhtml: boolean): Promise<void> {
+  const markup = xhtml ? XML_MARKUP_RE : HTML_MARKUP_RE;
+  simplifyChildren($.root()[0] as unknown as MarkupNode);
+
+  for (const element of $("*").toArray() as unknown as MarkupNode[]) {
+    const name = element.name?.split(":").at(-1)?.toLowerCase() ?? "";
+    const isCode = name === "script" || name === "style";
+    if (!isCode) simplifyChildren(element);
+    const attributes = element.attribs ?? {};
+    const type = (attributes.type ?? "").split(";", 1)[0]!.trim().toLowerCase();
+    const isStyle = name === "style" && (type === "" || type === "text/css");
+    const isStylesheet =
+      isStyle || (name === "link" && /\bstylesheet\b/i.test(attributes.rel ?? ""));
+
+    for (const [attribute, value] of Object.entries(attributes)) {
+      if (attribute === "class")
+        attributes.class = value.replace(/[ \n\r\t\f]+/g, " ").replace(/^ | $/g, "");
+      else if (attribute === "style")
+        attributes.style = minifyCssText(value.trim(), "inline", markup);
+      else if (attribute === "media" && isStylesheet)
+        attributes.media = minifyCssText(value.trim(), "media", markup);
+      else if (EVENT_ATTRIBUTE_RE.test(attribute))
+        attributes[attribute] = await minifyJsText(value.trim(), true, markup);
+    }
+
+    // Anything else than plain text, such as a CDATA section, stays as written.
+    const [content, ...others] = isCode ? (element.children ?? []) : [];
+    if (content?.type !== "text" || content.data === undefined || others.length) continue;
+    if (isStyle) content.data = minifyCssText(content.data, undefined, markup);
+    else if (name === "script" && JAVASCRIPT_TYPES.has(type))
+      content.data = await minifyJsText(content.data, false, markup);
+  }
 }
 
 /**
@@ -127,7 +199,7 @@ async function processHTML(dir: string): Promise<void> {
 }
 
 /**
- * Minify HTML/XHTML file using cheerio and html-minifier-terser
+ * Minify HTML/XHTML file using cheerio
  * @param filePath Path to HTML/XHTML file
  * @throws Error if minification fails
  */
@@ -152,21 +224,10 @@ async function minifyHTML(filePath: string, options: { xhtml?: boolean } = {}): 
     // subsequent HTML/CSS minifier interprets as CSS syntax instead of text.
     const $ = cheerio.load(normalized, isXHTML ? { xml: { decodeEntities: false } } : {});
     const originalStructure = isXHTML ? xhtmlStructure($) : undefined;
-    if (isXHTML) escapeCdataSections($);
+    await minifyMarkup($, isXHTML);
     // Use .xml() for XHTML to preserve XML structure (self-closing tags, etc.)
-    const domContent = isXHTML ? $.xml() : $.html();
-    const minified = await minify(domContent, {
-      ...config.htmlOptions,
-      // html-minifier-terser requires a promise here despite its sync types.
-      minifyCSS: (async (text: string, type?: string) =>
-        minifyCssText(text, type, isXHTML)) as unknown as (text: string, type?: string) => string,
-      ...(isXHTML
-        ? {
-            // html-minifier-terser awaits minifyJS; its types only declare the sync form.
-            minifyJS: minifyXhtmlJS as unknown as (text: string, inline?: boolean) => string,
-          }
-        : {}),
-    });
+    const minified = isXHTML ? $.xml() : $.html();
+    // Nothing above should change the structure: this check protects the book if something does.
     if (
       isXHTML &&
       xhtmlStructure(cheerio.load(minified, { xml: { decodeEntities: false } })) !==
