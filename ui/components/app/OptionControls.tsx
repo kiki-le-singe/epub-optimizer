@@ -58,30 +58,47 @@ export function OptionField({
   id,
   label,
   description,
-  error = false,
+  status,
   disabled,
+  group = false,
   children,
 }: {
   id: string;
   label: string;
   description: string;
-  /** The description explains why the last choice was refused. */
-  error?: boolean;
+  /** The description tells what became of the last choice. */
+  status?: "success" | "error";
   disabled: boolean;
+  /** Several buttons rather than one control. */
+  group?: boolean;
   children: ReactNode;
 }): ReactNode {
   return (
-    <div className={cn("mt-2.5 rounded-lg border p-3.5", disabled && "opacity-60")}>
-      <Label htmlFor={id} className="mb-2 block text-xs font-semibold">
-        {label}
-      </Label>
+    <div
+      role={group ? "group" : undefined}
+      aria-labelledby={group ? id + "-label" : undefined}
+      className={cn("mt-2.5 rounded-lg border p-3.5", disabled && "opacity-60")}
+    >
+      {group ? (
+        <p id={id + "-label"} className="mb-2 text-xs font-semibold">
+          {label}
+        </p>
+      ) : (
+        <Label htmlFor={id} className="mb-2 block text-xs font-semibold">
+          {label}
+        </Label>
+      )}
       <div className="flex flex-wrap items-center gap-2">{children}</div>
       <p
         id={id + "-description"}
-        role={error ? "alert" : undefined}
+        role={status === "error" ? "alert" : status && "status"}
         className={cn(
           "mt-2 text-[11px] leading-relaxed",
-          error ? "text-destructive" : "text-muted-foreground"
+          status === "error"
+            ? "text-destructive"
+            : status
+              ? "text-primary-text"
+              : "text-muted-foreground"
         )}
       >
         {description}

@@ -49,7 +49,6 @@ epub-optimizer/
     ├── pipeline.ts         # CLI entry point for the shared optimization pipeline
     ├── cli.ts              # yargs-based argument parser
     ├── types.ts            # TypeScript type definitions
-    ├── types.d.ts          # Additional TypeScript declarations
     ├── processors/         # Content-processing modules
     │   ├── epub-processor.ts       # Extraction and content processing without publication
     │   ├── archive-processor.ts    # EPUB extraction/compression (zip-slip safe)
@@ -172,10 +171,10 @@ pnpm test:desktop
 
 `pnpm build:desktop --app-only` skips the installer, whose compression takes about a minute.
 `pnpm test:desktop` opens the application several times with a generated book: it selects a book
-sent by the Finder, optimizes it, saves it, and checks the questions before closing, folders, the new
-version notice, the terminal command and the cleanup. It adds this command to its own temporary folder,
-never to `/usr/local/bin`. Pass the path of another copy of the application to test that one. Windows
-appear on the screen during the test.
+sent by the Finder, optimizes it, saves it, and checks the questions before closing, folders, the
+working folder, the settings file, the new version notice, the terminal command and the cleanup. It adds this command to its own temporary folder,
+never to `/usr/local/bin`. Pass the path of another copy of the application to test that one. The
+application stays in the background during the test; with `--front`, as on GitHub, its windows appear.
 
 The application is not signed with an Apple certificate; see
 [Allow the first start](DESKTOP.md#allow-the-first-start).
@@ -294,11 +293,10 @@ This project uses the following dependencies:
 
 ### Key npm Packages
 
-- **cheerio** - For robust HTML/XHTML DOM manipulation
+- **cheerio** - For robust HTML/XHTML DOM manipulation, including the minification of pages
 - **entities** - For resolving HTML named character references in XHTML
 - **clean-css** - For CSS minification
 - **fs-extra** - Enhanced file system operations
-- **html-minifier-terser** - For HTML minification
 - **sharp** - For image optimization (JPEG, PNG, WebP, GIF, AVIF, SVG)
 - **unzipper** - For extracting EPUB files
 - **yazl** - For cross-platform EPUB archive creation (pure JavaScript ZIP implementation)

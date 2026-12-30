@@ -164,19 +164,22 @@ describe("watched folder", () => {
       c.abort();
       return running;
     };
+    // Each book starts as soon as it is quiet: two books added together can start in any order.
+    const about = (name: string) => seen.filter((line) => line.startsWith(name));
     expect(await watch({ interrupt: true }, 4)).toMatchObject({ succeeded: 0, failed: 1 });
-    expect(seen).toEqual([
-      ...["a.epub running directory 8", "a.epub interrupted 8"],
-      ...["b.epub running directory 6", "b.epub failed directory 6 Not a book"],
+    expect(about("a.epub")).toEqual(["a.epub running directory 8", "a.epub interrupted 8"]);
+    expect(about("b.epub")).toEqual([
+      "b.epub running directory 6",
+      "b.epub failed directory 6 Not a book",
     ]);
     // Nothing remains of an interrupted book.
     expect(await fs.pathExists(path.dirname(interrupted[0]!))).toBe(false);
     expect(runOptimization).not.toHaveBeenCalled();
 
     expect(await watch({ quality: 80 }, 4)).toMatchObject({ succeeded: 1, failed: 1 });
-    expect(seen[1]).toBe("a.epub success directory 8");
+    expect(about("a.epub")[1]).toBe("a.epub success directory 8");
     expect(await watch({ quality: 80 }, 3)).toMatchObject({ skipped: 1, failed: 1 });
-    expect(seen[0]).toBe("a.epub known directory 8");
+    expect(about("a.epub")).toEqual(["a.epub known directory 8"]);
     // Other settings make another version.
     expect(await watch({ quality: 60 }, 4)).toMatchObject({ succeeded: 1, failed: 1 });
   });

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { imagesPerBook, MAX_BOOKS } from "../src/ui/limits.js";
-import { allowedOptions, NO_OPTIONS, pickOptions } from "../src/ui/options.js";
+import { allowedOptions, DEFAULT_PRESET, NO_OPTIONS, pickOptions } from "../src/ui/options.js";
 import { uiMessages } from "../src/ui/translations.js";
 import { Alert, AlertDescription } from "./components/ui/alert.js";
 import { Card, CardContent } from "./components/ui/card.js";
@@ -12,11 +12,12 @@ import { FOLDER_CHOICES, FolderSettings } from "./components/app/FolderSettings.
 import { Footer, Hero } from "./components/app/PageText.js";
 import { ResultCard } from "./components/app/ResultCard.js";
 import { SeriesCard } from "./components/app/SeriesCard.js";
+import { SettingsFile } from "./components/app/SettingsFile.js";
 import { StorageCard } from "./components/app/StorageCard.js";
 import { WatchCard } from "./components/app/WatchCard.js";
+import { WorkFolderOptions } from "./components/app/WorkFolderOptions.js";
 import {
   applyTheme,
-  DEFAULT_PRESET,
   initialLanguage,
   initialSettings,
   initialTheme,
@@ -27,6 +28,7 @@ import { ApiError, request, upload, type Job, type Mode } from "./lib/api.js";
 import { useFolder } from "./lib/folder.js";
 import { createTranslator, formatSize } from "./lib/i18n.js";
 import { isActive } from "./lib/job.js";
+import { useWorkFolder } from "./lib/work-folder.js";
 import type { UiKey } from "../src/ui/translations.js";
 
 type FormError = {
@@ -53,7 +55,7 @@ export function App({
   const [files, setFiles] = useState<File[]>([]);
   const [saved] = useState(initialSettings);
   const [preset, setPreset] = useState(saved.preset);
-  const [options, setOptions] = useState(saved.options);
+  const [chosenOptions, setOptions] = useState(saved.options);
   // The server keeps the jobs of the series; files not uploaded yet wait in this page.
   const [jobs, setJobs] = useState<Job[]>([]);
   const [waiting, setWaiting] = useState<File[]>([]);
@@ -86,8 +88,11 @@ export function App({
     );
   const folders = useFolder(token, foldersAvailable, showError);
   const { folder } = folders;
+  const workFolder = useWorkFolder(token, foldersAvailable, showError);
+  // Files are only kept in a folder that the user chose, which can be missing today.
+  const options = workFolder.path ? chosenOptions : { ...chosenOptions, keepFiles: false };
   const [folderChoices, setFolderChoices] = useState(FOLDER_CHOICES);
-  const busy = running || retrying || active !== null || folders.busy;
+  const busy = running || retrying || active !== null || folders.busy || workFolder.busy;
 
   useEffect(() => {
     document.documentElement.lang = language;
@@ -103,7 +108,7 @@ export function App({
     return () => media.removeEventListener("change", update);
   }, [theme]);
 
-  useEffect(() => saveSettings(preset, options), [preset, options]);
+  useEffect(() => saveSettings(preset, chosenOptions), [preset, chosenOptions]);
 
   // A reloaded page finds a watched folder again.
   const watched = !!(folder?.watch ?? folder?.storage);
@@ -358,6 +363,30 @@ export function App({
                   void start(mode);
                 }}
                 language={language}
+                advanced={
+                  <>
+                    {workFolder.available && (
+                      <WorkFolderOptions
+                        controls={workFolder}
+                        keepFiles={options.keepFiles}
+                        setKeepFiles={(keepFiles) => setOptions({ ...options, keepFiles })}
+                        busy={busy}
+                        t={t}
+                      />
+                    )}
+                    <SettingsFile
+                      preset={preset}
+                      options={options}
+                      load={(loaded, values) => {
+                        setPreset(loaded);
+                        setOptions(values);
+                      }}
+                      canKeepFiles={workFolder.path !== undefined}
+                      busy={busy}
+                      t={t}
+                    />
+                  </>
+                }
                 t={t}
               />
             </CardContent>

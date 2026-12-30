@@ -416,6 +416,8 @@ export function runUiWorker(
     onStage: (name: string) => void;
     timeoutMs?: number;
     killGraceMs?: number;
+    /** Where the extracted files of the book stay, when the user keeps them. */
+    keptDirectory?: string;
   } & RunSettings &
     Partial<UiOptions>
 ): UiWorker {

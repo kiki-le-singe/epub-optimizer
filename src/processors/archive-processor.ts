@@ -6,6 +6,7 @@ import fsp, { type FileHandle } from "node:fs/promises";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import config from "../utils/config.js";
+import { isMacCompanion } from "../utils/files.js";
 import { createManagedTempDir, TEMP_DIR_MARKER } from "../utils/temp-dir.js";
 import { EpubZipWriter, readOriginalEntries } from "./zip-writer.js";
 
@@ -144,7 +145,8 @@ async function addDirectoryRecursive(
   zipFile: EpubZipWriter,
   dirPath: string,
   zipPath: string,
-  exclude: string[] = []
+  exclude: string[],
+  original: ReadonlySet<string>
 ): Promise<void> {
   const items = await fs.readdir(dirPath);
 
@@ -156,8 +158,8 @@ async function addDirectoryRecursive(
     const stats = await fs.lstat(fullPath);
 
     if (stats.isDirectory()) {
-      await addDirectoryRecursive(zipFile, fullPath, zipItemPath, exclude);
-    } else {
+      await addDirectoryRecursive(zipFile, fullPath, zipItemPath, exclude, original);
+    } else if (original.has(zipItemPath) || !(await isMacCompanion(fullPath))) {
       await zipFile.addFile(fullPath, zipItemPath);
     }
   }
@@ -199,10 +201,13 @@ async function compressEPUB(
     if (await fs.pathExists(absOutput)) await fs.unlink(absOutput);
 
     let original: ConstructorParameters<typeof EpubZipWriter>[1];
+    let names = new Set<string>();
     if (sourceEpub) {
       try {
         source = await fsp.open(sourceEpub, "r");
-        original = { handle: source, entries: await readOriginalEntries(sourceEpub) };
+        const found = await readOriginalEntries(sourceEpub);
+        original = { handle: source, entries: found.entries };
+        names = found.names;
       } catch {
         // Without a readable source archive every file is simply recompressed.
         await source?.close();
@@ -215,8 +220,8 @@ async function compressEPUB(
     const zipFile = new EpubZipWriter(output, original);
     // Step 1: Add mimetype first, uncompressed, no extra fields
     await zipFile.addFile(mimetypePath, "mimetype", { store: true });
-    // Step 2: Add everything else, excluding mimetype
-    await addDirectoryRecursive(zipFile, absSource, "", ["mimetype", TEMP_DIR_MARKER]);
+    // Step 2: Add everything else, excluding mimetype and what macOS added beside the files
+    await addDirectoryRecursive(zipFile, absSource, "", ["mimetype", TEMP_DIR_MARKER], names);
     await zipFile.finish();
     await output.close();
     output = undefined;

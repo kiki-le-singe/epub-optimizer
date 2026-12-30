@@ -11,7 +11,7 @@ export default defineConfig({
       provider: "v8",
       reporter: ["text", "json", "html"],
       include: ["src/**/*.ts"],
-      exclude: ["**/*.test.ts", "src/types.ts", "src/types.d.ts"],
+      exclude: ["**/*.test.ts", "src/types.ts"],
       // Unit-test regression floors, with a small margin for runtime coverage
       // differences. Generated-book tests exercise the author workflow too;
       // the separate EPUBCheck E2E suite does not count toward these numbers.

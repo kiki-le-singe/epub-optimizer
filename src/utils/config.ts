@@ -11,19 +11,6 @@ const config = {
   lang: "fr", // Current language (fr = French, en = English)
   defaultLang: "en",
 
-  // HTML optimization options
-  htmlOptions: {
-    // CSS may make whitespace significant, including in external stylesheets.
-    collapseWhitespace: false,
-    removeComments: true,
-    // Keep @import rules as written instead of inlining them from the working directory.
-    minifyCSS: { inline: false },
-    minifyJS: true,
-    caseSensitive: true, // Preserve XML case sensitivity
-    keepClosingSlash: true, // Preserve self-closing tags like <img /> and <span />
-    minifyURLs: false, // Don't modify URLs in XML
-  },
-
   // CSS optimization options
   cssOptions: {
     level: 2,
