@@ -52,7 +52,10 @@ if (background) {
   app.setActivationPolicy("accessory");
   // A dialog would show its window: each question gets the answer that changes nothing.
   Object.assign(dialog, {
-    showMessageBox: async () => ({ response: 1, checkboxChecked: false }),
+    showMessageBox: async (...given: unknown[]) => ({
+      response: (given.at(-1) as MessageBoxOptions).cancelId ?? 0,
+      checkboxChecked: false,
+    }),
     showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
     showErrorBox: (title: string, reason: string) => console.error(title, reason),
   });
