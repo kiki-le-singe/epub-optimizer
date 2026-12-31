@@ -251,8 +251,14 @@ async function checkEarlyQuit(): Promise<void> {
   await waitFor(
     () =>
       app.main.run<boolean>(`(() => {
-        if (typeof require !== "function") return false;
-        const { app, BrowserWindow } = require("electron");
+        let electron;
+        try {
+          electron = require("electron");
+        } catch {
+          // The inspector answers before Electron is ready.
+          return false;
+        }
+        const { app, BrowserWindow } = electron;
         if (!BrowserWindow?.getAllWindows().length) return false;
         setTimeout(() => app.quit());
         return true;
