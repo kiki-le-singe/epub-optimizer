@@ -4,12 +4,15 @@ import { pathToFileURL } from "node:url";
 import { api, summary } from "./release-pr.ts";
 
 /**
- * The gate of the CI workflow. Every check must succeed, with one exception:
- * GitHub sometimes has no free Mac and gives up after 15 minutes, before the
- * macOS job starts. That says nothing about the code, so it does not block a
- * merge. A macOS job that started must succeed, and a release always needs it:
+ * The gate of the CI workflow. Every check must succeed, with two exceptions
+ * for the macOS job. The workflow skips it where the same code is tested
+ * elsewhere. And GitHub sometimes has no free Mac and gives up after 15 minutes,
+ * before the job starts: that says nothing about the code, so it does not block
+ * a merge. A macOS job that started must succeed, and a release always needs it:
  * its workflow builds and tests the published application itself.
  */
+
+export type MacTest = "passed" | "not needed" | "no free Mac";
 
 export interface Job {
   id: number;
@@ -43,22 +46,28 @@ export async function noMacWasFree({ jobs, annotations, pause }: Services): Prom
   }
 }
 
-/** Tells whether the macOS application was tested; throws when a check blocks the merge. */
+/** Tells what happened to the macOS test; throws when a check blocks the merge. */
 export async function requireChecks(
   needs: Record<string, { result: string }>,
+  macNeeded: boolean,
   services: Services
-): Promise<{ macTested: boolean }> {
+): Promise<MacTest> {
   const names = ["audit", "quality", "docker", "desktop"];
   const failed = names.filter((name) => needs[name]?.result !== "success");
-  if (!failed.length) return { macTested: true };
-  if (failed.join() === "desktop" && (await noMacWasFree(services))) return { macTested: false };
+  if (!failed.length) return "passed";
+  if (failed.join() === "desktop") {
+    if (!macNeeded && needs.desktop?.result === "skipped") return "not needed";
+    if (await noMacWasFree(services)) return "no free Mac";
+  }
   const results = names.map((name) => `${name}=${needs[name]?.result ?? "missing"}`);
   throw new Error(`Required checks failed or were skipped: ${results.join(" ")}`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const repo = process.env.GITHUB_REPOSITORY!;
-  const { macTested } = await requireChecks(JSON.parse(process.env.NEEDS!), {
+  // Anything but a clear "false" keeps the macOS test required.
+  const macNeeded = process.env.MAC_NEEDED !== "false";
+  const mac = await requireChecks(JSON.parse(process.env.NEEDS!), macNeeded, {
     jobs: () =>
       api<{ jobs: Job[] }>(
         repo,
@@ -68,7 +77,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     annotations: (job) => api(repo, "GET", `check-runs/${job}/annotations`),
     pause: () => setTimeout(10_000),
   });
-  if (macTested) summary("Every required check passed.");
+  if (mac === "passed") summary("Every required check passed.");
+  else if (mac === "not needed")
+    summary(
+      "Every required check passed. The macOS application is not tested in this run: PRs to develop and Release test it."
+    );
   else {
     const report =
       "GitHub had no free Mac, so the macOS application was not tested here. The other checks passed. Run pnpm test:desktop on a Mac before merging.";
