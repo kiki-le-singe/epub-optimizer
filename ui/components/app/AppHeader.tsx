@@ -35,7 +35,7 @@ export function AppHeader({
   t: Translate;
 }): ReactNode {
   return (
-    <header className="mx-auto flex max-w-[1192px] flex-wrap items-center justify-between gap-5 border-b px-5 py-6 sm:px-8">
+    <header className="mx-auto flex max-w-[1192px] flex-wrap items-center justify-between gap-x-5 gap-y-3 border-b px-5 py-3 sm:px-8">
       <a
         href="/"
         aria-label={t("title")}

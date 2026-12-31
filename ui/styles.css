@@ -66,6 +66,10 @@
   * {
     @apply border-border;
   }
+  html {
+    /* The start button covers the bottom of the window: keep what gets the focus above it. */
+    scroll-padding-bottom: 5.5rem;
+  }
   body {
     @apply m-0 bg-background font-sans text-foreground antialiased;
   }

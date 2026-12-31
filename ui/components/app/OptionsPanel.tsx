@@ -216,20 +216,23 @@ export function OptionsPanel({
           </button>
         </p>
       )}
-      <Button
-        id="start"
-        className="mt-5 h-11 w-full justify-between"
-        disabled={busy || !(books || folder)}
-        type="submit"
-      >
-        {folder
-          ? t(folder === "watch" ? "watchStart" : "folderStart")
-          : books > 1
-            ? t("startSeveral", { count: books })
-            : t("start")}
-        <ArrowRight aria-hidden="true" />
-      </Button>
-      <p className="mt-2 text-center text-[10px] text-muted-foreground">
+      {/* Always at hand: the settings are longer than a window. A very low window needs its room. */}
+      <div className="bottom-0 z-10 -mx-6 mt-5 border-t bg-card px-6 py-3 sm:-mx-8 sm:px-8 [@media(min-height:30rem)]:sticky">
+        <Button
+          id="start"
+          className="h-11 w-full justify-between"
+          disabled={busy || !(books || folder)}
+          type="submit"
+        >
+          {folder
+            ? t(folder === "watch" ? "watchStart" : "folderStart")
+            : books > 1
+              ? t("startSeveral", { count: books })
+              : t("start")}
+          <ArrowRight aria-hidden="true" />
+        </Button>
+      </div>
+      <p className="text-center text-[10px] text-muted-foreground">
         {t(options.warnings ? "warningsNote" : "strictNote")}
       </p>
       <Button
