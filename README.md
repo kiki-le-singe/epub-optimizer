@@ -58,9 +58,9 @@ The local browser interface supports one or several EPUBs, three presets, progre
 cancellation, strict EPUBCheck validation, and EPUB/HTML/JSON downloads. It can also
 analyze a book without changing it (what takes up space, optimization hints and
 accessibility checks), aim for a maximum file size, and optionally convert images to
-WebP or to black and white. From version 3.34.1, its [advanced
-settings](docs/LOCAL-UI.md#advanced-settings) cover image quality, fonts, repairs and
-time limits. It offers French, English, Italian, Spanish and German, with light, dark
+WebP. From version 3.35.0, choosing where you read (e-reader, phone, tablet) sets the size
+and the colors of the images. The [advanced settings](docs/LOCAL-UI.md#advanced-settings)
+cover image quality, fonts, repairs and time limits. It offers French, English, Italian, Spanish and German, with light, dark
 and system themes.
 Your browser remembers the language, the theme, the preset and the options; the language
 choice does not change the book's language.

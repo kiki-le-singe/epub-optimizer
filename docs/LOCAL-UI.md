@@ -36,16 +36,31 @@ processed are left out, and reports are downloaded separately. Books sharing the
 name are numbered. The archive is sent directly, without using more temporary storage.
 It is available from version 3.30.0.
 
-**Image size** sets the limit for the longest side of each image. **Standard** keeps the
-1600 pixel limit of the Balanced and Author workflow presets, **Reduced** lowers it to
-1200 pixels, and **Original dimensions** disables resizing. Images are never enlarged.
-On the 60 MB example book, the Balanced preset gives 8.7 MB with Standard and 5.3 MB
-with Reduced. Smaller images look less sharp when zoomed, and the fidelity score does
-not count resizing as a loss: open the result on your reader. The choice is hidden with
-the Lossless images preset, which never resizes. Images of fixed-layout books, such as
-comics, always keep their dimensions. This choice is available from version 3.30.0 and
-matches `--max-image-dim` on the [command line](CLI.md#command-line-options). From version
-3.34.1, **Other value…** accepts any limit from 100 to 10000 pixels.
+**Where will you read?** sets the images for your device, from version 3.35.0:
+
+| Choice                   | Images                                          | Command line           |
+| ------------------------ | ----------------------------------------------- | ---------------------- |
+| Any device               | In color, up to 1600 pixels: the default        |                        |
+| Black-and-white e-reader | Black and white, up to 1600 pixels              | `--grayscale`          |
+| Phone                    | In color, up to 1200 pixels: smaller file       | `--max-image-dim 1200` |
+| Tablet or computer       | In color, up to 2400 pixels: sharper but larger | `--max-image-dim 2400` |
+
+On the 60 MB example book, the Balanced preset gives 8.7 MB for any device, 5.6 MB for a
+black-and-white e-reader, 5.3 MB for a phone and 14.4 MB for a tablet or computer. This is one
+book, not a general figure. If your e-reader has color, or if you are unsure, keep **Any device**.
+
+- With **Black-and-white e-reader**, the colors are lost on every device, cover included unless
+  **Keep the cover unchanged** is checked. See [Black-and-White Images](CLI.md#black-and-white-images).
+- Images are never enlarged, and those of fixed-layout books, such as comics, always keep their
+  dimensions. Smaller images look less sharp when zoomed, and the fidelity score does not count
+  resizing as a loss: open the result on your reader.
+- No choice turns on WebP: it depends on your reading application, not only on the device.
+- The choice is hidden with the Lossless images preset, which never resizes images or removes
+  their colors.
+
+In earlier versions, **Image size** (from 3.30.0) and **Black-and-white images** (from 3.32.0) are
+beside the preset. They are now in the [advanced settings](#advanced-settings), for a limit or a
+combination that no device offers.
 
 **Maximum size** sets a limit for each optimized book: 50, 25, 15, 10 or 5 MB
 (1 MB = 1,000,000 bytes). A book that already fits is not changed further. Otherwise it is
@@ -70,13 +85,6 @@ smaller files for EPUB 3 books, but older e-readers may not display WebP images:
 test the result on the readers you target. It is not available with the Lossless
 images preset. See [WebP Conversion](CLI.md#webp-conversion).
 
-**Black-and-white images** is an optional checkbox, off by default, for e-readers without
-color. The file is lighter, but the colors are lost on every device, cover included unless
-**Keep the cover unchanged** is checked. An image that would not get lighter keeps its colors.
-If your e-reader displays WebP images, try that option first: it usually saves more. The
-choice is hidden with the Lossless images preset. It is available from version 3.32.0. See
-[Black-and-White Images](CLI.md#black-and-white-images).
-
 **Compress PNG images better** appears with the Lossless images preset. No pixel
 changes, so the saving is moderate; a heavily illustrated book can take about a
 minute longer. See [Lossless PNG Recompression](CLI.md#lossless-png-recompression).
@@ -92,10 +100,13 @@ The cover option is available from version 3.27.0.
 
 From version 3.34.1, **Advanced settings** opens the other settings of the command line. Most
 books do not need them. The number next to the title counts the settings you changed. A setting
-that has no effect with the chosen preset is hidden.
+that has no effect with the chosen preset is hidden. Image size and Black-and-white images are here
+from version 3.35.0, and follow the device you choose.
 
 | Setting                                  | Values                           | Command line             |
 | ---------------------------------------- | -------------------------------- | ------------------------ |
+| Image size                               | 0 (original) or 100 to 10000 px  | `--max-image-dim`        |
+| Black-and-white images                   | Off by default                   | `--grayscale`            |
 | JPEG image quality                       | 1 to 100, 70 by default          | `--jpg-quality`          |
 | PNG image quality                        | 0 to 100, 60 by default          | `--png-quality` (0 to 1) |
 | Minimum image fidelity                   | 0 to 1, 0.85 by default          | `--min-image-ssim`       |
@@ -113,8 +124,8 @@ that has no effect with the chosen preset is hidden.
 | Keep the working files                   | Mac application only             | `--no-clean`             |
 | Settings file                            | A JSON file, up to 64 KiB        | `--config`               |
 
-- The three image quality settings, the conversion to JPEG and the background color are not
-  available with the Lossless images preset. The label language and the settings file belong to
+- The image size, black-and-white images, the three image quality settings, the conversion to JPEG
+  and the background color are not available with the Lossless images preset. The label language and the settings file belong to
   the Author workflow preset, which always repairs the pages.
 - The [Mac application](DESKTOP.md) processes 4 images at the same time by default, or fewer on a
   Mac with fewer processor cores. The default stays 1 in a browser and in Docker, to use less memory.

@@ -3,6 +3,8 @@ import {
   ADVANCED,
   allowedOptions,
   DEFAULT_MINUTES,
+  deviceOf,
+  IMAGE_SIZES,
   isAllowed,
   LABEL_LANGUAGES,
   MAX_AUTHOR_CONFIG,
@@ -18,7 +20,7 @@ import { Button } from "../ui/button.js";
 import { NativeSelect, NativeSelectOption } from "../ui/native-select.js";
 import type { Preset } from "../../lib/api.js";
 import type { Translate } from "../../lib/i18n.js";
-import { NumberInput, OptionCheckbox, OptionField } from "./OptionControls.js";
+import { NumberInput, OptionCheckbox, OptionField, OptionNumberChoice } from "./OptionControls.js";
 
 /** Values used by the optimizer when a field is empty. */
 const DEFAULTS = {
@@ -54,7 +56,12 @@ export function AdvancedOptions({
   const configInput = useRef<HTMLInputElement>(null);
   const allowed = (name: keyof UiOptions) => isAllowed(name, preset);
   const used = allowedOptions(options, preset);
-  const changed = ADVANCED.filter((name) => used[name] !== NO_OPTIONS[name]).length;
+  // The choice of a device is shown above: only other image settings count here.
+  const counted = [
+    ...(deviceOf(options) ? [] : (["imageSize", "grayscale"] as const)),
+    ...ADVANCED,
+  ];
+  const changed = counted.filter((name) => used[name] !== NO_OPTIONS[name]).length;
   const defaults = { ...DEFAULTS, concurrency: imageConcurrency };
   const number = (name: keyof typeof defaults, label: UiKey, description: UiKey, invalid: UiKey) =>
     allowed(name) && (
@@ -96,7 +103,7 @@ export function AdvancedOptions({
       </OptionField>
     );
   const checkbox = (
-    name: "fonts" | "repair" | "warnings",
+    name: "grayscale" | "fonts" | "repair" | "warnings",
     label: UiKey,
     description: UiKey
   ): ReactNode =>
@@ -124,6 +131,31 @@ export function AdvancedOptions({
         {changed > 0 && <span className="ml-1.5 text-primary-text">({changed})</span>}
       </summary>
       <div className="px-3.5 pb-3.5">
+        {allowed("imageSize") && (
+          <OptionNumberChoice
+            id="image-size"
+            name="imageSize"
+            other={1000}
+            otherLabel={t("otherValue")}
+            invalid={t("imageSizeInvalid")}
+            label={t("imageSizeOption")}
+            description={t("imageSizeDescription")}
+            choices={IMAGE_SIZES}
+            choiceLabel={(value) =>
+              t(
+                value === undefined
+                  ? "imageSizeStandard"
+                  : value
+                    ? "imageSizeSmall"
+                    : "imageSizeOriginal"
+              )
+            }
+            value={options.imageSize}
+            disabled={busy}
+            onChange={(imageSize) => change({ imageSize })}
+          />
+        )}
+        {checkbox("grayscale", "grayscaleOption", "grayscaleDescription")}
         {number("jpgQuality", "jpgQualityOption", "jpgQualityDescription", "qualityInvalid")}
         {number("pngQuality", "pngQualityOption", "pngQualityDescription", "pngQualityInvalid")}
         {number("minSsim", "minSsimOption", "minSsimDescription", "minSsimInvalid")}

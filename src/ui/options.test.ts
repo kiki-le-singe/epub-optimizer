@@ -4,6 +4,8 @@ import type { Preset } from "../types.js";
 import {
   allowedOptions,
   AUTHOR_CONFIG_FILE,
+  deviceOf,
+  DEVICES,
   LABEL_LANGUAGES,
   NO_OPTIONS,
   optionArguments,
@@ -96,6 +98,19 @@ describe("options of the local interface", () => {
     );
     expect(optionsQuery(NO_OPTIONS)).toBe("");
     expect(read("")).toEqual(NO_OPTIONS);
+  });
+
+  it("recognizes the device that the image settings suit", () => {
+    for (const [device, settings] of Object.entries(DEVICES)) {
+      const options = pickOptions(settings);
+      expect(deviceOf(options), device).toBe(device);
+      // The other settings do not matter, and the server accepts these ones.
+      expect(deviceOf({ ...options, webp: true, jpgQuality: 85 }), device).toBe(device);
+      expect(read(optionsQuery(options)), device).toEqual(options);
+    }
+    expect(deviceOf(NO_OPTIONS)).toBe("any");
+    expect(deviceOf({ ...NO_OPTIONS, imageSize: 0 })).toBeUndefined();
+    expect(deviceOf({ ...NO_OPTIONS, imageSize: 1200, grayscale: true })).toBeUndefined();
   });
 
   it("turns them into command-line options", () => {
