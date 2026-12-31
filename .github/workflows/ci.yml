@@ -31,6 +31,12 @@ jobs:
       ref: ${{ inputs.pull-request && format('refs/pull/{0}/merge', inputs.pull-request) || github.sha }}
   desktop:
     needs: [audit, quality]
+    # A change is tested on a Mac before it enters develop, and Release tests the published
+    # installer. Pushes, release PRs and the synchronization after a release hold the same code.
+    if: &mac-needed >-
+      ${{ github.event_name == 'workflow_dispatch' || (github.base_ref == 'develop' &&
+      (github.head_ref != 'codex/sync-main-develop' ||
+      github.event.pull_request.head.repo.full_name != github.repository)) }}
     uses: ./.github/workflows/desktop-check.yml
     with:
       ref: ${{ inputs.pull-request && format('refs/pull/{0}/merge', inputs.pull-request) || github.sha }}
@@ -55,5 +61,6 @@ jobs:
       - name: Require the production audit, quality, Docker and macOS jobs to succeed
         env:
           GH_TOKEN: ${{ github.token }}
+          MAC_NEEDED: *mac-needed
           NEEDS: ${{ toJSON(needs) }}
         run: node --experimental-strip-types scripts/require-checks.ts
