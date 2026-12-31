@@ -98,7 +98,8 @@ it("shows the results of a start and its end, but does not move a page opened on
   await user.click(screen.getByRole("button", { name: /^Optimize my EPUB/ }));
   await waitFor(() => expect(revealed()).toHaveLength(2));
   const results = document.querySelector("#result")!.parentElement!;
-  expect(revealed()).toEqual([results, results]);
+  // The whole result can be taller than the window: its end is the download.
+  expect(revealed()).toEqual([results, document.querySelector("#download")]);
   expect(scrollIntoView.mock.calls.map(([options]) => options)).toEqual([
     { block: "start", behavior: "smooth" },
     { block: "nearest", behavior: "smooth" },
@@ -1142,6 +1143,7 @@ it("processes several books in turn, keeps going after a failure and details any
     "Total size: 2 MiB → 1 MiB (−50 %)"
   );
   expect(screen.queryByRole("link", { name: "Download b.epub" })).toBeNull();
+  expect(revealed().at(-1)).toBe(document.getElementById("download-all"));
   // The archive holds the two successful books.
   expect(screen.getByRole("link", { name: "Download 2 books (ZIP)" }).getAttribute("href")).toBe(
     "/api/jobs/download"
@@ -1449,6 +1451,7 @@ it("optimizes a whole folder, asks before replacing results and details every bo
     ],
   };
   expect(await card.findByText(/^Books not optimized: 1\./, {}, { timeout: 3000 })).toBeTruthy();
+  expect(revealed().at(-1)).toBe(document.getElementById("folder"));
   expect(card.getByText("The processing time limit was exceeded.")).toBeTruthy();
   expect(card.getByText("Total size: 4 MiB → 2 MiB (−50 %)")).toBeTruthy();
   const closed = new Event("beforeunload", { cancelable: true });

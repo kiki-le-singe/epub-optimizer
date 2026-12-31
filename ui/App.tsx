@@ -128,11 +128,14 @@ export function App({
   useEffect(() => {
     if (starts) reveal(results.current, "start");
   }, [starts]);
-  // Finished results are taller, download included. Someone who scrolled away is left alone.
+  // Finished results can be taller than the window: show the download, which is at their end.
+  // Someone who scrolled away is left alone.
   useEffect(() => {
     const element = results.current;
-    if (starts && !busy && element && element.getBoundingClientRect().top < window.innerHeight)
-      reveal(element, "nearest");
+    if (!starts || busy || !element) return;
+    if (element.getBoundingClientRect().top >= window.innerHeight) return;
+    const end = folder ? "#folder" : "#download-all, #download";
+    reveal(element.querySelector<HTMLElement>(end) ?? element, "nearest");
   }, [busy]);
   useEffect(() => {
     if (error) reveal(problem.current, "nearest");
