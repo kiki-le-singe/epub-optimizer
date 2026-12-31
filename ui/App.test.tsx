@@ -32,6 +32,10 @@ const success: Job = {
   },
   reports: { json: true, html: true },
 };
+/** The parts of the page brought into view; jsdom does not scroll. */
+const scrollIntoView = vi.fn(function (this: Element, _options: ScrollIntoViewOptions) {});
+const revealed = () => scrollIntoView.mock.contexts as Element[];
+Element.prototype.scrollIntoView = scrollIntoView as Element["scrollIntoView"];
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
@@ -81,6 +85,59 @@ it("retains the selected book while switching all languages and four persistent 
   show();
   expect((screen.getByLabelText("Theme") as HTMLSelectElement).value).toBe("light-green");
   expect(document.documentElement.lang).toBe("en");
+});
+it("shows the results of a start and its end, but does not move a page opened on earlier results", async () => {
+  const user = userEvent.setup();
+  serve(success);
+  show();
+  await screen.findByRole("link", { name: /Download/ });
+  expect(scrollIntoView).not.toHaveBeenCalled();
+
+  await choose(user);
+  uploadMock.mockResolvedValue(success);
+  await user.click(screen.getByRole("button", { name: /^Optimize my EPUB/ }));
+  await waitFor(() => expect(revealed()).toHaveLength(2));
+  const results = document.querySelector("#result")!.parentElement!;
+  expect(revealed()).toEqual([results, results]);
+  expect(scrollIntoView.mock.calls.map(([options]) => options)).toEqual([
+    { block: "start", behavior: "smooth" },
+    { block: "nearest", behavior: "smooth" },
+  ]);
+
+  // The user went back up while the book was processed: its end does not move the page.
+  scrollIntoView.mockClear();
+  vi.spyOn(results, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 5000, 10, 10));
+  await user.click(screen.getByRole("button", { name: /^Optimize my EPUB/ }));
+  await waitFor(() => expect(uploadMock).toHaveBeenCalledTimes(2));
+  await waitFor(() =>
+    expect(
+      (screen.getByRole("button", { name: /^Optimize my EPUB/ }) as HTMLButtonElement).disabled
+    ).toBe(false)
+  );
+  expect(scrollIntoView.mock.calls).toEqual([[{ block: "start", behavior: "smooth" }]]);
+});
+it("explains a refused file beside the files, and a failed start beside the results", async () => {
+  const user = userEvent.setup();
+  vi.mocked(window.matchMedia).mockReturnValue({
+    matches: true,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  } as unknown as MediaQueryList);
+  show();
+  const files = document.querySelector("#drop")!.parentElement!;
+  drop(epub("notes.txt"));
+  const refused = await screen.findByRole("alert");
+  expect(files.contains(refused)).toBe(true);
+  expect(revealed()).toEqual([refused]);
+  // Without movement for those who asked for none.
+  expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest", behavior: "auto" });
+
+  await choose(user);
+  uploadMock.mockRejectedValue(new ApiError("Not enough space."));
+  await user.click(screen.getByRole("button", { name: /^Optimize my EPUB/ }));
+  const failed = await screen.findByText("Not enough space.");
+  expect(files.contains(failed)).toBe(false);
+  expect(revealed().at(-1)!.contains(failed)).toBe(true);
 });
 it("uploads the selected preset once, shows real progress, then exposes validated downloads", async () => {
   const user = userEvent.setup();
@@ -1273,6 +1330,27 @@ it("hides the folder button in a browser", async () => {
   expect(screen.queryByRole("button", { name: "Choose a folder" })).toBeNull();
   expect(requestMock).not.toHaveBeenCalledWith("private-session", "/api/folder");
 });
+it("moves the page once when the connection is lost during a folder", async () => {
+  let reads = 0;
+  requestMock.mockImplementation(async (_token, url) => {
+    if (url === "/api/jobs") return [];
+    if (url === "/api/folder" && ++reads > 1) throw new Error("offline");
+    return {
+      input: "~/Books",
+      output: "~/Books/optimized",
+      watchOutput: "~/Books-optimized",
+      replaces: false,
+      state: "running",
+      books: [{ name: "a.epub", bytes: 2097152, state: "running" }],
+    } satisfies FolderView;
+  });
+  render(<App token="private-session" maxUpload={1024} folders />);
+  const lost = await screen.findByRole("alert", undefined, { timeout: 3000 });
+  await waitFor(() => expect(reads).toBeGreaterThan(3), { timeout: 4000 });
+  expect(revealed()).toEqual([lost]);
+  // Beside the folder in progress, not beside the choice of the books.
+  expect(document.querySelector("#folder")!.parentElement!.contains(lost)).toBe(true);
+});
 it("optimizes a whole folder, asks before replacing results and details every book", async () => {
   const user = userEvent.setup();
   const chosen: FolderView = {
@@ -1333,7 +1411,10 @@ it("optimizes a whole folder, asks before replacing results and details every bo
 
   const start = screen.getByRole("button", { name: "Optimize the whole folder" });
   await user.click(start);
-  expect(await screen.findByText(/already contains files with the same names/)).toBeTruthy();
+  const refusal = await screen.findByText(/already contains files with the same names/);
+  // Beside the choice that solves it, not under the settings.
+  expect(document.querySelector("#drop")!.parentElement!.contains(refusal)).toBe(true);
+  expect(revealed().map((element) => element.getAttribute("role"))).toEqual(["alert"]);
   expect(images()).toBe("4");
   await user.selectOptions(screen.getByLabelText("Books processed at the same time"), "3");
   // The books share the images, and so the memory.
@@ -1341,6 +1422,8 @@ it("optimizes a whole folder, asks before replacing results and details every bo
   await user.click(screen.getByRole("checkbox", { name: "Replace the existing results" }));
   await user.click(start);
   expect(await screen.findByText("Books processed: 1 of 3")).toBeTruthy();
+  expect(revealed()).toHaveLength(2);
+  expect(revealed()[1]!.querySelector("#folder")).toBeTruthy();
   expect(actions.at(-1)).toMatch(/^start\?preset=balanced&jobs=3&replace=1/);
   expect(uploadMock).not.toHaveBeenCalled();
   expect(screen.queryByText(/already contains files with the same names/)).toBeNull();

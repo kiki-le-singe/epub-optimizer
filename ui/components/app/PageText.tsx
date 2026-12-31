@@ -3,19 +3,19 @@ import type { Translate } from "../../lib/i18n.js";
 
 export function Hero({ t }: { t: Translate }): ReactNode {
   return (
-    <section className="mb-8">
-      <p className="mb-4 text-[10px] font-bold tracking-[.2em] text-primary-text">{t("eyebrow")}</p>
-      <h1 className="mb-5 text-[clamp(40px,4.6vw,62px)] leading-[1.08] font-semibold tracking-[-.045em]">
-        {t("hero1")}
-        <br />
-        {t("hero2")}
+    <section className="mb-6">
+      <p className="mb-2 text-[10px] font-bold tracking-[.2em] text-primary-text">{t("eyebrow")}</p>
+      <h1 className="mb-2 text-[clamp(28px,3vw,36px)] leading-[1.15] font-semibold tracking-[-.035em]">
+        {t("hero1")} {t("hero2")}
         <em className="font-serif font-normal text-primary-text">{t("heroBook")}</em>
       </h1>
-      <p className="max-w-[500px] text-base leading-relaxed text-muted-foreground">{t("lede")}</p>
-      <div className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-xs text-muted-foreground">
-        {(["original", "validated", "noAccount"] as const).map((key) => (
-          <span key={key}>{t(key)}</span>
-        ))}
+      <div className="flex flex-wrap items-baseline justify-between gap-x-8 gap-y-2 text-muted-foreground">
+        <p className="text-sm leading-relaxed">{t("lede")}</p>
+        <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs">
+          {(["original", "validated", "noAccount"] as const).map((key) => (
+            <span key={key}>{t(key)}</span>
+          ))}
+        </div>
       </div>
     </section>
   );

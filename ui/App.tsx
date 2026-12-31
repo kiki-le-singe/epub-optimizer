@@ -35,7 +35,15 @@ type FormError = {
   code?: UiKey;
   message?: string;
   values?: Record<string, string | number>;
+  /** About the chosen files or folder: shown beside them. */
+  selection?: boolean;
 } | null;
+
+/** Brings a part of the page into view, without movement for those who asked for none. */
+function reveal(element: HTMLElement | null, block: ScrollLogicalPosition): void {
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  element?.scrollIntoView({ block, behavior: still ? "auto" : "smooth" });
+}
 
 export function App({
   token,
@@ -70,6 +78,9 @@ export function App({
   const epoch = useRef(0);
   const submitting = useRef(false);
   const stopped = useRef(false);
+  const results = useRef<HTMLDivElement>(null);
+  const problem = useRef<HTMLDivElement>(null);
+  const [starts, setStarts] = useState(0);
   // Usually the last book, but any of them can be tried again with WebP.
   const active = jobs.find(isActive) ?? null;
   const latest = active ?? jobs.at(-1) ?? null;
@@ -80,13 +91,16 @@ export function App({
   const showsUpload = uploading && !picked;
   const t = createTranslator(language);
   const size = (bytes: number) => formatSize(bytes, language);
-  const showError = (value: unknown) =>
-    setError(
-      value instanceof ApiError
+  const showError = (value: unknown, selection = false) =>
+    setError({
+      ...(value instanceof ApiError
         ? { code: value.code, message: value.message }
-        : { code: "connectionLost" }
-    );
-  const folders = useFolder(token, foldersAvailable, showError);
+        : { code: "connectionLost" }),
+      selection,
+    });
+  const folders = useFolder(token, foldersAvailable, (value, working) =>
+    showError(value, !working)
+  );
   const { folder } = folders;
   const workFolder = useWorkFolder(token, foldersAvailable, showError);
   // Files are only kept in a folder that the user chose, which can be missing today.
@@ -109,6 +123,21 @@ export function App({
   }, [theme]);
 
   useEffect(() => saveSettings(preset, chosenOptions), [preset, chosenOptions]);
+
+  // The start button is always visible, the results are below the settings.
+  useEffect(() => {
+    if (starts) reveal(results.current, "start");
+  }, [starts]);
+  // Finished results are taller, download included. Someone who scrolled away is left alone.
+  useEffect(() => {
+    const element = results.current;
+    if (starts && !busy && element && element.getBoundingClientRect().top < window.innerHeight)
+      reveal(element, "nearest");
+  }, [busy]);
+  useEffect(() => {
+    if (error) reveal(problem.current, "nearest");
+    // A lost connection is reported again and again: the page moves once.
+  }, [error?.code, error?.message]);
 
   // A reloaded page finds a watched folder again.
   const watched = !!(folder?.watch ?? folder?.storage);
@@ -170,17 +199,19 @@ export function App({
       (file) => /\.epub$/i.test(file.name) && file.size > 0 && file.size <= maxUpload
     );
     if (!valid.length) {
-      setError({ code: "invalidFile", values: { limit } });
+      setError({ code: "invalidFile", values: { limit }, selection: true });
       return;
     }
     if (valid.length > MAX_BOOKS) {
-      setError({ code: "tooManyBooks", values: { count: MAX_BOOKS } });
+      setError({ code: "tooManyBooks", values: { count: MAX_BOOKS }, selection: true });
       return;
     }
     const ignored = chosen.length - valid.length;
     if (folder) void folders.forget();
     setFiles(valid);
-    setError(ignored ? { code: "filesIgnored", values: { count: ignored, limit } } : null);
+    setError(
+      ignored ? { code: "filesIgnored", values: { count: ignored, limit }, selection: true } : null
+    );
   };
   /** Asks the server to act on a job, then shows its new state. */
   const post = async (job: Job, action: "cancel" | "webp") => {
@@ -227,8 +258,11 @@ export function App({
     submitting.current = true;
     setError(null);
     const allowed = allowedOptions(options, preset);
-    if (folderChoices.task === "watch") await folders.watch(preset, allowed, folderChoices.settle);
-    else await folders.start(preset, allowed, folderChoices);
+    const started =
+      folderChoices.task === "watch"
+        ? await folders.watch(preset, allowed, folderChoices.settle)
+        : await folders.start(preset, allowed, folderChoices);
+    if (started) setStarts((count) => count + 1);
     // The next run asks again before it replaces these results.
     setFolderChoices((choices) => ({ ...choices, replace: false }));
     submitting.current = false;
@@ -243,6 +277,7 @@ export function App({
     setPinned(null);
     setWaiting(files);
     setRunning(true);
+    setStarts((count) => count + 1);
     let accepted = false;
     try {
       // One book at a time: a failed book does not stop the next ones, a refused upload does.
@@ -295,6 +330,14 @@ export function App({
     }
   };
 
+  const alert = error && (
+    <Alert ref={problem} variant="destructive" className="mt-5">
+      <AlertDescription>
+        {error.code ? t(error.code, error.values) : error.message}
+      </AlertDescription>
+    </Alert>
+  );
+
   return (
     <>
       <AppHeader
@@ -305,7 +348,7 @@ export function App({
         t={t}
       />
       <main
-        className="mx-auto max-w-[1192px] px-5 pt-10 pb-8 sm:px-8 sm:pt-12"
+        className="mx-auto max-w-[1192px] px-5 pt-6 pb-8 sm:px-8"
         onDragOver={(event) => event.preventDefault()}
         onDrop={(event) => event.preventDefault()}
       >
@@ -317,7 +360,8 @@ export function App({
             void (folder ? startFolder() : start());
           }}
         >
-          <Card className="overflow-hidden rounded-[20px] shadow-sm">
+          {/* "clip" keeps the round corners and, unlike "hidden", lets the start button stick. */}
+          <Card className="overflow-clip rounded-[20px] shadow-sm">
             <CardContent className="grid p-0 md:grid-cols-[1.13fr_1fr]">
               <BookPanel
                 files={files}
@@ -331,6 +375,7 @@ export function App({
                 size={size}
                 t={t}
               >
+                {error?.selection && alert}
                 {folder && (
                   <FolderSettings
                     folder={folder}
@@ -392,70 +437,66 @@ export function App({
             </CardContent>
           </Card>
         </form>
-        {error && (
-          <Alert variant="destructive" className="mt-5">
-            <AlertDescription>
-              {error.code ? t(error.code, error.values) : error.message}
-            </AlertDescription>
-          </Alert>
-        )}
-        {folder && folder.state !== "ready" && (
-          <FolderCard folder={folder} controls={folders} language={language} size={size} t={t} />
-        )}
-        {folder?.watch && (
-          <WatchCard
-            watch={folder.watch}
-            controls={folders}
-            language={language}
-            size={size}
-            t={t}
-          />
-        )}
-        {folder?.storage && (
-          <StorageCard storage={folder.storage} controls={folders} size={size} t={t} />
-        )}
-        {series && (
-          <SeriesCard
-            jobs={jobs}
-            waiting={waiting}
-            uploading={uploading}
-            running={running}
-            busy={busy}
-            stopping={stopping}
-            stop={() => {
-              void stop();
-            }}
-            shown={shown?.id}
-            show={setPinned}
-            language={language}
-            size={size}
-            t={t}
-          />
-        )}
-        {(showsUpload || shown) && (
-          <ResultCard
-            job={shown}
-            fileName={waiting[0]?.name}
-            uploading={showsUpload}
-            uploadPercent={uploadPercent}
-            busy={showsUpload || isActive(shown)}
-            cancelling={stopping}
-            retryWebp={(job) => {
-              void retryWebp(job);
-            }}
-            locked={busy}
-            cancel={
-              series
-                ? undefined
-                : () => {
-                    void stop();
-                  }
-            }
-            language={language}
-            size={size}
-            t={t}
-          />
-        )}
+        <div ref={results} className="scroll-mt-5">
+          {!error?.selection && alert}
+          {folder && folder.state !== "ready" && (
+            <FolderCard folder={folder} controls={folders} language={language} size={size} t={t} />
+          )}
+          {folder?.watch && (
+            <WatchCard
+              watch={folder.watch}
+              controls={folders}
+              language={language}
+              size={size}
+              t={t}
+            />
+          )}
+          {folder?.storage && (
+            <StorageCard storage={folder.storage} controls={folders} size={size} t={t} />
+          )}
+          {series && (
+            <SeriesCard
+              jobs={jobs}
+              waiting={waiting}
+              uploading={uploading}
+              running={running}
+              busy={busy}
+              stopping={stopping}
+              stop={() => {
+                void stop();
+              }}
+              shown={shown?.id}
+              show={setPinned}
+              language={language}
+              size={size}
+              t={t}
+            />
+          )}
+          {(showsUpload || shown) && (
+            <ResultCard
+              job={shown}
+              fileName={waiting[0]?.name}
+              uploading={showsUpload}
+              uploadPercent={uploadPercent}
+              busy={showsUpload || isActive(shown)}
+              cancelling={stopping}
+              retryWebp={(job) => {
+                void retryWebp(job);
+              }}
+              locked={busy}
+              cancel={
+                series
+                  ? undefined
+                  : () => {
+                      void stop();
+                    }
+              }
+              language={language}
+              size={size}
+              t={t}
+            />
+          )}
+        </div>
         <Footer folder={folder !== null} t={t} />
       </main>
     </>
