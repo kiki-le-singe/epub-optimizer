@@ -24,10 +24,10 @@ owns the data folders (`id -u` and `id -g`). Set this exact published image, rep
 any older `EPUB_OPTIMIZER_DOCKER_IMAGE` line rather than adding a duplicate:
 
 ```dotenv
-EPUB_OPTIMIZER_DOCKER_IMAGE=docker.io/boopykiki/epub-optimizer:3.34.1@sha256:db51af78cbebbec70e6c881ca518e0e8fb8e3dffa95e9ac36036a1a686d26707
+EPUB_OPTIMIZER_DOCKER_IMAGE=docker.io/boopykiki/epub-optimizer:3.35.0@sha256:dc65e8bf951b81855708a35ab9c7753bad2d52a1ac916904b01d93a239c933eb
 ```
 
-The setup helper and the Compose default pin release 3.34.1 from GHCR. An env file
+The setup helper and the Compose default pin release 3.35.0 from GHCR. An env file
 created by an older helper keeps the image it names, so check this line after an upgrade.
 The explicit setting above selects the same release from [Docker Hub](https://hub.docker.com/r/boopykiki/epub-optimizer) and its tested multi-platform digest.
 GHCR is also available: replace `docker.io/boopykiki/epub-optimizer` with
