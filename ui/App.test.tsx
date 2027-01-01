@@ -653,6 +653,58 @@ it("offers PNG recompression with lossless images only", async () => {
     false
   );
 });
+it("sets the images for the device used to read, except with lossless images", async () => {
+  const user = userEvent.setup();
+  const view = show();
+  await choose(user);
+  uploadMock.mockResolvedValue(success);
+  serve(success);
+  const device = (name: string) => screen.getByRole("radio", { name });
+  const chosen = () =>
+    within(screen.getByRole("radiogroup", { name: "Where will you read?" }))
+      .getAllByRole("radio")
+      .filter((radio) => radio.ariaChecked === "true")
+      .map((radio) => radio.id);
+  const advanced = document.getElementById("advanced")!;
+  const start = async () => {
+    await user.click(screen.getByRole("button", { name: "Optimize my EPUB" }));
+    await waitFor(() => expect(device("Phone").hasAttribute("disabled")).toBe(false));
+    return uploadMock.mock.lastCall![5]!;
+  };
+  expect(chosen()).toEqual(["device-any"]);
+  for (const [name, imageSize, grayscale, description] of [
+    ["Phone", 1200, false, /up to 1200 px: smaller file/],
+    ["Black-and-white e-reader", undefined, true, /Colors are lost, on other devices too/],
+    ["Tablet or computer", 2400, false, /up to 2400 px: sharper/],
+    ["Any device", undefined, false, /The right choice if you are unsure/],
+  ] as const) {
+    await user.click(device(name));
+    expect(screen.getByText(description)).toBeTruthy();
+    // The advanced settings follow, but the user changed none of them.
+    expect(within(advanced).queryByText(/^\(\d+\)$/)).toBeNull();
+    const sent = await start();
+    expect([sent.imageSize, sent.grayscale]).toEqual([imageSize, grayscale]);
+  }
+
+  // Settings of the user's own match no device, until one is chosen again.
+  await user.click(screen.getByRole("checkbox", { name: "Black-and-white images" }));
+  expect(chosen()).toEqual(["device-reader"]);
+  await user.selectOptions(screen.getByLabelText("Image size"), "Original dimensions");
+  expect(chosen()).toEqual([]);
+  expect(screen.getByText(/You chose your own image settings/)).toBeTruthy();
+  expect(within(advanced).getByText("(2)")).toBeTruthy();
+  await user.click(device("Tablet or computer"));
+  expect(chosen()).toEqual(["device-tablet"]);
+  expect((screen.getByRole("combobox", { name: "Image size" }) as HTMLSelectElement).value).toBe(
+    "other"
+  );
+  view.unmount();
+  show();
+  expect(chosen()).toEqual(["device-tablet"]);
+
+  await user.click(screen.getByRole("radio", { name: /Lossless/ }));
+  expect(screen.queryByRole("radiogroup", { name: "Where will you read?" })).toBeNull();
+});
 it("offers smaller or original image sizes except with lossless images", async () => {
   const user = userEvent.setup();
   show();
