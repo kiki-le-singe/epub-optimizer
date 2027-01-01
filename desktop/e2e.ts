@@ -116,7 +116,7 @@ interface Running {
 }
 
 /** Starts with the few variables the Finder gives, so nothing installed here can help. */
-async function start(): Promise<Running> {
+async function launch(): Promise<Running> {
   const [pagePort, mainPort] = [await freePort(), await freePort()];
   const output = await fs.open(log, "a");
   const child = spawn(
@@ -134,11 +134,24 @@ async function start(): Promise<Running> {
     }
   );
   await output.close();
-  const running = { child, page: new Inspector(pagePort, "/"), main: new Inspector(mainPort) };
+  return { child, page: new Inspector(pagePort, "/"), main: new Inspector(mainPort) };
+}
+
+/** Starts, then waits for the page and the menu. */
+async function start(): Promise<Running> {
+  const running = await launch();
   // macOS checks every file of the application before its very first start.
   await waitFor(
     () => running.page.run<boolean>(`document.querySelector("#file") !== null`, 180),
     "the page did not appear"
+  );
+  // The menu comes just after the page: a slow Mac shows the difference.
+  await waitFor(
+    () =>
+      running.main.run<boolean>(
+        `Boolean(require("electron").Menu.getApplicationMenu()?.getMenuItemById("command"))`
+      ),
+    "the menu did not appear"
   );
   // Answers the questions of the application, which would otherwise wait for a click.
   await running.main.run(`(() => {
@@ -230,6 +243,30 @@ async function checkFirstVisit(): Promise<void> {
   await quit(app);
   await expectClosed(app);
   console.log("✓ closes without a question when there is nothing to lose");
+}
+
+/** Nothing can be lost before the page is there: no question, and no error either. */
+async function checkEarlyQuit(): Promise<void> {
+  const app = await launch();
+  await waitFor(
+    () =>
+      app.main.run<boolean>(`(() => {
+        let electron;
+        try {
+          electron = require("electron");
+        } catch {
+          // The inspector answers before Electron is ready.
+          return false;
+        }
+        const { app, BrowserWindow } = electron;
+        if (!BrowserWindow?.getAllWindows().length) return false;
+        setTimeout(() => app.quit());
+        return true;
+      })()`),
+    "the application did not start"
+  );
+  await expectClosed(app);
+  console.log("✓ closes without a question before the page is there");
 }
 
 async function checkBook(): Promise<void> {
@@ -737,6 +774,7 @@ try {
   await fs.copyFile(fontBook, path.join(folder, "Polices.epub"));
   await fs.writeFile(path.join(folder, "Abîmé.epub"), "not a book");
   await checkFirstVisit();
+  await checkEarlyQuit();
   await checkBook();
   await checkAdvancedSettings();
   await checkWorkFolder();

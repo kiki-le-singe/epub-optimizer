@@ -48,12 +48,25 @@ process.env.EPUBCHECK_PATH = path.join(resources, "epubcheck", "epubcheck.jar");
 
 /** For tests on a Mac in use: no window and no Dock icon, so nothing takes the screen or the keyboard. */
 const background = app.commandLine.hasSwitch("background");
-if (background) app.setActivationPolicy("accessory");
+if (background) {
+  app.setActivationPolicy("accessory");
+  // A dialog would show its window: each question gets the answer that changes nothing.
+  Object.assign(dialog, {
+    showMessageBox: async (...given: unknown[]) => ({
+      response: (given.at(-1) as MessageBoxOptions).cancelId ?? 0,
+      checkboxChecked: false,
+    }),
+    showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+    showErrorBox: (title: string, reason: string) => console.error(title, reason),
+  });
+}
 
 const books = new OpenedBooks();
 const results = new SavedResults();
 let server: Awaited<ReturnType<typeof startLocalUi>>;
 let window: BrowserWindow | undefined;
+/** Before the page is there, no book can be lost. */
+let pageLoaded = false;
 let texts: DesktopTexts;
 
 /** The page asks for a folder; only a dialog of the system, answered by the user, gives one. */
@@ -149,13 +162,15 @@ async function pageRefusesToClose(): Promise<boolean> {
 
 /** Unlike a browser page, this window takes the results with it when it closes. */
 async function leave(): Promise<void> {
-  const risk = await Promise.race([
-    Promise.all([readJobs(), pageRefusesToClose()]).then(
-      ([jobs, refused]) => refused || results.wouldLose(jobs)
-    ),
-    // A page that no longer answers may still hold books.
-    new Promise<boolean>((resolve) => setTimeout(resolve, 2000, true)),
-  ]).catch(() => true);
+  const risk =
+    pageLoaded &&
+    (await Promise.race([
+      Promise.all([readJobs(), pageRefusesToClose()]).then(
+        ([jobs, refused]) => refused || results.wouldLose(jobs)
+      ),
+      // A page that no longer answers may still hold books.
+      new Promise<boolean>((resolve) => setTimeout(resolve, 2000, true)),
+    ]).catch(() => true));
   if (risk) {
     await readLanguage();
     const { response } = await ask({
@@ -318,9 +333,17 @@ async function open(): Promise<void> {
     window = undefined;
     app.quit();
   });
-  await main.loadURL(server.url);
+  try {
+    await main.loadURL(server.url);
+  } catch (error) {
+    // Closing the window stops the loading: this is not a failed start.
+    if (!main.isDestroyed()) throw error;
+  }
+  if (main.isDestroyed()) return;
+  pageLoaded = true;
   await readLanguage();
   await setMenu();
+  if (main.isDestroyed()) return;
   void books.giveTo(main.webContents);
   void checkForUpdates(false);
 }

@@ -58,9 +58,9 @@ The local browser interface supports one or several EPUBs, three presets, progre
 cancellation, strict EPUBCheck validation, and EPUB/HTML/JSON downloads. It can also
 analyze a book without changing it (what takes up space, optimization hints and
 accessibility checks), aim for a maximum file size, and optionally convert images to
-WebP or to black and white. From version 3.34.1, its [advanced
-settings](docs/LOCAL-UI.md#advanced-settings) cover image quality, fonts, repairs and
-time limits. It offers French, English, Italian, Spanish and German, with light, dark
+WebP. From version 3.35.0, choosing where you read (e-reader, phone, tablet) sets the size
+and the colors of the images. The [advanced settings](docs/LOCAL-UI.md#advanced-settings)
+cover image quality, fonts, repairs and time limits. It offers French, English, Italian, Spanish and German, with light, dark
 and system themes.
 Your browser remembers the language, the theme, the preset and the options; the language
 choice does not change the book's language.
@@ -99,14 +99,14 @@ For the terminal, with Docker or from the repository. To install with npm, see
 
 ```bash
 docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD:/epub-files" \
-  boopykiki/epub-optimizer:3.33.0 \
+  boopykiki/epub-optimizer:3.34.1 \
   -i YourBook.epub -o YourBook-optimized.epub --strict --clean
 ```
 
 This command uses a macOS/Linux shell and runs with your host UID/GID so the output folder stays writable.
 The image ships Node.js, Java, and EPUBCheck pre-installed and supports amd64 and arm64 (Apple Silicon).
 It is published on [Docker Hub](https://hub.docker.com/r/boopykiki/epub-optimizer)
-and GHCR (`ghcr.io/kiki-le-singe/epub-optimizer:3.33.0`). Both registries serve the
+and GHCR (`ghcr.io/kiki-le-singe/epub-optimizer:3.34.1`). Both registries serve the
 same tested release digest. No npm, Java or EPUBCheck installation is needed on
 the host when using Docker. For a background drop folder, see [Docker / NAS setup](docs/NAS.md).
 

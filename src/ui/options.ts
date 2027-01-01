@@ -61,6 +61,25 @@ export interface UiOptions {
   authorConfig?: string;
 }
 
+/**
+ * Image settings that suit each reading device; the preset's own limit suits e-readers. WebP is
+ * left out: not every reading application displays it, whatever the device.
+ */
+export const DEVICES = {
+  any: { imageSize: undefined, grayscale: false },
+  reader: { imageSize: undefined, grayscale: true },
+  phone: { imageSize: 1200, grayscale: false },
+  tablet: { imageSize: 2400, grayscale: false },
+} as const satisfies Record<string, Pick<UiOptions, "imageSize" | "grayscale">>;
+export type Device = keyof typeof DEVICES;
+
+/** The device that these settings suit; undefined when the user chose other ones. */
+export function deviceOf({ imageSize, grayscale }: UiOptions): Device | undefined {
+  return (Object.keys(DEVICES) as Device[]).find(
+    (name) => DEVICES[name].imageSize === imageSize && DEVICES[name].grayscale === grayscale
+  );
+}
+
 type PresetRule = (preset: Preset) => boolean;
 const always: PresetRule = () => true;
 const lossless: PresetRule = (preset) => preset === "lossless";
@@ -173,7 +192,7 @@ const textNames = Object.keys(TEXTS) as Array<keyof typeof TEXTS>;
 const VALUES = { ...NUMBERS, ...DECISIONS, ...TEXTS };
 const valueNames = Object.keys(VALUES) as Array<keyof typeof VALUES>;
 
-/** Options of the "Advanced settings" part of the page. */
+/** Options of the "Advanced settings" part of the page, besides those of the devices. */
 export const ADVANCED = [
   ...(["jpgQuality", "pngQuality", "minSsim", "convertPng", "background"] as const),
   ...(["fonts", "repair", "lazyLoading", "labels", "authorConfig"] as const),

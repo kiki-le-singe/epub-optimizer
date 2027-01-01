@@ -32,6 +32,10 @@ const success: Job = {
   },
   reports: { json: true, html: true },
 };
+/** The parts of the page brought into view; jsdom does not scroll. */
+const scrollIntoView = vi.fn(function (this: Element, _options: ScrollIntoViewOptions) {});
+const revealed = () => scrollIntoView.mock.contexts as Element[];
+Element.prototype.scrollIntoView = scrollIntoView as Element["scrollIntoView"];
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
@@ -81,6 +85,60 @@ it("retains the selected book while switching all languages and four persistent 
   show();
   expect((screen.getByLabelText("Theme") as HTMLSelectElement).value).toBe("light-green");
   expect(document.documentElement.lang).toBe("en");
+});
+it("shows the results of a start and its end, but does not move a page opened on earlier results", async () => {
+  const user = userEvent.setup();
+  serve(success);
+  show();
+  await screen.findByRole("link", { name: /Download/ });
+  expect(scrollIntoView).not.toHaveBeenCalled();
+
+  await choose(user);
+  uploadMock.mockResolvedValue(success);
+  await user.click(screen.getByRole("button", { name: /^Optimize my EPUB/ }));
+  await waitFor(() => expect(revealed()).toHaveLength(2));
+  const results = document.querySelector("#result")!.parentElement!;
+  // The whole result can be taller than the window: its end is the download.
+  expect(revealed()).toEqual([results, document.querySelector("#download")]);
+  expect(scrollIntoView.mock.calls.map(([options]) => options)).toEqual([
+    { block: "start", behavior: "smooth" },
+    { block: "nearest", behavior: "smooth" },
+  ]);
+
+  // The user went back up while the book was processed: its end does not move the page.
+  scrollIntoView.mockClear();
+  vi.spyOn(results, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 5000, 10, 10));
+  await user.click(screen.getByRole("button", { name: /^Optimize my EPUB/ }));
+  await waitFor(() => expect(uploadMock).toHaveBeenCalledTimes(2));
+  await waitFor(() =>
+    expect(
+      (screen.getByRole("button", { name: /^Optimize my EPUB/ }) as HTMLButtonElement).disabled
+    ).toBe(false)
+  );
+  expect(scrollIntoView.mock.calls).toEqual([[{ block: "start", behavior: "smooth" }]]);
+});
+it("explains a refused file beside the files, and a failed start beside the results", async () => {
+  const user = userEvent.setup();
+  vi.mocked(window.matchMedia).mockReturnValue({
+    matches: true,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  } as unknown as MediaQueryList);
+  show();
+  const files = document.querySelector("#drop")!.parentElement!;
+  drop(epub("notes.txt"));
+  const refused = await screen.findByRole("alert");
+  expect(files.contains(refused)).toBe(true);
+  expect(revealed()).toEqual([refused]);
+  // Without movement for those who asked for none.
+  expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest", behavior: "auto" });
+
+  await choose(user);
+  uploadMock.mockRejectedValue(new ApiError("Not enough space."));
+  await user.click(screen.getByRole("button", { name: /^Optimize my EPUB/ }));
+  const failed = await screen.findByText("Not enough space.");
+  expect(files.contains(failed)).toBe(false);
+  expect(revealed().at(-1)!.contains(failed)).toBe(true);
 });
 it("uploads the selected preset once, shows real progress, then exposes validated downloads", async () => {
   const user = userEvent.setup();
@@ -595,6 +653,58 @@ it("offers PNG recompression with lossless images only", async () => {
     false
   );
 });
+it("sets the images for the device used to read, except with lossless images", async () => {
+  const user = userEvent.setup();
+  const view = show();
+  await choose(user);
+  uploadMock.mockResolvedValue(success);
+  serve(success);
+  const device = (name: string) => screen.getByRole("radio", { name });
+  const chosen = () =>
+    within(screen.getByRole("radiogroup", { name: "Where will you read?" }))
+      .getAllByRole("radio")
+      .filter((radio) => radio.ariaChecked === "true")
+      .map((radio) => radio.id);
+  const advanced = document.getElementById("advanced")!;
+  const start = async () => {
+    await user.click(screen.getByRole("button", { name: "Optimize my EPUB" }));
+    await waitFor(() => expect(device("Phone").hasAttribute("disabled")).toBe(false));
+    return uploadMock.mock.lastCall![5]!;
+  };
+  expect(chosen()).toEqual(["device-any"]);
+  for (const [name, imageSize, grayscale, description] of [
+    ["Phone", 1200, false, /up to 1200 px: smaller file/],
+    ["Black-and-white e-reader", undefined, true, /Colors are lost, on other devices too/],
+    ["Tablet or computer", 2400, false, /up to 2400 px: sharper/],
+    ["Any device", undefined, false, /The right choice if you are unsure/],
+  ] as const) {
+    await user.click(device(name));
+    expect(screen.getByText(description)).toBeTruthy();
+    // The advanced settings follow, but the user changed none of them.
+    expect(within(advanced).queryByText(/^\(\d+\)$/)).toBeNull();
+    const sent = await start();
+    expect([sent.imageSize, sent.grayscale]).toEqual([imageSize, grayscale]);
+  }
+
+  // Settings of the user's own match no device, until one is chosen again.
+  await user.click(screen.getByRole("checkbox", { name: "Black-and-white images" }));
+  expect(chosen()).toEqual(["device-reader"]);
+  await user.selectOptions(screen.getByLabelText("Image size"), "Original dimensions");
+  expect(chosen()).toEqual([]);
+  expect(screen.getByText(/You chose your own image settings/)).toBeTruthy();
+  expect(within(advanced).getByText("(2)")).toBeTruthy();
+  await user.click(device("Tablet or computer"));
+  expect(chosen()).toEqual(["device-tablet"]);
+  expect((screen.getByRole("combobox", { name: "Image size" }) as HTMLSelectElement).value).toBe(
+    "other"
+  );
+  view.unmount();
+  show();
+  expect(chosen()).toEqual(["device-tablet"]);
+
+  await user.click(screen.getByRole("radio", { name: /Lossless/ }));
+  expect(screen.queryByRole("radiogroup", { name: "Where will you read?" })).toBeNull();
+});
 it("offers smaller or original image sizes except with lossless images", async () => {
   const user = userEvent.setup();
   show();
@@ -1085,6 +1195,7 @@ it("processes several books in turn, keeps going after a failure and details any
     "Total size: 2 MiB → 1 MiB (−50 %)"
   );
   expect(screen.queryByRole("link", { name: "Download b.epub" })).toBeNull();
+  expect(revealed().at(-1)).toBe(document.getElementById("download-all"));
   // The archive holds the two successful books.
   expect(screen.getByRole("link", { name: "Download 2 books (ZIP)" }).getAttribute("href")).toBe(
     "/api/jobs/download"
@@ -1273,6 +1384,27 @@ it("hides the folder button in a browser", async () => {
   expect(screen.queryByRole("button", { name: "Choose a folder" })).toBeNull();
   expect(requestMock).not.toHaveBeenCalledWith("private-session", "/api/folder");
 });
+it("moves the page once when the connection is lost during a folder", async () => {
+  let reads = 0;
+  requestMock.mockImplementation(async (_token, url) => {
+    if (url === "/api/jobs") return [];
+    if (url === "/api/folder" && ++reads > 1) throw new Error("offline");
+    return {
+      input: "~/Books",
+      output: "~/Books/optimized",
+      watchOutput: "~/Books-optimized",
+      replaces: false,
+      state: "running",
+      books: [{ name: "a.epub", bytes: 2097152, state: "running" }],
+    } satisfies FolderView;
+  });
+  render(<App token="private-session" maxUpload={1024} folders />);
+  const lost = await screen.findByRole("alert", undefined, { timeout: 3000 });
+  await waitFor(() => expect(reads).toBeGreaterThan(3), { timeout: 4000 });
+  expect(revealed()).toEqual([lost]);
+  // Beside the folder in progress, not beside the choice of the books.
+  expect(document.querySelector("#folder")!.parentElement!.contains(lost)).toBe(true);
+});
 it("optimizes a whole folder, asks before replacing results and details every book", async () => {
   const user = userEvent.setup();
   const chosen: FolderView = {
@@ -1333,7 +1465,10 @@ it("optimizes a whole folder, asks before replacing results and details every bo
 
   const start = screen.getByRole("button", { name: "Optimize the whole folder" });
   await user.click(start);
-  expect(await screen.findByText(/already contains files with the same names/)).toBeTruthy();
+  const refusal = await screen.findByText(/already contains files with the same names/);
+  // Beside the choice that solves it, not under the settings.
+  expect(document.querySelector("#drop")!.parentElement!.contains(refusal)).toBe(true);
+  expect(revealed().map((element) => element.getAttribute("role"))).toEqual(["alert"]);
   expect(images()).toBe("4");
   await user.selectOptions(screen.getByLabelText("Books processed at the same time"), "3");
   // The books share the images, and so the memory.
@@ -1341,6 +1476,8 @@ it("optimizes a whole folder, asks before replacing results and details every bo
   await user.click(screen.getByRole("checkbox", { name: "Replace the existing results" }));
   await user.click(start);
   expect(await screen.findByText("Books processed: 1 of 3")).toBeTruthy();
+  expect(revealed()).toHaveLength(2);
+  expect(revealed()[1]!.querySelector("#folder")).toBeTruthy();
   expect(actions.at(-1)).toMatch(/^start\?preset=balanced&jobs=3&replace=1/);
   expect(uploadMock).not.toHaveBeenCalled();
   expect(screen.queryByText(/already contains files with the same names/)).toBeNull();
@@ -1366,6 +1503,7 @@ it("optimizes a whole folder, asks before replacing results and details every bo
     ],
   };
   expect(await card.findByText(/^Books not optimized: 1\./, {}, { timeout: 3000 })).toBeTruthy();
+  expect(revealed().at(-1)).toBe(document.getElementById("folder"));
   expect(card.getByText("The processing time limit was exceeded.")).toBeTruthy();
   expect(card.getByText("Total size: 4 MiB → 2 MiB (−50 %)")).toBeTruthy();
   const closed = new Event("beforeunload", { cancelable: true });

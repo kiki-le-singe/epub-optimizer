@@ -8,7 +8,6 @@ import { RadioGroup, RadioGroupItem } from "../ui/radio-group.js";
 import {
   allowedOptions,
   DEFAULT_PRESET,
-  IMAGE_SIZES,
   isAllowed,
   optionsQuery,
   TARGET_SIZES,
@@ -19,6 +18,7 @@ import type { Mode, Preset } from "../../lib/api.js";
 import type { Translate } from "../../lib/i18n.js";
 import { cn } from "../../lib/utils.js";
 import { AdvancedOptions } from "./AdvancedOptions.js";
+import { DeviceChoice } from "./DeviceChoice.js";
 import type { FolderChoices } from "./FolderSettings.js";
 import { OptionCheckbox, OptionNumberChoice } from "./OptionControls.js";
 import { PanelHeading } from "./PanelHeading.js";
@@ -104,30 +104,7 @@ export function OptionsPanel({
           </Label>
         ))}
       </RadioGroup>
-      {allowed("imageSize") && (
-        <OptionNumberChoice
-          id="image-size"
-          name="imageSize"
-          other={1000}
-          otherLabel={t("otherValue")}
-          invalid={t("imageSizeInvalid")}
-          label={t("imageSizeOption")}
-          description={t("imageSizeDescription")}
-          choices={IMAGE_SIZES}
-          choiceLabel={(value) =>
-            t(
-              value === undefined
-                ? "imageSizeStandard"
-                : value
-                  ? "imageSizeSmall"
-                  : "imageSizeOriginal"
-            )
-          }
-          value={options.imageSize}
-          disabled={busy}
-          onChange={(imageSize) => change({ imageSize })}
-        />
-      )}
+      {allowed("imageSize") && <DeviceChoice options={options} change={change} busy={busy} t={t} />}
       {allowed("targetSize") && (
         <OptionNumberChoice
           id="target-size"
@@ -154,16 +131,6 @@ export function OptionsPanel({
         disabled={busy || !allowed("webp")}
         onChange={(webp) => change({ webp })}
       />
-      {allowed("grayscale") && (
-        <OptionCheckbox
-          id="grayscale"
-          label={t("grayscaleOption")}
-          description={t("grayscaleDescription")}
-          checked={options.grayscale}
-          disabled={busy}
-          onChange={(grayscale) => change({ grayscale })}
-        />
-      )}
       {allowed("png") && (
         <OptionCheckbox
           id="png"
@@ -216,20 +183,23 @@ export function OptionsPanel({
           </button>
         </p>
       )}
-      <Button
-        id="start"
-        className="mt-5 h-11 w-full justify-between"
-        disabled={busy || !(books || folder)}
-        type="submit"
-      >
-        {folder
-          ? t(folder === "watch" ? "watchStart" : "folderStart")
-          : books > 1
-            ? t("startSeveral", { count: books })
-            : t("start")}
-        <ArrowRight aria-hidden="true" />
-      </Button>
-      <p className="mt-2 text-center text-[10px] text-muted-foreground">
+      {/* Always at hand: the settings are longer than a window. A very low window needs its room. */}
+      <div className="bottom-0 z-10 -mx-6 mt-5 border-t bg-card px-6 py-3 sm:-mx-8 sm:px-8 [@media(min-height:30rem)]:sticky">
+        <Button
+          id="start"
+          className="h-11 w-full justify-between"
+          disabled={busy || !(books || folder)}
+          type="submit"
+        >
+          {folder
+            ? t(folder === "watch" ? "watchStart" : "folderStart")
+            : books > 1
+              ? t("startSeveral", { count: books })
+              : t("start")}
+          <ArrowRight aria-hidden="true" />
+        </Button>
+      </div>
+      <p className="text-center text-[10px] text-muted-foreground">
         {t(options.warnings ? "warningsNote" : "strictNote")}
       </p>
       <Button
